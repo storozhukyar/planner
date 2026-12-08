@@ -7,6 +7,11 @@ import { VitePWA } from 'vite-plugin-pwa'
 export default defineConfig({
   // Відносні шляхи: сайт працює з будь-якої адреси (github.io/назва-репозиторію/ тощо)
   base: './',
+  server: {
+    host: '0.0.0.0',
+    port: 3000,
+    allowedHosts: true,
+  },
   plugins: [
     react(),
     tailwindcss(),

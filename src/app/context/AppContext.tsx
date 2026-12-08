@@ -14,7 +14,6 @@ export function newId(): number {
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-
 export interface Task {
   id: number;
   title: string;
@@ -28,6 +27,8 @@ export interface Task {
   goalId?: number;
   date?: string;
   deadline?: string;
+  deadlineTime?: string;
+  completedAt?: string;
 }
 
 export interface Habit {
@@ -37,6 +38,8 @@ export interface Habit {
   streak: number;
   completedToday: boolean;
   history: boolean[];
+  /** Дати виконання у форматі РРРР-ММ-ДД для точної аналітики звичок */
+  completedDates?: string[];
   /** Дата (РРРР-ММ-ДД), до якої належить completedToday; потрібна для щоденного скидання */
   day?: string;
 }
@@ -58,6 +61,10 @@ export interface CalendarEvent {
   endTime?: string;
   description: string;
   color: 'blue' | 'emerald' | 'amber' | 'purple' | 'rose';
+  completed?: boolean;
+  completedDates?: string[];
+  recurrence?: 'none' | 'yearly' | 'monthly';
+  isHoliday?: boolean;
 }
 
 export interface SavingsGoal {
@@ -78,6 +85,8 @@ export interface StrategicStep {
   progress: number;
   done: boolean;
   targetAmount?: number;
+  deadline?: string;
+  comment?: string;
 }
 
 export interface StrategicGoal {
@@ -99,7 +108,7 @@ export type ActivityModule = 'tasks' | 'habits' | 'finance' | 'strategy' | 'syst
 export type ActivityStatus = 'success' | 'warning' | 'info' | 'error';
 export type ActivityType =
   | 'task_completed' | 'task_added' | 'task_removed'
-  | 'habit_checked' | 'habit_unchecked'
+  | 'habit_checked' | 'habit_unchecked' | 'habit_removed'
   | 'transaction_added'
   | 'goal_updated' | 'okr_updated' | 'kr_completed'
   | 'onboarding_completed' | 'system' | 'login'
@@ -127,6 +136,53 @@ export interface AppNotification {
   read: boolean;
   module: ActivityModule;
   action?: { label: string; path: string };
+}
+
+export interface NotificationPreferences {
+  activeHoursEnabled: boolean;
+  activeStart: string;
+  activeEnd: string;
+  quietHoursEnabled: boolean;
+  quietStart: string;
+  quietEnd: string;
+  categories: {
+    finance: {
+      enabled: boolean;
+      sub: { budgetLimit: boolean; largeExpense: boolean; savingsGoal: boolean };
+    };
+    tasks: {
+      enabled: boolean;
+      sub: { deadlines: boolean; overload: boolean; dailyFocus: boolean };
+    };
+    habits: {
+      enabled: boolean;
+      sub: { streakRisk: boolean; dailyReminder: boolean; milestones: boolean };
+    };
+    strategy: {
+      enabled: boolean;
+      sub: { stepDeadlines: boolean; goalProgress: boolean };
+    };
+    analytics: {
+      enabled: boolean;
+      sub: { weeklyReport: boolean; riskAlerts: boolean };
+    };
+  };
+}
+
+export type AnalyticsWidgetId =
+  | 'productivity'
+  | 'habits'
+  | 'charts'
+  | 'activity'
+  | 'financeChart'
+  | 'strategyProgress'
+  | 'scenarios'
+  | 'riskSummary';
+
+export interface AnalyticsConfig {
+  order: AnalyticsWidgetId[];
+  hidden: AnalyticsWidgetId[];
+  defaultActivityPeriod: 'day' | 'month' | 'year';
 }
 
 export type RecommendationType = 'productivity' | 'finance' | 'health' | 'strategy';
@@ -161,7 +217,7 @@ export interface RiskScore {
 export interface UIPreferences {
   density: 'compact' | 'comfortable' | 'spacious';
   complexity: 'beginner' | 'intermediate' | 'advanced';
-  language: 'uk' | 'en';
+  language: 'uk';
   notificationFrequency: 'minimal' | 'normal' | 'all';
   recommendationType: 'conservative' | 'balanced' | 'aggressive';
   automationLevel: 'manual' | 'assisted' | 'auto';
@@ -195,21 +251,33 @@ interface AppContextType {
   userProfile: UserProfile;
   updateUserProfile: (updates: Partial<UserProfile>) => void;
   completeOnboarding: (profile: Partial<UserProfile>) => void;
+  reopenOnboarding: () => void;
 
   // UI Preferences
   uiPreferences: UIPreferences;
   updateUIPreferences: (updates: Partial<UIPreferences>) => void;
 
+  // Analytics Config
+  analyticsConfig: AnalyticsConfig;
+  updateAnalyticsConfig: (updates: Partial<AnalyticsConfig>) => void;
+
+  // Notification Preferences
+  notificationPreferences: NotificationPreferences;
+  updateNotificationPreferences: (updates: Partial<NotificationPreferences>) => void;
+
   // Tasks
   tasks: Task[];
   toggleTask: (id: number) => void;
+  completeTaskWithTime: (id: number, actualTime?: string, actualDuration?: number) => void;
   addTask: (task: Omit<Task, 'id'>) => void;
+  updateTask: (task: Task) => void;
   removeTask: (id: number) => void;
 
   // Habits
   habits: Habit[];
   toggleHabit: (id: number) => void;
   addHabit: (name: string, icon: string) => void;
+  removeHabit: (id: number) => void;
 
   // Finance
   transactions: Transaction[];
@@ -218,8 +286,9 @@ interface AppContextType {
   addSavingsGoal: (goal: Omit<SavingsGoal, 'id'>) => void;
   updateSavingsGoal: (goal: SavingsGoal) => void;
   removeSavingsGoal: (id: number) => void;
+  transferSavingsFunds: (fromId: number | 'balance', toId: number | 'balance', amount: number, note?: string) => void;
   strategicGoals: StrategicGoal[];
-  addStrategicGoal: (goal: Omit<StrategicGoal, 'id'>) => void;
+  addStrategicGoal: (goal: Omit<StrategicGoal, 'id'>) => StrategicGoal;
   updateStrategicGoal: (goal: StrategicGoal) => void;
   removeStrategicGoal: (id: number) => void;
   budgetCategories: BudgetCategory[];
@@ -229,6 +298,7 @@ interface AppContextType {
   calendarEvents: CalendarEvent[];
   addCalendarEvent: (event: Omit<CalendarEvent, 'id'>) => void;
   updateCalendarEvent: (event: CalendarEvent) => void;
+  toggleCalendarEvent: (id: number, dateStr?: string) => void;
   removeCalendarEvent: (id: number) => void;
 
   // Data
@@ -258,6 +328,7 @@ function defaultProfile(user: AppUser): UserProfile {
     firstName: first || 'Друже',
     lastName: rest.join(' '),
     email: user.email,
+    avatar: localStorage.getItem('nexos_avatar') || '',
     primaryFocus: 'balanced',
     goals: [],
     weeklyWorkHours: 40,
@@ -290,6 +361,43 @@ const DEFAULT_UI: UIPreferences = {
   automationLevel: 'assisted',
 };
 
+export const DEFAULT_ANALYTICS_CONFIG: AnalyticsConfig = {
+  order: ['productivity', 'habits', 'charts', 'activity', 'financeChart', 'strategyProgress', 'scenarios', 'riskSummary'],
+  hidden: [],
+  defaultActivityPeriod: 'day',
+};
+
+export const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
+  activeHoursEnabled: true,
+  activeStart: '08:00',
+  activeEnd: '22:00',
+  quietHoursEnabled: true,
+  quietStart: '22:00',
+  quietEnd: '08:00',
+  categories: {
+    finance: {
+      enabled: true,
+      sub: { budgetLimit: true, largeExpense: true, savingsGoal: true },
+    },
+    tasks: {
+      enabled: true,
+      sub: { deadlines: true, overload: true, dailyFocus: true },
+    },
+    habits: {
+      enabled: true,
+      sub: { streakRisk: true, dailyReminder: true, milestones: true },
+    },
+    strategy: {
+      enabled: true,
+      sub: { stepDeadlines: true, goalProgress: true },
+    },
+    analytics: {
+      enabled: true,
+      sub: { weeklyReport: false, riskAlerts: true },
+    },
+  },
+};
+
 // ─── Щоденне скидання звичок ──────────────────────────────────────────────────
 
 function daysBetween(from: string, to: string): number {
@@ -310,6 +418,18 @@ export function rollHabit(h: Habit, today: string): Habit {
   return { ...h, history, completedToday: false, streak: kept ? h.streak : 0, day: today };
 }
 
+function isQuietTimeNow(prefs: NotificationPreferences): boolean {
+  if (!prefs.quietHoursEnabled) return false;
+  const now = new Date();
+  const mins = now.getHours() * 60 + now.getMinutes();
+  const [qsH, qsM] = prefs.quietStart.split(':').map(Number);
+  const [qeH, qeM] = prefs.quietEnd.split(':').map(Number);
+  const start = qsH * 60 + qsM;
+  const end = qeH * 60 + qeM;
+  if (start <= end) return mins >= start && mins < end;
+  return mins >= start || mins < end;
+}
+
 // ─── Recommendation Engine ────────────────────────────────────────────────────
 
 function generateRecommendations(
@@ -325,20 +445,17 @@ function generateRecommendations(
   const totalIncome = transactions.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
   const totalExpenses = transactions.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
   const savingsRate = totalIncome > 0 ? ((totalIncome - totalExpenses) / totalIncome) * 100 : 0;
-  const incompHabits = habits.filter(h => !h.completedToday);
   const streakAtRisk = habits.filter(h => h.streak > 3 && !h.completedToday);
 
-  // R1: Too many high-priority tasks
   if (highPri.length >= 3) {
     recs.push({
       id: 1, title: 'Перевантаження пріоритетами',
       description: `${highPri.length} критичних задач одночасно. Делегуйте або перенесіть мінімум 2 з них.`,
-      confidence: 88, type: 'productivity', priority: 'high', icon: '',
+      confidence: 88, type: 'productivity', priority: 'high', icon: '⚡',
       action: { label: 'Переглянути задачі', path: '/planner' },
     });
   }
 
-  // R2: Low savings rate
   if (savingsRate < 20 && totalIncome > 0) {
     recs.push({
       id: 2, title: 'Низька норма заощаджень',
@@ -348,7 +465,6 @@ function generateRecommendations(
     });
   }
 
-  // R3: Streak at risk
   if (streakAtRisk.length > 0) {
     recs.push({
       id: 3, title: 'Серія під загрозою',
@@ -358,7 +474,6 @@ function generateRecommendations(
     });
   }
 
-  // R4: Good savings rate
   if (savingsRate >= 30 && totalIncome > 0) {
     recs.push({
       id: 4, title: 'Відмінна фінансова дисципліна',
@@ -367,21 +482,19 @@ function generateRecommendations(
     });
   }
 
-  // R5: Low task completion
   if (tasks.length > 0) {
     const completionRate = (tasks.filter(t => t.completed).length / tasks.length) * 100;
     if (completionRate < 50 && tasks.length >= 3) {
       recs.push({
         id: 5, title: 'Низький рівень виконання',
-        description: `${Math.round(completionRate)}% задач виконано. Спробуйте техніку "їж жабу" — почніть з найнеприємнішої.`,
+        description: `${Math.round(completionRate)}% задач виконано. Спробуйте техніку «їж жабу» — почніть з найважливішої.`,
         confidence: 79, type: 'productivity', priority: 'medium', icon: '🎯',
         action: { label: 'До планера', path: '/planner' },
       });
     }
   }
 
-  // R6: Savings goal progress slow
-  const slowGoals = savingsGoals.filter(g => (g.current / g.target) < 0.3);
+  const slowGoals = savingsGoals.filter(g => g.target > 0 && (g.current / g.target) < 0.3);
   if (slowGoals.length > 0) {
     recs.push({
       id: 6, title: 'Ціль накопичення відстає',
@@ -403,7 +516,6 @@ function calculateRiskScore(tasks: Task[], habits: Habit[], transactions: Transa
   const indicators: RiskIndicator[] = [];
   let total = 0;
 
-  // Financial risk
   const income = transactions.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
   const expenses = transactions.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
   const savingsRate = income > 0 ? ((income - expenses) / income) * 100 : 0;
@@ -415,7 +527,6 @@ function calculateRiskScore(tasks: Task[], habits: Habit[], transactions: Transa
   });
   total += finRisk * 0.35;
 
-  // Productivity risk
   const overdueTasks = tasks.filter(t => !t.completed && t.priority === 'High').length;
   const prodRisk = Math.min(100, overdueTasks * 20);
   indicators.push({
@@ -425,17 +536,15 @@ function calculateRiskScore(tasks: Task[], habits: Habit[], transactions: Transa
   });
   total += prodRisk * 0.3;
 
-  // Health/habits risk
   const incompHabits = habits.filter(h => !h.completedToday).length;
   const healthRisk = habits.length > 0 ? (incompHabits / habits.length) * 100 : 0;
   indicators.push({
-    label: 'Ризик здоров\'я/звичок', value: Math.round(healthRisk), threshold: 50,
+    label: 'Ризик здоров’я/звичок', value: Math.round(healthRisk), threshold: 50,
     status: healthRisk < 25 ? 'low' : healthRisk < 50 ? 'medium' : healthRisk < 75 ? 'high' : 'critical',
     description: `${incompHabits} з ${habits.length} звичок не виконано`,
   });
   total += healthRisk * 0.2;
 
-  // Overload risk
   const todayStr = toDateStr();
   const todayTasks = tasks.filter(t => t.date === todayStr).length;
   const overloadRisk = Math.min(100, (todayTasks / 8) * 100);
@@ -452,15 +561,33 @@ function calculateRiskScore(tasks: Task[], habits: Habit[], transactions: Transa
   return { total: score, level, indicators };
 }
 
+// ─── Helper for recurring calendar events ─────────────────────────────────────
+
+export function eventMatchesDate(event: CalendarEvent, dateStr: string): boolean {
+  if (event.date === dateStr) return true;
+  if (event.recurrence === 'yearly') {
+    return event.date.slice(5) === dateStr.slice(5) && dateStr >= event.date;
+  }
+  if (event.recurrence === 'monthly') {
+    return event.date.slice(8) === dateStr.slice(8) && dateStr >= event.date;
+  }
+  return false;
+}
+
+export function isEventCompletedOnDate(event: CalendarEvent, dateStr: string): boolean {
+  if (event.recurrence && event.recurrence !== 'none') {
+    return Boolean(event.completedDates?.includes(dateStr));
+  }
+  return Boolean(event.completed);
+}
+
 // ─── Context ──────────────────────────────────────────────────────────────────
 
 const AppContext = createContext<AppContextType | null>(null);
 
 export function AppProvider({ children, backend, user }: { children: ReactNode; backend: Backend; user: AppUser }) {
-  // Тема зберігається окремо на кожному пристрої
   const [isDarkMode, setIsDarkMode] = useState(() => localStorage.getItem('psos_dark') === 'true');
 
-  // Усе інше живе в хмарі й синхронізується між пристроями
   const [userProfile, setUserProfile, l1] = useSyncedState<UserProfile>(backend, 'profile', () => defaultProfile(user));
   const [uiPreferences, setUIPreferences, l2] = useSyncedState<UIPreferences>(backend, 'ui', () => DEFAULT_UI);
   const [tasks, setTasks, l3] = useSyncedState<Task[]>(backend, 'tasks', () => []);
@@ -472,12 +599,17 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
   const [activityLog, setActivityLog, l9] = useSyncedState<ActivityEntry[]>(backend, 'activity', () => []);
   const [notifications, setNotifications, l10] = useSyncedState<AppNotification[]>(backend, 'notifications', () => []);
   const [calendarEvents, setCalendarEvents, l11] = useSyncedState<CalendarEvent[]>(backend, 'calendar-events', () => []);
-  // Актуальні значення для дій, яким потрібен «свіжий» стан (перевірка бюджету тощо)
+  const [analyticsConfig, setAnalyticsConfig, l12] = useSyncedState<AnalyticsConfig>(backend, 'analytics-config', () => DEFAULT_ANALYTICS_CONFIG);
+  const [notificationPreferences, setNotificationPreferences, l13] = useSyncedState<NotificationPreferences>(backend, 'notif-prefs', () => DEFAULT_NOTIFICATION_PREFS);
+
   const transactionsRef = useRef(transactions);
   transactionsRef.current = transactions;
   const categoriesRef = useRef(budgetCategories);
   categoriesRef.current = budgetCategories;
-  const dataLoaded = l1 && l2 && l3 && l4 && l5 && l6 && l7 && l8 && l9 && l10 && l11;
+  const notifPrefsRef = useRef(notificationPreferences);
+  notifPrefsRef.current = notificationPreferences;
+
+  const dataLoaded = l1 && l2 && l3 && l4 && l5 && l6 && l7 && l8 && l9 && l10 && l11 && l12 && l13;
 
   // ── Side effects ─────────────────────────────────────────────────────────────
 
@@ -495,7 +627,6 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
     }
   }, [l8, budgetCategories.length]);
 
-  // Нова доба: звички скидаються (при запуску, поверненні в застосунок і щохвилини)
   useEffect(() => {
     if (!l4) return;
     const roll = () => {
@@ -535,7 +666,17 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
   );
 
   const updateUIPreferences = useCallback(
-    (updates: Partial<UIPreferences>) => setUIPreferences(p => ({ ...p, ...updates })),
+    (updates: Partial<UIPreferences>) => setUIPreferences(p => ({ ...p, ...updates, language: 'uk' })),
+    []
+  );
+
+  const updateAnalyticsConfig = useCallback(
+    (updates: Partial<AnalyticsConfig>) => setAnalyticsConfig(p => ({ ...p, ...updates })),
+    []
+  );
+
+  const updateNotificationPreferences = useCallback(
+    (updates: Partial<NotificationPreferences>) => setNotificationPreferences(p => ({ ...p, ...updates })),
     []
   );
 
@@ -548,6 +689,7 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
   }, []);
 
   const addInternalNotification = useCallback((notif: Omit<AppNotification, 'id' | 'timestamp' | 'read'>) => {
+    if (isQuietTimeNow(notifPrefsRef.current)) return;
     setNotifications(prev => [{
       ...notif,
       id: newId(),
@@ -556,11 +698,14 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
     }, ...prev]);
   }, []);
 
-  // Defined AFTER logActivity to guarantee closure correctness
   const completeOnboarding = useCallback((profile: Partial<UserProfile>) => {
     setUserProfile(p => ({ ...p, ...profile, onboardingCompleted: true }));
-    logActivity({ type: 'onboarding_completed', title: 'Onboarding завершено', description: 'Профіль налаштовано успішно', module: 'system', status: 'success' });
+    logActivity({ type: 'onboarding_completed', title: 'Налаштування та гайд завершено', description: 'Профіль і стартові параметри збережено', module: 'system', status: 'success' });
   }, [logActivity]);
+
+  const reopenOnboarding = useCallback(() => {
+    setUserProfile(p => ({ ...p, onboardingCompleted: false }));
+  }, []);
 
   const markNotificationRead = useCallback(
     (id: number) => setNotifications(p => p.map(n => n.id === id ? { ...n, read: true } : n)),
@@ -589,7 +734,36 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
         status: nowDone ? 'success' : 'info',
         params: { taskId: id, priority: t.priority },
       });
-      return { ...t, completed: nowDone, progress: nowDone ? 100 : t.progress };
+      return {
+        ...t,
+        completed: nowDone,
+        progress: nowDone ? 100 : t.progress,
+        completedAt: nowDone ? new Date().toISOString() : undefined,
+      };
+    }));
+  }, [logActivity]);
+
+  const completeTaskWithTime = useCallback((id: number, actualTime?: string, actualDuration?: number) => {
+    setTasks(prev => prev.map(t => {
+      if (t.id !== id) return t;
+      const timeUsed = actualTime ?? t.time;
+      const durUsed = actualDuration ?? t.duration ?? 30;
+      logActivity({
+        type: 'task_completed',
+        title: 'Задачу виконано',
+        description: `${t.title}${timeUsed ? ` · ${timeUsed} (${durUsed} хв)` : ''}`,
+        module: 'tasks',
+        status: 'success',
+        params: { taskId: id, priority: t.priority, actualTime: timeUsed, actualDuration: durUsed },
+      });
+      return {
+        ...t,
+        completed: true,
+        progress: 100,
+        time: timeUsed,
+        duration: durUsed,
+        completedAt: new Date().toISOString(),
+      };
     }));
   }, [logActivity]);
 
@@ -598,6 +772,10 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
     setTasks(prev => [...prev, newTask]);
     logActivity({ type: 'task_added', title: 'Нову задачу додано', description: task.title, module: 'tasks', status: 'info', params: { priority: task.priority } });
   }, [logActivity]);
+
+  const updateTask = useCallback((task: Task) => {
+    setTasks(prev => prev.map(t => t.id === task.id ? task : t));
+  }, []);
 
   const removeTask = useCallback((id: number) => {
     setTasks(prev => {
@@ -608,23 +786,52 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
   }, [logActivity]);
 
   const toggleHabit = useCallback((id: number) => {
+    const today = toDateStr();
     setHabits(prev => prev.map(h => {
       if (h.id !== id) return h;
       const nowDone = !h.completedToday;
+      const existingDates = h.completedDates || [];
+      const nextDates = nowDone
+        ? (existingDates.includes(today) ? existingDates : [...existingDates, today])
+        : existingDates.filter(d => d !== today);
       logActivity({
         type: nowDone ? 'habit_checked' : 'habit_unchecked',
         title: nowDone ? `Звичку "${h.name}" виконано` : `Звичку "${h.name}" скасовано`,
         description: `Серія: ${nowDone ? h.streak + 1 : Math.max(0, h.streak - 1)} дн.`,
         module: 'habits', status: nowDone ? 'success' : 'info',
       });
-      return { ...h, completedToday: nowDone, streak: nowDone ? h.streak + 1 : Math.max(0, h.streak - 1) };
+      return {
+        ...h,
+        completedToday: nowDone,
+        streak: nowDone ? h.streak + 1 : Math.max(0, h.streak - 1),
+        completedDates: nextDates,
+      };
     }));
   }, [logActivity]);
 
   const addHabit = useCallback((name: string, icon: string) => {
-    const newHabit: Habit = { id: newId(), name, icon, streak: 0, completedToday: false, history: [false, false, false, false, false, false, false], day: toDateStr() };
+    const newHabit: Habit = {
+      id: newId(),
+      name,
+      icon,
+      streak: 0,
+      completedToday: false,
+      history: [false, false, false, false, false, false, false],
+      completedDates: [],
+      day: toDateStr(),
+    };
     setHabits(prev => [...prev, newHabit]);
     logActivity({ type: 'habit_checked', title: `Нову звичку "${name}" додано`, description: `Починай відстежувати щодня`, module: 'habits', status: 'success' });
+  }, [logActivity]);
+
+  const removeHabit = useCallback((id: number) => {
+    setHabits(prev => {
+      const habit = prev.find(h => h.id === id);
+      if (habit) {
+        logActivity({ type: 'habit_removed', title: `Звичку "${habit.name}" видалено`, description: `Серія була ${habit.streak} дн.`, module: 'habits', status: 'warning' });
+      }
+      return prev.filter(h => h.id !== id);
+    });
   }, [logActivity]);
 
   const addTransaction = useCallback((t: Omit<Transaction, 'id'>) => {
@@ -633,8 +840,8 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
     transactionsRef.current = next;
     setTransactions(next);
 
-    // Перевірка ліміту за вашими бюджетними категоріями
-    if (t.type === 'expense') {
+    const finPrefs = notifPrefsRef.current.categories.finance;
+    if (t.type === 'expense' && finPrefs.enabled && finPrefs.sub.budgetLimit) {
       const category = categoriesRef.current.find(c => c.name === t.category && (c.type || 'expense') === 'expense');
       if (category && category.limit > 0) {
         const catTotal = next
@@ -664,13 +871,13 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
   const addSavingsGoal = useCallback((goal: Omit<SavingsGoal, 'id'>) => {
     const newGoal: SavingsGoal = { ...goal, id: newId() };
     setSavingsGoals(prev => [...prev, newGoal]);
-    logActivity({ type: 'goal_updated', title: 'Нова ціль накопичення додана', description: goal.title, module: 'finance', status: 'info' });
+    logActivity({ type: 'goal_updated', title: 'Нова фінансова ціль додана', description: goal.title, module: 'finance', status: 'info' });
   }, [logActivity]);
 
   const updateSavingsGoal = useCallback((goal: SavingsGoal) => {
     setSavingsGoals(prev => prev.map(g => {
       if (g.id !== goal.id) return g;
-      logActivity({ type: 'goal_updated', title: 'Ціль накопичення оновлена', description: goal.title, module: 'finance', status: 'info' });
+      logActivity({ type: 'goal_updated', title: 'Фінансовий показник оновлено', description: `${goal.title}: ₴${goal.current.toLocaleString('uk')} / ₴${goal.target.toLocaleString('uk')}`, module: 'finance', status: 'info' });
       return goal;
     }));
   }, [logActivity]);
@@ -678,14 +885,61 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
   const removeSavingsGoal = useCallback((id: number) => {
     setSavingsGoals(prev => {
       const goal = prev.find(g => g.id === id);
-      if (goal) logActivity({ type: 'goal_updated', title: 'Ціль накопичення видалена', description: goal.title, module: 'finance', status: 'warning' });
+      if (goal) logActivity({ type: 'goal_updated', title: 'Фінансову ціль видалено', description: goal.title, module: 'finance', status: 'warning' });
       return prev.filter(g => g.id !== id);
     });
   }, [logActivity]);
 
-  const addStrategicGoal = useCallback((goal: Omit<StrategicGoal, 'id'>) => {
-    setStrategicGoals(prev => [...prev, { ...goal, id: newId() }]);
+  const transferSavingsFunds = useCallback((fromId: number | 'balance', toId: number | 'balance', amount: number, note?: string) => {
+    if (amount <= 0 || fromId === toId) return;
+    let fromLabel = 'Вільний баланс';
+    let toLabel = 'Вільний баланс';
+
+    setSavingsGoals(prev => {
+      const fromGoal = fromId === 'balance' ? null : prev.find(g => g.id === fromId);
+      const toGoal = toId === 'balance' ? null : prev.find(g => g.id === toId);
+      if (fromGoal) fromLabel = fromGoal.title;
+      if (toGoal) toLabel = toGoal.title;
+
+      return prev.map(g => {
+        if (g.id === fromId) return { ...g, current: Math.max(0, g.current - amount) };
+        if (g.id === toId) return { ...g, current: g.current + amount };
+        return g;
+      });
+    });
+
+    if (fromId === 'balance' && toId !== 'balance') {
+      addTransaction({
+        title: note?.trim() || `Переказ у накопичення`,
+        amount,
+        type: 'expense',
+        category: 'Перенаправлення',
+        date: toDateStr(),
+      });
+    } else if (toId === 'balance' && fromId !== 'balance') {
+      addTransaction({
+        title: note?.trim() || `Повернення з накопичень`,
+        amount,
+        type: 'income',
+        category: 'Перенаправлення',
+        date: toDateStr(),
+      });
+    }
+
+    logActivity({
+      type: 'goal_updated',
+      title: 'Кошти перенаправлено',
+      description: `₴${amount.toLocaleString('uk')}: ${fromLabel} → ${toLabel}`,
+      module: 'finance',
+      status: 'success',
+    });
+  }, [addTransaction, logActivity]);
+
+  const addStrategicGoal = useCallback((goal: Omit<StrategicGoal, 'id'>): StrategicGoal => {
+    const created: StrategicGoal = { ...goal, id: newId() };
+    setStrategicGoals(prev => [...prev, created]);
     logActivity({ type: 'okr_updated', title: 'Нову стратегічну ціль додано', description: goal.title, module: 'strategy', status: 'info' });
+    return created;
   }, [logActivity]);
 
   const updateStrategicGoal = useCallback((goal: StrategicGoal) => {
@@ -694,7 +948,6 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
 
   const removeStrategicGoal = useCallback((id: number) => {
     setStrategicGoals(prev => prev.filter(item => item.id !== id));
-    // Фінансові цілі, прив'язані до видаленої стратегічної цілі, лишаються, але без зв'язку
     setSavingsGoals(prev => prev.map(g => g.strategicGoalId === id ? { ...g, strategicGoalId: undefined, strategicStepId: undefined } : g));
   }, []);
 
@@ -712,11 +965,32 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
 
   const addCalendarEvent = useCallback((event: Omit<CalendarEvent, 'id'>) => {
     setCalendarEvents(prev => [...prev, { ...event, id: newId() }]);
-    logActivity({ type: 'task_added', title: 'Подію додано до календаря', description: `${event.title} · ${event.date} ${event.time}`, module: 'tasks', status: 'info' });
+    logActivity({
+      type: 'task_added',
+      title: event.isHoliday ? 'Додано постійне свято' : 'Подію додано до календаря',
+      description: `${event.title} · ${event.date} ${event.time}`,
+      module: 'tasks',
+      status: 'info',
+    });
   }, [logActivity]);
 
   const updateCalendarEvent = useCallback((event: CalendarEvent) => {
     setCalendarEvents(prev => prev.map(item => item.id === event.id ? event : item));
+  }, []);
+
+  const toggleCalendarEvent = useCallback((id: number, dateStr = toDateStr()) => {
+    setCalendarEvents(prev => prev.map(ev => {
+      if (ev.id !== id) return ev;
+      if (ev.recurrence && ev.recurrence !== 'none') {
+        const list = ev.completedDates || [];
+        const exists = list.includes(dateStr);
+        return {
+          ...ev,
+          completedDates: exists ? list.filter(d => d !== dateStr) : [...list, dateStr],
+        };
+      }
+      return { ...ev, completed: !ev.completed };
+    }));
   }, []);
 
   const removeCalendarEvent = useCallback((id: number) => {
@@ -736,14 +1010,16 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
   return (
     <AppContext.Provider value={{
       isDarkMode, toggleDarkMode,
-      userProfile, updateUserProfile, completeOnboarding,
+      userProfile, updateUserProfile, completeOnboarding, reopenOnboarding,
       uiPreferences, updateUIPreferences,
-      tasks, toggleTask, addTask, removeTask,
-      habits, toggleHabit, addHabit,
-      transactions, addTransaction, savingsGoals, addSavingsGoal, updateSavingsGoal, removeSavingsGoal,
+      analyticsConfig, updateAnalyticsConfig,
+      notificationPreferences, updateNotificationPreferences,
+      tasks, toggleTask, completeTaskWithTime, addTask, updateTask, removeTask,
+      habits, toggleHabit, addHabit, removeHabit,
+      transactions, addTransaction, savingsGoals, addSavingsGoal, updateSavingsGoal, removeSavingsGoal, transferSavingsFunds,
       strategicGoals, addStrategicGoal, updateStrategicGoal, removeStrategicGoal,
       budgetCategories, addBudgetCategory, updateBudgetCategory, removeBudgetCategory,
-      calendarEvents, addCalendarEvent, updateCalendarEvent, removeCalendarEvent,
+      calendarEvents, addCalendarEvent, updateCalendarEvent, toggleCalendarEvent, removeCalendarEvent,
       clearData,
       activityLog, logActivity,
       notifications, markNotificationRead, markAllRead, dismissNotification, unreadCount,

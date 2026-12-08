@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
+import { createContext, useContext, useCallback, ReactNode } from 'react';
 import { Language, getTranslation } from './translations';
 
 interface LanguageContextType {
@@ -10,19 +10,14 @@ interface LanguageContextType {
 const LanguageContext = createContext<LanguageContextType | null>(null);
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
-  const [language, setLang] = useState<Language>(() => {
-    return (localStorage.getItem('nexos_lang') as Language) || 'uk';
-  });
-
-  useEffect(() => {
-    localStorage.setItem('nexos_lang', language);
-  }, [language]);
-
-  const setLanguage = useCallback((lang: Language) => setLang(lang), []);
+  const language: Language = 'uk';
+  const setLanguage = useCallback((_lang: Language) => {
+    // Мова зафіксована на українській
+  }, []);
 
   const t = useCallback((key: string): string => {
-    return getTranslation(language, key);
-  }, [language]);
+    return getTranslation('uk', key);
+  }, []);
 
   return (
     <LanguageContext.Provider value={{ language, setLanguage, t }}>

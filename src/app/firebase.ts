@@ -4,13 +4,13 @@ import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 import { firebaseConfig } from '../firebase-config';
 
 /** Чи вставлені справжні налаштування Firebase. */
-export const isFirebaseConfigured = !firebaseConfig.apiKey.startsWith('ВСТАВТЕ');
+export const isFirebaseConfigured = Boolean(firebaseConfig.apiKey && !firebaseConfig.apiKey.startsWith('ВСТАВТЕ'));
 
 /**
- * Локальний режим: лише під час розробки (npm run dev) без налаштувань Firebase.
- * Дані тоді лежать у браузері, а вхід вимкнено. У зібраній версії цей режим недоступний.
+ * Локальний режим: коли налаштування Firebase не задано,
+ * дані зберігаються локально в браузері (localStorage), а вхід вимкнено.
  */
-export const isLocalMode = !isFirebaseConfigured && import.meta.env.DEV;
+export const isLocalMode = !isFirebaseConfigured;
 
 const app = isFirebaseConfigured ? initializeApp(firebaseConfig) : null;
 

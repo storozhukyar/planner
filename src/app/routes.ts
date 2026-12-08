@@ -1,4 +1,4 @@
-import { createHashRouter } from 'react-router';
+import { createHashRouter, redirect } from 'react-router';
 import { Layout } from './components/Layout';
 import { Onboarding } from './pages/Onboarding';
 import { Dashboard } from './pages/Dashboard';
@@ -10,7 +10,6 @@ import { History } from './pages/History';
 import { Notifications } from './pages/Notifications';
 import { Settings } from './pages/Settings';
 import { ExportData } from './pages/ExportData';
-import { About } from './pages/About';
 
 export const router = createHashRouter([
   { path: '/onboarding', Component: Onboarding },
@@ -27,7 +26,7 @@ export const router = createHashRouter([
       { path: 'strategy', Component: Strategy },
       { path: 'finance', Component: Finance },
       { path: 'analytics', Component: Analytics },
-      { path: 'about', Component: About },
+      { path: 'about', loader: () => redirect('/') },
     ],
   },
 ]);

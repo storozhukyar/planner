@@ -1,9 +1,9 @@
-import { useState } from 'react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import { ChevronLeft, Bell, BellOff, CheckCheck, Trash2, AlertTriangle, Info, AlertCircle } from 'lucide-react';
+import { ChevronLeft, Bell, BellOff, CheckCheck, Trash2, AlertTriangle, Info, AlertCircle, Settings } from 'lucide-react';
 import { useAppContext, AppNotification, NotificationType } from '../context/AppContext';
 import { Watermark } from '../components/Watermark';
+import { HelpTip } from '../components/HelpTip';
 import { formatDistanceToNow } from 'date-fns';
 import { uk } from 'date-fns/locale';
 
@@ -32,7 +32,12 @@ const TYPE_CONFIG: Record<NotificationType, { bg: string; border: string; icon: 
 };
 
 const MODULE_EMOJI: Record<string, string> = {
-  finance: '💰', tasks: '✅', habits: '🔥', strategy: '🎯', analytics: '📊', system: '⚙️',
+  finance: '💰',
+  tasks: '✅',
+  habits: '🔥',
+  strategy: '🎯',
+  analytics: '📊',
+  system: '⚙️',
 };
 
 export function Notifications() {
@@ -51,7 +56,8 @@ export function Notifications() {
 
     notifs.forEach(n => {
       const d = new Date(n.timestamp).toDateString();
-      const key = d === today ? 'Сьогодні' : d === yesterday ? 'Вчора' : new Date(n.timestamp).toLocaleDateString('uk', { day: 'numeric', month: 'long' });
+      const key =
+        d === today ? 'Сьогодні' : d === yesterday ? 'Вчора' : new Date(n.timestamp).toLocaleDateString('uk', { day: 'numeric', month: 'long' });
       if (!map.has(key)) map.set(key, []);
       map.get(key)!.push(n);
     });
@@ -61,67 +67,74 @@ export function Notifications() {
   }
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#f8fafc] dark:bg-[#121212]">
-      {/* Header */}
-      <div className="bg-white/95 dark:bg-[#121212]/95 backdrop-blur-xl border-b border-gray-200/50 dark:border-gray-800 px-4 pt-12 pb-4 sticky top-0 z-20">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => navigate(-1)}
-              className="w-9 h-9 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center text-gray-600 dark:text-gray-300"
-            >
-              <ChevronLeft size={20} />
-            </button>
-            <div>
-              <h1 className="text-xl font-bold text-gray-900 dark:text-white">Сповіщення</h1>
+    <div className="flex min-h-screen flex-col bg-[#f8fafc] pb-24 dark:bg-[#121212] lg:pb-12">
+      <div className="sticky top-0 z-20 border-b border-gray-200/50 bg-white/95 px-4 pb-4 pt-6 backdrop-blur-xl dark:border-gray-800 dark:bg-[#121212]/95">
+        <div className="mx-auto max-w-4xl">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => navigate(-1)}
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+              >
+                <ChevronLeft size={20} />
+              </button>
+              <div className="flex items-center gap-2">
+                <div>
+                  <h1 className="text-xl font-bold text-gray-900 dark:text-white">Сповіщення</h1>
+                  {unreadCount > 0 && <p className="text-[11px] text-gray-500">{unreadCount} непрочитаних</p>}
+                </div>
+                <HelpTip
+                  title="Центр сповіщень"
+                  description="Тут відображаються важливі сигнали щодо бюджету, дедлайнів, звичок і ризиків. Ви можете гнучко налаштувати години тиші та підкатегорії у Налаштуваннях."
+                />
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
               {unreadCount > 0 && (
-                <p className="text-[11px] text-gray-500">{unreadCount} непрочитаних</p>
+                <button
+                  onClick={markAllRead}
+                  className="flex items-center gap-1.5 rounded-xl bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-600 dark:bg-blue-900/20 dark:text-blue-400"
+                >
+                  <CheckCheck size={14} /> Всі прочитані
+                </button>
               )}
+              <button
+                onClick={() => navigate('/settings')}
+                className="flex items-center gap-1.5 rounded-xl bg-gray-100 px-3 py-1.5 text-xs font-bold text-gray-700 dark:bg-gray-800 dark:text-gray-200"
+              >
+                <Settings size={14} /> Параметри
+              </button>
             </div>
           </div>
-          {unreadCount > 0 && (
-            <button
-              onClick={markAllRead}
-              className="flex items-center gap-1.5 text-xs font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 px-3 py-1.5 rounded-xl"
-            >
-              <CheckCheck size={14} /> Всі прочитані
-            </button>
-          )}
-        </div>
 
-        {/* Filter tabs */}
-        <div className="flex gap-2">
-          {(['all', 'critical', 'warning', 'info'] as const).map(f => (
-            <button
-              key={f}
-              onClick={() => setFilter(f)}
-              className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all ${
-                filter === f
-                  ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900'
-                  : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'
-              }`}
-            >
-              {f === 'all' ? `Всі (${notifications.length})` :
-               f === 'critical' ? `🔴 Критичні` :
-               f === 'warning' ? `🟡 Попередження` : `🔵 Інфо`}
-            </button>
-          ))}
+          <div className="flex flex-wrap gap-2">
+            {(['all', 'critical', 'warning', 'info'] as const).map(f => (
+              <button
+                key={f}
+                onClick={() => setFilter(f)}
+                className={`rounded-xl px-3 py-1.5 text-[11px] font-bold transition-all ${
+                  filter === f ? 'bg-gray-900 text-white dark:bg-white dark:text-gray-900' : 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400'
+                }`}
+              >
+                {f === 'all' ? `Всі (${notifications.length})` : f === 'critical' ? '🔴 Критичні' : f === 'warning' ? '🟡 Попередження' : '🔵 Інфо'}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
-      {/* Content */}
-      <div className="flex-1 px-4 py-4 pb-24 space-y-5">
+      <div className="mx-auto w-full max-w-4xl flex-1 space-y-5 px-4 py-4">
         {notifications.length === 0 ? (
           <EmptyState />
         ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
-            <BellOff size={48} className="text-gray-200 dark:text-gray-700 mb-4" />
-            <p className="text-gray-500 font-medium">Немає сповіщень цього типу</p>
+            <BellOff size={48} className="mb-4 text-gray-200 dark:text-gray-700" />
+            <p className="font-medium text-gray-500">Немає сповіщень цього типу</p>
           </div>
         ) : (
           grouped.map(group => (
             <div key={group.label}>
-              <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-2 pl-1">{group.label}</p>
+              <p className="mb-2 pl-1 text-[11px] font-bold uppercase tracking-wider text-gray-400">{group.label}</p>
               <div className="space-y-2">
                 {group.items.map(notif => (
                   <NotificationCard
@@ -129,7 +142,7 @@ export function Notifications() {
                     notif={notif}
                     onRead={markNotificationRead}
                     onDismiss={dismissNotification}
-                    onAction={(path) => navigate(path)}
+                    onAction={path => navigate(path)}
                   />
                 ))}
               </div>
@@ -142,7 +155,12 @@ export function Notifications() {
   );
 }
 
-function NotificationCard({ notif, onRead, onDismiss, onAction }: {
+function NotificationCard({
+  notif,
+  onRead,
+  onDismiss,
+  onAction,
+}: {
   notif: AppNotification;
   onRead: (id: number) => void;
   onDismiss: (id: number) => void;
@@ -154,35 +172,39 @@ function NotificationCard({ notif, onRead, onDismiss, onAction }: {
   return (
     <div
       onClick={() => !notif.read && onRead(notif.id)}
-      className={`rounded-[20px] border p-4 transition-all relative ${cfg.bg} ${cfg.border} ${!notif.read ? 'shadow-sm' : 'opacity-75'}`}
+      className={`relative rounded-[20px] border p-4 transition-all ${cfg.bg} ${cfg.border} ${!notif.read ? 'shadow-sm' : 'opacity-75'}`}
     >
-      {!notif.read && (
-        <div className="absolute top-4 right-4 w-2 h-2 rounded-full bg-blue-600" />
-      )}
+      {!notif.read && <div className="absolute right-4 top-4 h-2 w-2 rounded-full bg-blue-600" />}
       <div className="flex items-start gap-3 pr-4">
-        <div className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${cfg.iconBg}`}>
-          {cfg.icon}
-        </div>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-0.5">
+        <div className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl ${cfg.iconBg}`}>{cfg.icon}</div>
+        <div className="min-w-0 flex-1">
+          <div className="mb-0.5 flex items-center gap-2">
             <span className="text-sm font-bold text-gray-900 dark:text-white">{notif.title}</span>
-            <span className="text-[9px] font-bold text-gray-400 uppercase">{MODULE_EMOJI[notif.module]} {notif.module}</span>
+            <span className="text-[9px] font-bold uppercase text-gray-400">
+              {MODULE_EMOJI[notif.module]} {notif.module}
+            </span>
           </div>
-          <p className="text-xs text-gray-600 dark:text-gray-300 leading-relaxed mb-2">{notif.message}</p>
+          <p className="mb-2 text-xs leading-relaxed text-gray-600 dark:text-gray-300">{notif.message}</p>
           <div className="flex items-center justify-between">
             <span className="text-[10px] text-gray-400">{timeAgo}</span>
             <div className="flex items-center gap-2">
               {notif.action && (
                 <button
-                  onClick={(e) => { e.stopPropagation(); onAction(notif.action!.path); }}
-                  className="text-[10px] font-bold text-blue-600 dark:text-blue-400 bg-white/60 dark:bg-gray-800/60 px-2 py-1 rounded-lg"
+                  onClick={e => {
+                    e.stopPropagation();
+                    onAction(notif.action!.path);
+                  }}
+                  className="rounded-lg bg-white/60 px-2 py-1 text-[10px] font-bold text-blue-600 dark:bg-gray-800/60 dark:text-blue-400"
                 >
                   {notif.action.label} →
                 </button>
               )}
               <button
-                onClick={(e) => { e.stopPropagation(); onDismiss(notif.id); }}
-                className="w-6 h-6 rounded-lg bg-white/60 dark:bg-gray-800/60 flex items-center justify-center text-gray-400 hover:text-rose-500 transition-colors"
+                onClick={e => {
+                  e.stopPropagation();
+                  onDismiss(notif.id);
+                }}
+                className="flex h-6 w-6 items-center justify-center rounded-lg bg-white/60 text-gray-400 transition-colors hover:text-rose-500 dark:bg-gray-800/60"
               >
                 <Trash2 size={12} />
               </button>
@@ -196,12 +218,12 @@ function NotificationCard({ notif, onRead, onDismiss, onAction }: {
 
 function EmptyState() {
   return (
-    <div className="flex flex-col items-center justify-center py-24 text-center px-8">
-      <div className="w-20 h-20 bg-gray-100 dark:bg-gray-800 rounded-3xl flex items-center justify-center mb-4">
+    <div className="flex flex-col items-center justify-center px-8 py-24 text-center">
+      <div className="mb-4 flex h-20 w-20 items-center justify-center rounded-3xl bg-gray-100 dark:bg-gray-800">
         <Bell size={36} className="text-gray-300 dark:text-gray-600" />
       </div>
-      <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-2">Все чисто!</h3>
-      <p className="text-sm text-gray-500 leading-relaxed">
+      <h3 className="mb-2 text-lg font-bold text-gray-900 dark:text-white">Все чисто!</h3>
+      <p className="text-sm leading-relaxed text-gray-500">
         Наразі немає нових сповіщень. Система моніторить ваші показники та сповістить при відхиленнях.
       </p>
     </div>
