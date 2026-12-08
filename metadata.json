@@ -1,0 +1,8 @@
+{
+  "name": "NEXOS — особистий планер",
+  "description": "Особистий планер: задачі, звички, фінанси, стратегія та ШІ-аналітика",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
