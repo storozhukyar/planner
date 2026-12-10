@@ -13,6 +13,40 @@ try {
 const PORT = Number(process.env.PORT) || 3000;
 const MODEL_NAME = process.env.GEMINI_MODEL?.trim() || 'gemini-4-hydrogen';
 
+type AIStyle =
+  | 'friendly'
+  | 'aggressive'
+  | 'instructive'
+  | 'analytical'
+  | 'conversational'
+  | 'gopstop'
+  | 'director';
+
+const AI_STYLE_DIRECTIVES: Record<AIStyle, string> = {
+  friendly:
+    'Стиль спілкування: ДРУЖНІЙ. Пиши тепло, по-доброму, із підтримкою, як надійний друг-партнер, що вірить у користувача.',
+  aggressive:
+    'Стиль спілкування: АГРЕСИВНИЙ. Пиши максимально жорстко, різко, безжально-чесно й без поблажливості: тисни на результат, висміюй відмазки та вимагай негайної дії, але без нецензурної лайки.',
+  instructive:
+    'Стиль спілкування: ПОВЧАЛЬНИЙ. Пиши як мудрий наставник і ментор: спокійно пояснюй причинно-наслідкові зв’язки, давай життєві та системні уроки й висновки.',
+  analytical:
+    'Стиль спілкування: АНАЛІТИЧНИЙ. Пиши максимально сухо, структурно, з опорою на факти, цифри, відсотки, тенденції та логічні зв’язки, без зайвих емоцій.',
+  conversational:
+    'Стиль спілкування: РОЗМОВНИЙ. Пиши легко, живою сучасною українською мовою, невимушено, як у дружній бесіді за кавою, без канцеляризмів.',
+  gopstop:
+    'Стиль спілкування: ГОП-СТОП. Пиши у зухвалій вулично-районній манері ("братан", "чувак", "по красоті", "розклад такий", "не тупи", "по понятіях фінансів"), з іронією та вуличним гумором, але конструктивно по справі й без нецензурних матів.',
+  director:
+    'Стиль спілкування: ДИРЕКТОРСЬКИЙ. Пиши як суворий CEO/топ-менеджер на раді директорів: лаконічно, чітко, наказово, у форматі KPI, пріоритетів, зон відповідальності та контролю виконання.',
+};
+
+function getStyleDirective(aiStyle?: string): string {
+  const key = (aiStyle && aiStyle in AI_STYLE_DIRECTIVES ? aiStyle : 'friendly') as AIStyle;
+  return (
+    `${AI_STYLE_DIRECTIVES[key]} ` +
+    'Застосовуй цей тон у всіх описових текстових полях відповіді (summary, executiveSummary, advice, tips, reason, content, note, highlights, nextDayFocus, details, action, historicalAnalysis, systemProposals, rationale), але суворо зберігай JSON-схему, назви категорій, реальні факти й числа.'
+  );
+}
+
 class MissingApiKeyError extends Error {
   statusCode: number;
   constructor(message: string) {
@@ -109,12 +143,13 @@ async function createApp() {
   // 1. Парсер природної мови / голосу
   app.post('/api/ai/parse', async (req: Request, res: Response) => {
     try {
-      const { text, expenseCats = [], incomeCats = [], todayStr, notesContext = [] } = req.body as {
+      const { text, expenseCats = [], incomeCats = [], todayStr, notesContext = [], aiStyle } = req.body as {
         text?: string;
         expenseCats?: string[];
         incomeCats?: string[];
         todayStr?: string;
         notesContext?: { date: string; title: string; content: string }[];
+        aiStyle?: string;
       };
 
       if (!text || typeof text !== 'string' || !text.trim()) {
@@ -132,6 +167,7 @@ async function createApp() {
         contents: text.trim(),
         config: {
           systemInstruction:
+            `${getStyleDirective(aiStyle)} ` +
             `Ти — асистент персонального планера NEXOS. Сьогоднішня дата: ${dateRef}. ` +
             `Розбирай вільний текст користувача українською на структуровані сутності: задачі, події календаря, фінансові операції (доходи/витрати), звички, стратегічні цілі (місії) з кроками та особисті нотатки. ` +
             `Доступні категорії витрат: [${expenseCats.join(', ') || 'Без категорії'}]. ` +
@@ -265,11 +301,12 @@ async function createApp() {
   // 2. Сканер чеків по фото (деталізований + пропозиція нової категорії)
   app.post('/api/ai/receipt', async (req: Request, res: Response) => {
     try {
-      const { base64Data, mimeType, expenseCats = [], todayStr } = req.body as {
+      const { base64Data, mimeType, expenseCats = [], todayStr, aiStyle } = req.body as {
         base64Data?: string;
         mimeType?: string;
         expenseCats?: string[];
         todayStr?: string;
+        aiStyle?: string;
       };
 
       if (!base64Data || !mimeType) {
@@ -295,6 +332,7 @@ async function createApp() {
           ],
         },
         config: {
+          systemInstruction: getStyleDirective(aiStyle),
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -336,12 +374,13 @@ async function createApp() {
   // 3. Сканер особистих нотаток із блокнота / записника по фото
   app.post('/api/ai/note-photo', async (req: Request, res: Response) => {
     try {
-      const { base64Data, mimeType, expenseCats = [], incomeCats = [], todayStr } = req.body as {
+      const { base64Data, mimeType, expenseCats = [], incomeCats = [], todayStr, aiStyle } = req.body as {
         base64Data?: string;
         mimeType?: string;
         expenseCats?: string[];
         incomeCats?: string[];
         todayStr?: string;
+        aiStyle?: string;
       };
 
       if (!base64Data || !mimeType) {
@@ -367,6 +406,7 @@ async function createApp() {
           ],
         },
         config: {
+          systemInstruction: getStyleDirective(aiStyle),
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -472,7 +512,7 @@ async function createApp() {
   // 4. Повний ШІ-аудит та аналітика системи (з урахуванням нотаток і Pomodoro)
   app.post('/api/ai/audit', async (req: Request, res: Response) => {
     try {
-      const { summary } = req.body as { summary?: unknown };
+      const { summary, aiStyle } = req.body as { summary?: unknown; aiStyle?: string };
       if (!summary) {
         return res.status(400).json({ error: 'Не передано знімок системи для аудиту.' });
       }
@@ -484,6 +524,7 @@ async function createApp() {
         contents: JSON.stringify(summary),
         config: {
           systemInstruction:
+            `${getStyleDirective(aiStyle)} ` +
             'Ти — старший аналітик персональної ефективності та фінансів у системі NEXOS. ' +
             'Проаналізуй реальні метрики користувача, зокрема порівняння з минулим періодом (historicalComparison), нотатки результатів дня, нотатки з блокнота, сесії Pomodoro, рахунки в різних валютах та стратегічні цілі. ' +
             'Надай: (1) індекс та резюме стану, (2) критичні точки, (3) оптимізацію бюджету, (4) покращення планування, (5) 7-денний план дій, (6) глибоку аналітику минулого періоду (historicalAnalysis — що змінилось у доходах, витратах, звичках і задачах порівняно з минулим місяцем/тижнем), (7) конкретні пропозиції покращення системи (systemProposals), (8) стратегічні напрямки розвитку з порадами та кроками (strategicDirections). ' +
@@ -610,7 +651,7 @@ async function createApp() {
   // 5. Стратегія через ШІ: підходи, плани кроків/задач та автоприв'язка до звичок і фінансів
   app.post('/api/ai/strategy', async (req: Request, res: Response) => {
     try {
-      const { goalTitle, deadline, vision, existingSteps = [], existingHabits = [], notesContext = [], todayStr } = req.body as {
+      const { goalTitle, deadline, vision, existingSteps = [], existingHabits = [], notesContext = [], todayStr, aiStyle } = req.body as {
         goalTitle?: string;
         deadline?: string;
         vision?: string;
@@ -618,6 +659,7 @@ async function createApp() {
         existingHabits?: string[];
         notesContext?: { date: string; title: string; content: string }[];
         todayStr?: string;
+        aiStyle?: string;
       };
 
       if (!goalTitle) {
@@ -640,6 +682,7 @@ async function createApp() {
         model: MODEL_NAME,
         contents: prompt,
         config: {
+          systemInstruction: getStyleDirective(aiStyle),
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -744,9 +787,10 @@ async function createApp() {
   // 6. Оптимізація розкладу дня в Планері (враховує нотатки та підсумки попередніх днів)
   app.post('/api/ai/planner', async (req: Request, res: Response) => {
     try {
-      const { dateStr, payload } = req.body as {
+      const { dateStr, payload, aiStyle } = req.body as {
         dateStr?: string;
         payload?: unknown;
+        aiStyle?: string;
       };
 
       if (!dateStr || !payload) {
@@ -761,6 +805,7 @@ async function createApp() {
           `Проаналізуй розклад на дату ${dateStr} з урахуванням активних цілей і останніх нотаток/підсумків дня користувача. Знайди ризики перевантаження, вільні вікна і запропонуй конкретні поради, задачі та фокус-блоки подій українською:\n` +
           JSON.stringify(payload),
         config: {
+          systemInstruction: getStyleDirective(aiStyle),
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -813,7 +858,7 @@ async function createApp() {
   // 7. Оптимізація бюджету та витрат у Фінансах
   app.post('/api/ai/finance', async (req: Request, res: Response) => {
     try {
-      const { params } = req.body as { params?: unknown };
+      const { params, aiStyle } = req.body as { params?: unknown; aiStyle?: string };
       if (!params) {
         return res.status(400).json({ error: 'Не передано фінансові дані.' });
       }
@@ -826,6 +871,7 @@ async function createApp() {
           `Проаналізуй фінанси користувача (включно з картками, готівкою, валютами та категоріями). Запропонуй покращення щодо планування витрат, резервів і точні оновлені місячні ліміти для категорій витрат (використовуй точні categoryId із вхідних даних). Відповідай українською:\n` +
           JSON.stringify(params),
         config: {
+          systemInstruction: getStyleDirective(aiStyle),
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -864,9 +910,10 @@ async function createApp() {
   // 8. Автоматичні нотатки та підсумки результатів дня через ШІ
   app.post('/api/ai/day-summary', async (req: Request, res: Response) => {
     try {
-      const { dateStr, daySnapshot } = req.body as {
+      const { dateStr, daySnapshot, aiStyle } = req.body as {
         dateStr?: string;
         daySnapshot?: unknown;
+        aiStyle?: string;
       };
 
       if (!dateStr || !daySnapshot) {
@@ -878,9 +925,10 @@ async function createApp() {
       const response = await ai.models.generateContent({
         model: MODEL_NAME,
         contents:
-          `Підбий підсумок результатів дня за дату ${dateStr} на основі реальних даних користувача (задачі, фокус-сесії Pomodoro, звички, витрати/доходи, події та нотатки). Не вигадуй неіснуючих фактів. Сформулюй змістовну, мотивуючу та практичну нотатку результатів дня українською:\n` +
+          `Підбий підсумок результатів дня за дату ${dateStr} на основі реальних даних користувача (задачі, фокус-сесії Pomodoro, звички, витрати/доходи, події та нотатки). Не вигадуй неіснуючих фактів. Сформулюй змістовну та практичну нотатку результатів дня українською:\n` +
           JSON.stringify(daySnapshot),
         config: {
+          systemInstruction: getStyleDirective(aiStyle),
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,

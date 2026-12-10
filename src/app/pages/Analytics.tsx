@@ -38,9 +38,11 @@ import { Modal } from '../components/Modal';
 import { Watermark } from '../components/Watermark';
 import { HelpTip } from '../components/HelpTip';
 import {
+  AI_STYLES,
   DEFAULT_ANALYTICS_CONFIG,
   isInternalTransfer,
   useAppContext,
+  type AIStyle,
   type AnalyticsWidgetId,
 } from '../context/AppContext';
 import {
@@ -91,6 +93,8 @@ export function Analytics() {
     calendarEvents,
     userProfile,
     riskScore,
+    uiPreferences,
+    updateUIPreferences,
     analyticsConfig,
     updateAnalyticsConfig,
     dayNotes,
@@ -891,6 +895,18 @@ export function Analytics() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Стиль ШІ"
+              value={uiPreferences.aiStyle || 'friendly'}
+              onChange={e => updateUIPreferences({ aiStyle: e.target.value as AIStyle })}
+              className="min-h-[36px] rounded-xl border border-indigo-200 bg-white px-2.5 py-1.5 text-xs font-bold text-gray-700 outline-none dark:border-indigo-900/40 dark:bg-gray-800 dark:text-gray-200"
+            >
+              {(Object.keys(AI_STYLES) as AIStyle[]).map(styleKey => (
+                <option key={styleKey} value={styleKey}>
+                  {AI_STYLES[styleKey].emoji} {AI_STYLES[styleKey].label}
+                </option>
+              ))}
+            </select>
             <button
               type="button"
               disabled={aiAuditLoading}

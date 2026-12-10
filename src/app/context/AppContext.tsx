@@ -295,6 +295,24 @@ export interface RiskScore {
 
 export type DesignTheme = 'classic' | 'minimal' | 'editorial' | 'festive';
 export type LayoutFormat = 'standard' | 'compact' | 'executive';
+export type AIStyle =
+  | 'friendly'
+  | 'aggressive'
+  | 'instructive'
+  | 'analytical'
+  | 'conversational'
+  | 'gopstop'
+  | 'director';
+
+export const AI_STYLES: Record<AIStyle, { label: string; emoji: string; shortDesc: string }> = {
+  friendly: { label: 'Дружній', emoji: '🤝', shortDesc: 'Тепла підтримка й партнерський тон' },
+  aggressive: { label: 'Агресивний', emoji: '🔥', shortDesc: 'Жорстко, без відмазок і жалю' },
+  instructive: { label: 'Повчальний', emoji: '🎓', shortDesc: 'Мудрий ментор з уроками й порадами' },
+  analytical: { label: 'Аналітичний', emoji: '📊', shortDesc: 'Сухі факти, цифри й логіка' },
+  conversational: { label: 'Розмовний', emoji: '💬', shortDesc: 'Легкий, живий діалог без офіціозу' },
+  gopstop: { label: 'Гоп-стоп', emoji: '😎', shortDesc: 'Зухвалий районний сленг по суті' },
+  director: { label: 'Директорський', emoji: '👔', shortDesc: 'Діловий тон CEO: KPI, чіткі задачі' },
+};
 
 export interface UIPreferences {
   density: 'compact' | 'comfortable' | 'spacious';
@@ -306,6 +324,7 @@ export interface UIPreferences {
   designTheme?: DesignTheme;
   layoutFormat?: LayoutFormat;
   festiveMode?: boolean;
+  aiStyle?: AIStyle;
 }
 
 export interface FeedbackEntry {
@@ -503,6 +522,7 @@ const DEFAULT_UI: UIPreferences = {
   designTheme: 'classic',
   layoutFormat: 'standard',
   festiveMode: false,
+  aiStyle: 'friendly',
 };
 
 export const DEFAULT_ANALYTICS_CONFIG: AnalyticsConfig = {
@@ -817,11 +837,17 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
     const theme = uiPreferences.designTheme || (uiPreferences.festiveMode ? 'festive' : 'classic');
     const format = uiPreferences.layoutFormat || 'standard';
     const density = uiPreferences.density || 'comfortable';
+    const style = uiPreferences.aiStyle && uiPreferences.aiStyle in AI_STYLES ? uiPreferences.aiStyle : 'friendly';
     document.documentElement.setAttribute('data-design', theme);
     document.documentElement.setAttribute('data-format', format);
     document.documentElement.setAttribute('data-density', density);
     document.documentElement.setAttribute('data-festive', String(Boolean(uiPreferences.festiveMode || theme === 'festive')));
-  }, [uiPreferences.designTheme, uiPreferences.layoutFormat, uiPreferences.density, uiPreferences.festiveMode]);
+    try {
+      localStorage.setItem('nexos_ai_style', style);
+    } catch {
+      // ignore storage errors
+    }
+  }, [uiPreferences.designTheme, uiPreferences.layoutFormat, uiPreferences.density, uiPreferences.festiveMode, uiPreferences.aiStyle]);
 
   useEffect(() => {
     if (!l2 || langInitializedRef.current) return;
@@ -892,6 +918,13 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
     (updates: Partial<UIPreferences>) => {
       if (updates.language && updates.language in LANGUAGES) {
         setLanguage(updates.language);
+      }
+      if (updates.aiStyle && updates.aiStyle in AI_STYLES) {
+        try {
+          localStorage.setItem('nexos_ai_style', updates.aiStyle);
+        } catch {
+          // ignore
+        }
       }
       setUIPreferences(p => ({ ...p, ...updates }));
     },

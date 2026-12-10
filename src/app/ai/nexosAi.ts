@@ -27,14 +27,26 @@ export class AIConfigError extends Error {
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
 
-async function postAiJson<T>(endpoint: string, payload: unknown): Promise<T> {
+function getStoredAiStyle(): string {
+  try {
+    return localStorage.getItem('nexos_ai_style') || 'friendly';
+  } catch {
+    return 'friendly';
+  }
+}
+
+async function postAiJson<T>(endpoint: string, payload: Record<string, unknown>): Promise<T> {
   const url = `${API_BASE}${endpoint}`;
+  const bodyPayload = {
+    aiStyle: getStoredAiStyle(),
+    ...payload,
+  };
   let response: Response;
   try {
     response = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(bodyPayload),
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

@@ -18,11 +18,14 @@ import {
   Palette,
   RotateCcw,
   Snowflake,
+  Sparkles,
   Trash2,
   User,
 } from 'lucide-react';
 import {
+  AI_STYLES,
   useAppContext,
+  type AIStyle,
   type DesignTheme,
   type LayoutFormat,
   type NotificationPreferences,
@@ -481,6 +484,46 @@ export function Settings() {
           </div>
           <ChevronRight size={15} className="text-gray-400" />
         </button>
+      </div>
+
+      {/* AI Communication Style group */}
+      <div className="overflow-hidden rounded-[24px] border border-gray-100 bg-white p-4 shadow-sm dark:border-gray-700/50 dark:bg-gray-800">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Sparkles size={16} className="text-indigo-600 dark:text-indigo-400" />
+            <div>
+              <p className="text-sm font-bold text-gray-900 dark:text-white">Стиль спілкування ШІ</p>
+              <p className="text-[11px] text-gray-400">Тон усіх порад, підсумків дня, аналітики та розборів</p>
+            </div>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {(Object.keys(AI_STYLES) as AIStyle[]).map(styleKey => {
+            const meta = AI_STYLES[styleKey];
+            const active = (uiPreferences.aiStyle || 'friendly') === styleKey;
+            return (
+              <button
+                key={styleKey}
+                type="button"
+                onClick={() => updateUIPreferences({ aiStyle: styleKey })}
+                className={`flex min-h-[48px] items-center gap-3 rounded-2xl border p-3 text-left transition-all ${
+                  active
+                    ? 'border-indigo-500 bg-indigo-50 text-indigo-800 dark:border-indigo-500 dark:bg-indigo-900/30 dark:text-indigo-200'
+                    : 'border-gray-100 bg-gray-50/70 text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300'
+                }`}
+              >
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-lg shadow-xs dark:bg-gray-900">
+                  {meta.emoji}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-bold">{meta.label}</p>
+                  <p className="truncate text-[10px] opacity-75">{meta.shortDesc}</p>
+                </div>
+                {active && <Check size={15} className="shrink-0 text-indigo-600 dark:text-indigo-400" />}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Notifications group */}

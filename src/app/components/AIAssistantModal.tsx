@@ -17,10 +17,12 @@ import { toast } from 'sonner';
 import { Modal } from './Modal';
 import { ImageCropper } from './ImageCropper';
 import {
+  AI_STYLES,
   CURRENCY_META,
   formatMoney,
   newId,
   useAppContext,
+  type AIStyle,
   type CurrencyCode,
 } from '../context/AppContext';
 import {
@@ -95,6 +97,8 @@ const CURRENCIES: CurrencyCode[] = ['UAH', 'USD', 'EUR', 'PLN', 'GBP'];
 
 export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAssistantModalProps) {
   const {
+    uiPreferences,
+    updateUIPreferences,
     budgetCategories,
     financeAccounts,
     dayNotes,
@@ -106,6 +110,9 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
     ensureBudgetCategory,
     addDayNote,
   } = useAppContext();
+
+  const activeAiStyle: AIStyle =
+    uiPreferences.aiStyle && uiPreferences.aiStyle in AI_STYLES ? uiPreferences.aiStyle : 'friendly';
 
   const [tab, setTab] = useState<AIAssistantTab>(initialTab);
   useEffect(() => {
@@ -570,6 +577,40 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
           >
             <NotebookPen size={13} /> Нотатка з фото
           </button>
+        </div>
+
+        {/* Вибір стилю спілкування ШІ */}
+        <div className="rounded-2xl border border-gray-100 bg-gray-50/80 p-2.5 dark:border-gray-700/60 dark:bg-gray-800/60">
+          <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+              Стиль ШІ
+            </span>
+            <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400">
+              {AI_STYLES[activeAiStyle].emoji} {AI_STYLES[activeAiStyle].shortDesc}
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {(Object.keys(AI_STYLES) as AIStyle[]).map(styleKey => {
+              const meta = AI_STYLES[styleKey];
+              const isSelected = activeAiStyle === styleKey;
+              return (
+                <button
+                  key={styleKey}
+                  type="button"
+                  title={meta.shortDesc}
+                  onClick={() => updateUIPreferences({ aiStyle: styleKey })}
+                  className={`inline-flex min-h-[30px] items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-bold transition-all ${
+                    isSelected
+                      ? 'border-blue-500 bg-blue-600 text-white shadow-xs'
+                      : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-700'
+                  }`}
+                >
+                  <span>{meta.emoji}</span>
+                  <span>{meta.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* ── TAB 1: AGENT ──────────────────────────────────────────────────── */}
