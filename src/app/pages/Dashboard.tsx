@@ -3,52 +3,147 @@ import type { ReactNode } from 'react';
 import {
   Bell, CheckCircle2, Circle, ArrowUpRight, ArrowDownRight, Wallet, ChevronRight,
   Plus, Info, Flame, Play, Pause, RotateCcw, Brain, AlertTriangle, History,
-  Lightbulb, ShieldAlert, Trash2, Clock, Flag, Pencil, X
+  Lightbulb, ShieldAlert, Trash2, Clock, Flag, Pencil, X, SlidersHorizontal,
+  SkipForward, Sparkles, NotebookPen, Loader2
 } from 'lucide-react';
-import { format } from 'date-fns';
+import { addDays, format } from 'date-fns';
 import { uk } from 'date-fns/locale';
+import { toast } from 'sonner';
 import { Modal } from '../components/Modal';
 import { EmojiPicker } from '../components/EmojiPicker';
 import { HelpTip } from '../components/HelpTip';
-import { useAppContext, Recommendation, RiskLevel, Task } from '../context/AppContext';
+import {
+  DEFAULT_POMODORO,
+  useAppContext,
+  type PomodoroSettings,
+  type Recommendation,
+  type RiskLevel,
+  type Task,
+} from '../context/AppContext';
 import { useNavigate } from 'react-router';
 import { Watermark } from '../components/Watermark';
 import { toDateStr } from '../utils/date';
 import { deepWorkMinutes } from '../utils/stats';
+import { generateDaySummaryNote } from '../ai/nexosAi';
 
 // ── Pomodoro Timer ────────────────────────────────────────────────────────────
-const POMODORO = 25 * 60;
-const BREAK_T = 5 * 60;
+type PomodoroPhase = 'focus' | 'shortBreak' | 'longBreak';
+
+const POMODORO_PRESETS: { label: string; focus: number; short: number; long: number }[] = [
+  { label: '25/5 Класика', focus: 25, short: 5, long: 15 },
+  { label: '50/10 Глибока', focus: 50, short: 10, long: 20 },
+  { label: '15/3 Спринт', focus: 15, short: 3, long: 10 },
+];
+
+function playPomodoroChime() {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(660, ctx.currentTime);
+    osc.frequency.setValueAtTime(880, ctx.currentTime + 0.14);
+    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.46);
+  } catch {
+    // ignore audio restrictions
+  }
+}
 
 function FocusTimer() {
-  const [seconds, setSeconds] = useState(POMODORO);
+  const { pomodoroSettings, updatePomodoroSettings, pomodoroLogs, recordPomodoroSession } = useAppContext();
+  const settings = pomodoroSettings || DEFAULT_POMODORO;
+
+  const [phase, setPhase] = useState<PomodoroPhase>('focus');
+  const [seconds, setSeconds] = useState(settings.focusMinutes * 60);
   const [running, setRunning] = useState(false);
-  const [isBreak, setIsBreak] = useState(false);
-  const [sessions, setSessions] = useState(0);
+  const [cycleCount, setCycleCount] = useState(0);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [draft, setDraft] = useState<PomodoroSettings>(settings);
   const ref = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const todayStr = toDateStr();
+  const todayLog = pomodoroLogs.find(l => l.date === todayStr);
+
+  const phaseDurationSeconds = (p: PomodoroPhase, s: PomodoroSettings) => {
+    if (p === 'focus') return Math.max(1, s.focusMinutes) * 60;
+    if (p === 'shortBreak') return Math.max(1, s.shortBreakMinutes) * 60;
+    return Math.max(1, s.longBreakMinutes) * 60;
+  };
+
+  useEffect(() => {
+    if (!running) {
+      setSeconds(phaseDurationSeconds(phase, settings));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings.focusMinutes, settings.shortBreakMinutes, settings.longBreakMinutes]);
+
+  const advancePhase = (completedFocus: boolean) => {
+    if (phase === 'focus') {
+      if (completedFocus) {
+        recordPomodoroSession(settings.focusMinutes, toDateStr());
+        playPomodoroChime();
+      }
+      const nextCycle = cycleCount + 1;
+      setCycleCount(nextCycle);
+      const isLong = nextCycle % Math.max(1, settings.cyclesBeforeLongBreak) === 0;
+      const nextPhase: PomodoroPhase = isLong ? 'longBreak' : 'shortBreak';
+      setPhase(nextPhase);
+      setSeconds(phaseDurationSeconds(nextPhase, settings));
+      setRunning(Boolean(settings.autoStartBreak));
+      if (completedFocus) {
+        toast.success(isLong ? 'Фокус-блок завершено! Час на довгу перерву 🌿' : 'Фокус-блок завершено! Коротка перерва ☕');
+      }
+    } else {
+      if (completedFocus) playPomodoroChime();
+      setPhase('focus');
+      setSeconds(phaseDurationSeconds('focus', settings));
+      setRunning(Boolean(settings.autoStartBreak));
+      if (completedFocus) {
+        toast.info('Перерва завершилась — повертаємось до фокусу 🎯');
+      }
+    }
+  };
 
   useEffect(() => {
     if (running) {
       ref.current = setInterval(() => {
         setSeconds(s => {
           if (s <= 1) {
-            clearInterval(ref.current!);
+            if (ref.current) clearInterval(ref.current);
             setRunning(false);
-            if (!isBreak) { setSessions(n => n + 1); setIsBreak(true); setSeconds(BREAK_T); }
-            else { setIsBreak(false); setSeconds(POMODORO); }
+            advancePhase(true);
             return 0;
           }
           return s - 1;
         });
       }, 1000);
-    } else if (ref.current) clearInterval(ref.current);
+    } else if (ref.current) {
+      clearInterval(ref.current);
+    }
     return () => { if (ref.current) clearInterval(ref.current); };
-  }, [running, isBreak]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running, phase, cycleCount, settings]);
 
-  const total = isBreak ? BREAK_T : POMODORO;
-  const pct = ((total - seconds) / total) * 100;
+  const applyPreset = (focus: number, short: number, long: number) => {
+    setRunning(false);
+    updatePomodoroSettings({ focusMinutes: focus, shortBreakMinutes: short, longBreakMinutes: long });
+    setPhase('focus');
+    setSeconds(focus * 60);
+  };
+
+  const total = phaseDurationSeconds(phase, settings);
+  const pct = total > 0 ? ((total - seconds) / total) * 100 : 0;
   const R = 36; const C = 2 * Math.PI * R;
   const fmt = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  const phaseLabel = phase === 'focus' ? 'фокус' : phase === 'shortBreak' ? 'перерва' : 'довга';
+  const strokeColor = phase === 'focus' ? '#2563eb' : phase === 'shortBreak' ? '#10b981' : '#8b5cf6';
 
   return (
     <div className="bg-white dark:bg-gray-800 rounded-[24px] p-4 shadow-sm border border-gray-100 dark:border-gray-700/50">
@@ -56,44 +151,194 @@ function FocusTimer() {
         <div className="relative w-[88px] h-[88px] flex-shrink-0">
           <svg className="w-full h-full -rotate-90" viewBox="0 0 88 88">
             <circle cx="44" cy="44" r={R} fill="none" stroke="#f1f5f9" strokeWidth="6" className="dark:stroke-gray-700" />
-            <circle cx="44" cy="44" r={R} fill="none" stroke={isBreak ? '#10b981' : '#2563eb'} strokeWidth="6"
+            <circle cx="44" cy="44" r={R} fill="none" stroke={strokeColor} strokeWidth="6"
               strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C - (pct / 100) * C} className="transition-all duration-1000" />
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center">
             <span className="text-[13px] font-bold text-gray-900 dark:text-white leading-none">{fmt(seconds)}</span>
-            <span className="text-[9px] text-gray-400 font-bold uppercase tracking-wide mt-0.5">{isBreak ? 'перерва' : 'фокус'}</span>
+            <span className="text-[9px] text-gray-400 font-bold uppercase tracking-wide mt-0.5">{phaseLabel}</span>
           </div>
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center justify-between gap-2 mb-1">
             <div className="flex items-center gap-2">
               <Brain size={14} className="text-blue-600" />
-              <h3 className="text-sm font-bold text-gray-900 dark:text-white">Фокус-таймер</h3>
+              <h3 className="text-sm font-bold text-gray-900 dark:text-white">Помодоро-таймер</h3>
             </div>
-            <HelpTip
-              title="Фокус-таймер (Pomodoro)"
-              description="Таймер глибокої концентрації: 25 хвилин роботи без відволікань і 5 хвилин перерви."
-              tips={['Запустіть таймер перед виконанням важливої задачі з «Фокусу на сьогодні».']}
-            />
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => { setDraft(settings); setSettingsOpen(true); }}
+                className="flex h-7 w-7 items-center justify-center rounded-lg bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300"
+                title="Налаштування Помодоро"
+                aria-label="Налаштування Помодоро"
+              >
+                <SlidersHorizontal size={13} />
+              </button>
+              <HelpTip
+                title="Таймер Помодоро"
+                description="Налаштовуйте тривалість фокус-сесій, короткої та довгої перерви під ваш ритм роботи."
+                tips={[
+                  'Оберіть пресет (25/5, 50/10, 15/3) або вкажіть власний час у налаштуваннях.',
+                  'Після заданої кількості циклів автоматично вмикається довга перерва.',
+                ]}
+              />
+            </div>
           </div>
-          <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-3">
-            {isBreak ? 'Перерва — відпочиньте 🌿' : `Сесій сьогодні: ${sessions}`}
+          <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-2">
+            {phase === 'focus'
+              ? `Сесій сьогодні: ${todayLog?.completedSessions || 0} (${todayLog?.focusMinutes || 0} хв)`
+              : phase === 'shortBreak'
+                ? `Коротка перерва (${settings.shortBreakMinutes} хв) ☕`
+                : `Довга перерва (${settings.longBreakMinutes} хв) 🌿`}
           </p>
+
+          <div className="flex gap-1.5 mb-2.5 flex-wrap">
+            {POMODORO_PRESETS.map(p => {
+              const active = settings.focusMinutes === p.focus && settings.shortBreakMinutes === p.short;
+              return (
+                <button
+                  key={p.label}
+                  type="button"
+                  onClick={() => applyPreset(p.focus, p.short, p.long)}
+                  className={`rounded-lg px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                    active
+                      ? 'bg-blue-50 text-blue-700 ring-1 ring-blue-300 dark:bg-blue-900/30 dark:text-blue-300'
+                      : 'bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300'
+                  }`}
+                >
+                  {p.focus}/{p.short}
+                </button>
+              );
+            })}
+          </div>
+
           <div className="flex gap-2 items-center">
             <button onClick={() => setRunning(r => !r)} className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white rounded-xl text-xs font-bold hover:bg-blue-700 transition-colors">
               {running ? <Pause size={12} /> : <Play size={12} />} {running ? 'Пауза' : 'Старт'}
             </button>
-            <button onClick={() => { setRunning(false); setIsBreak(false); setSeconds(POMODORO); }} className="w-7 h-7 rounded-xl bg-gray-100 dark:bg-gray-700 text-gray-500 flex items-center justify-center hover:bg-gray-200 transition-colors" aria-label="Скинути таймер">
+            <button
+              onClick={() => { setRunning(false); setPhase('focus'); setSeconds(settings.focusMinutes * 60); }}
+              className="w-7 h-7 rounded-xl bg-gray-100 dark:bg-gray-700 text-gray-500 flex items-center justify-center hover:bg-gray-200 transition-colors"
+              aria-label="Скинути таймер"
+              title="Скинути"
+            >
               <RotateCcw size={13} />
             </button>
-            {sessions > 0 && (
-              <div className="flex items-center gap-1 ml-auto">
-                {Array.from({ length: Math.min(sessions, 4) }).map((_, i) => <div key={i} className="w-2 h-2 rounded-full bg-blue-600" />)}
-              </div>
-            )}
+            <button
+              onClick={() => { setRunning(false); advancePhase(false); }}
+              className="w-7 h-7 rounded-xl bg-gray-100 dark:bg-gray-700 text-gray-500 flex items-center justify-center hover:bg-gray-200 transition-colors"
+              aria-label="Наступна фаза"
+              title="Перемкнути фазу"
+            >
+              <SkipForward size={13} />
+            </button>
+            <div className="flex items-center gap-1 ml-auto" title={`Цикл ${cycleCount % settings.cyclesBeforeLongBreak} з ${settings.cyclesBeforeLongBreak}`}>
+              {Array.from({ length: Math.max(1, settings.cyclesBeforeLongBreak) }).map((_, i) => (
+                <div
+                  key={i}
+                  className={`w-2 h-2 rounded-full ${
+                    i < (cycleCount % settings.cyclesBeforeLongBreak)
+                      ? 'bg-blue-600'
+                      : 'bg-gray-200 dark:bg-gray-700'
+                  }`}
+                />
+              ))}
+            </div>
           </div>
         </div>
       </div>
+
+      <Modal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} title="Налаштування Помодоро">
+        <div className="space-y-4">
+          <div className="grid grid-cols-3 gap-2">
+            {POMODORO_PRESETS.map(p => (
+              <button
+                key={p.label}
+                type="button"
+                onClick={() => setDraft(d => ({ ...d, focusMinutes: p.focus, shortBreakMinutes: p.short, longBreakMinutes: p.long }))}
+                className="rounded-xl border border-gray-200 bg-gray-50 p-2 text-center text-[11px] font-bold hover:border-blue-400 dark:border-gray-700 dark:bg-gray-800"
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <label className="text-xs font-bold text-gray-500">
+              Фокус (хв)
+              <input
+                type="number"
+                min={5}
+                max={120}
+                value={draft.focusMinutes}
+                onChange={e => setDraft(d => ({ ...d, focusMinutes: Math.max(1, Number(e.target.value) || 25) }))}
+                className="mt-1 w-full rounded-xl bg-gray-50 p-2.5 text-sm font-bold dark:bg-gray-800 dark:text-white"
+              />
+            </label>
+            <label className="text-xs font-bold text-gray-500">
+              Коротка перерва (хв)
+              <input
+                type="number"
+                min={1}
+                max={45}
+                value={draft.shortBreakMinutes}
+                onChange={e => setDraft(d => ({ ...d, shortBreakMinutes: Math.max(1, Number(e.target.value) || 5) }))}
+                className="mt-1 w-full rounded-xl bg-gray-50 p-2.5 text-sm font-bold dark:bg-gray-800 dark:text-white"
+              />
+            </label>
+            <label className="text-xs font-bold text-gray-500">
+              Довга перерва (хв)
+              <input
+                type="number"
+                min={5}
+                max={60}
+                value={draft.longBreakMinutes}
+                onChange={e => setDraft(d => ({ ...d, longBreakMinutes: Math.max(1, Number(e.target.value) || 15) }))}
+                className="mt-1 w-full rounded-xl bg-gray-50 p-2.5 text-sm font-bold dark:bg-gray-800 dark:text-white"
+              />
+            </label>
+            <label className="text-xs font-bold text-gray-500">
+              Циклів до довгої перерви
+              <input
+                type="number"
+                min={2}
+                max={8}
+                value={draft.cyclesBeforeLongBreak}
+                onChange={e => setDraft(d => ({ ...d, cyclesBeforeLongBreak: Math.max(1, Number(e.target.value) || 4) }))}
+                className="mt-1 w-full rounded-xl bg-gray-50 p-2.5 text-sm font-bold dark:bg-gray-800 dark:text-white"
+              />
+            </label>
+          </div>
+
+          <label className="flex cursor-pointer items-center justify-between rounded-2xl border border-gray-100 bg-gray-50 p-3 dark:border-gray-700 dark:bg-gray-800">
+            <div>
+              <p className="text-xs font-bold text-gray-900 dark:text-white">Автостарт наступної фази</p>
+              <p className="text-[11px] text-gray-500">Автоматично запускати перерву або фокус після завершення</p>
+            </div>
+            <input
+              type="checkbox"
+              checked={draft.autoStartBreak}
+              onChange={e => setDraft(d => ({ ...d, autoStartBreak: e.target.checked }))}
+            />
+          </label>
+
+          <button
+            type="button"
+            onClick={() => {
+              updatePomodoroSettings(draft);
+              setRunning(false);
+              setPhase('focus');
+              setSeconds(draft.focusMinutes * 60);
+              setSettingsOpen(false);
+              toast.success('Налаштування Помодоро збережено');
+            }}
+            className="w-full rounded-xl bg-blue-600 py-3 text-sm font-bold text-white hover:bg-blue-700"
+          >
+            Зберегти налаштування
+          </button>
+        </div>
+      </Modal>
     </div>
   );
 }
@@ -115,9 +360,10 @@ export function Dashboard() {
   const {
     tasks, toggleTask, addTask, updateTask, removeTask,
     habits, toggleHabit, addHabit, removeHabit,
-    userProfile, unreadCount,
+    userProfile, updateUserProfile, unreadCount,
     recommendations, riskScore,
-    transactions, savingsGoals,
+    transactions, savingsGoals, calendarEvents, strategicGoals,
+    pomodoroLogs, dayNotes, addDayNote, removeDayNote, upsertDailySummaryNote,
   } = useAppContext();
 
   const navigate = useNavigate();
@@ -131,6 +377,10 @@ export function Dashboard() {
   const [habitEditMode, setHabitEditMode] = useState(false);
   const [habitToDelete, setHabitToDelete] = useState<{ id: number; name: string; icon: string } | null>(null);
   const [riskModal, setRiskModal] = useState(false);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [noteModalOpen, setNoteModalOpen] = useState(false);
+  const [noteDraft, setNoteDraft] = useState({ title: '', content: '' });
+  const autoTriggeredDatesRef = useRef<Set<string>>(new Set());
 
   const todayStr = toDateStr();
   const [newTask, setNewTask] = useState({
@@ -150,13 +400,82 @@ export function Dashboard() {
   const maxStreak = Math.max(0, ...habits.map(h => h.streak));
   const deepWorkToday = Math.round(todayTasks.reduce((sum, t) => sum + deepWorkMinutes(t), 0) / 6) / 10;
 
-  const totalIncome   = transactions.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
-  const totalExpenses = transactions.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+  const uahTransactions = transactions.filter(t => (t.currency || 'UAH') === 'UAH');
+  const totalIncome   = uahTransactions.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+  const totalExpenses = uahTransactions.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
   const cushionGoal   = savingsGoals.find(g => g.kind === 'cushion' || g.title.toLowerCase().includes('подушка'));
   const cushionMonths = totalExpenses > 0 && cushionGoal
     ? (cushionGoal.current / totalExpenses).toFixed(1)
     : '0';
   const formatK = (n: number) => n >= 1000 ? `₴${(n / 1000).toFixed(1).replace(/\.0$/, '')}к` : `₴${n}`;
+
+  const todayAiSummary = dayNotes.find(n => n.date === todayStr && n.source === 'ai-summary');
+  const recentNotes = dayNotes.filter(n => !(n.date === todayStr && n.source === 'ai-summary')).slice(0, 4);
+
+  const handleGenerateTodaySummary = async (silent = false, targetDate = todayStr) => {
+    if (!silent) setSummaryLoading(true);
+    try {
+      const res = await generateDaySummaryNote({
+        dateStr: targetDate,
+        tasks,
+        habits,
+        transactions,
+        calendarEvents,
+        pomodoroLog: pomodoroLogs.find(l => l.date === targetDate),
+        strategicGoals,
+        existingNotesForDay: dayNotes.filter(n => n.date === targetDate),
+      });
+      upsertDailySummaryNote(targetDate, {
+        title: res.title,
+        content: res.content,
+        mood: res.mood,
+        highlights: res.highlights,
+        nextDayFocus: res.nextDayFocus,
+        source: 'ai-summary',
+        autoGenerated: silent,
+      });
+      if (!silent) toast.success('Підсумок дня сформовано і додано в контекст ШІ');
+    } catch (err) {
+      if (!silent) {
+        toast.error(err instanceof Error ? err.message : 'Не вдалося сформувати підсумок дня');
+      }
+    } finally {
+      if (!silent) setSummaryLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (userProfile.autoDaySummary === false) return;
+    const yesterdayStr = toDateStr(addDays(new Date(), -1));
+    const hourNow = new Date().getHours();
+
+    const hasActivityOnDate = (dStr: string) =>
+      tasks.some(t => t.date === dStr && t.completed) ||
+      habits.some(h => (h.completedDates || []).includes(dStr)) ||
+      transactions.some(t => t.date === dStr) ||
+      pomodoroLogs.some(l => l.date === dStr && l.completedSessions > 0);
+
+    const candidateDates: string[] = [];
+    if (
+      !dayNotes.some(n => n.date === yesterdayStr && n.source === 'ai-summary') &&
+      hasActivityOnDate(yesterdayStr)
+    ) {
+      candidateDates.push(yesterdayStr);
+    }
+    if (
+      hourNow >= 20 &&
+      !dayNotes.some(n => n.date === todayStr && n.source === 'ai-summary') &&
+      hasActivityOnDate(todayStr)
+    ) {
+      candidateDates.push(todayStr);
+    }
+
+    const nextTarget = candidateDates.find(d => !autoTriggeredDatesRef.current.has(d));
+    if (!nextTarget) return;
+    autoTriggeredDatesRef.current.add(nextTarget);
+    void handleGenerateTodaySummary(true, nextTarget);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userProfile.autoDaySummary, todayStr, dayNotes.length]);
 
   const kpiItems = [
     { label: 'Ефективність', value: `${efficiency}%`, color: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20 dark:text-emerald-400', info: 'Ефективність виконання', desc: 'Відсоток виконаних задач із запланованих на сьогодні. Ціль: >80%.' },
@@ -487,6 +806,108 @@ export function Dashboard() {
           {/* Focus Timer */}
           <FocusTimer />
 
+          {/* AI Daily Summary & Notes */}
+          <section className="rounded-[24px] border border-indigo-100 bg-white p-4 shadow-sm dark:border-indigo-900/30 dark:bg-gray-800">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <NotebookPen size={16} className="text-indigo-600" />
+                <h2 className="text-sm font-bold text-gray-900 dark:text-white">Підсумки дня та нотатки</h2>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => updateUserProfile({ autoDaySummary: userProfile.autoDaySummary === false })}
+                  className={`rounded-lg px-2 py-1 text-[10px] font-bold transition-colors ${
+                    userProfile.autoDaySummary !== false
+                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
+                      : 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400'
+                  }`}
+                  title="Автоматично створювати ШІ-підсумок при активності"
+                >
+                  {userProfile.autoDaySummary !== false ? 'Авто: увімк' : 'Авто: вимк'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setNoteDraft({ title: '', content: '' }); setNoteModalOpen(true); }}
+                  className="flex h-7 items-center gap-1 rounded-lg bg-gray-100 px-2 text-[11px] font-bold text-gray-700 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-200"
+                >
+                  <Plus size={12} /> Нотатка
+                </button>
+                <button
+                  type="button"
+                  disabled={summaryLoading}
+                  onClick={() => handleGenerateTodaySummary(false, todayStr)}
+                  className="flex h-7 items-center gap-1 rounded-lg bg-indigo-600 px-2.5 text-[11px] font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  {summaryLoading ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
+                  Підсумок
+                </button>
+              </div>
+            </div>
+
+            {todayAiSummary ? (
+              <div className="mb-3 rounded-2xl border border-indigo-100 bg-indigo-50/70 p-3 dark:border-indigo-900/40 dark:bg-indigo-900/15">
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-indigo-900 dark:text-indigo-200">
+                    {todayAiSummary.mood ? `${todayAiSummary.mood} ` : '✨ '}{todayAiSummary.title}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => removeDayNote(todayAiSummary.id)}
+                    className="text-gray-400 hover:text-rose-500"
+                    aria-label="Видалити підсумок"
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </div>
+                <p className="text-xs leading-relaxed text-gray-700 dark:text-gray-300">{todayAiSummary.content}</p>
+                {todayAiSummary.highlights && todayAiSummary.highlights.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    {todayAiSummary.highlights.map((h, i) => (
+                      <span key={i} className="rounded-md bg-white/80 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-gray-800 dark:text-indigo-300">
+                        ✓ {h}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {todayAiSummary.nextDayFocus && todayAiSummary.nextDayFocus.length > 0 && (
+                  <p className="mt-2 text-[11px] text-indigo-700 dark:text-indigo-300">
+                    <b>Фокус на завтра:</b> {todayAiSummary.nextDayFocus.join(' · ')}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <p className="mb-3 rounded-xl bg-gray-50 p-2.5 text-[11px] text-gray-500 dark:bg-gray-900/50 dark:text-gray-400">
+                Натисніть «Підсумок», щоб ШІ проаналізував задачі, звички, фінанси та фокус-сесії дня — нотатки автоматично підключені до пам’яті ШІ.
+              </p>
+            )}
+
+            {recentNotes.length > 0 && (
+              <div className="space-y-1.5">
+                {recentNotes.map(n => (
+                  <div key={n.id} className="flex items-start justify-between gap-2 rounded-xl bg-gray-50 px-3 py-2 text-xs dark:bg-gray-900/40">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-bold text-gray-800 dark:text-gray-200">
+                        {n.source === 'photo-note' ? '📷 ' : n.source === 'ai-summary' ? '✨ ' : '📝 '}
+                        {n.title}
+                        <span className="ml-1.5 text-[10px] font-normal text-gray-400">{n.date}</span>
+                      </p>
+                      <p className="line-clamp-2 text-[11px] text-gray-500 dark:text-gray-400">{n.content}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => removeDayNote(n.id)}
+                      className="shrink-0 p-1 text-gray-400 hover:text-rose-500"
+                      aria-label="Видалити нотатку"
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
           {/* Finance Snapshot */}
           <section>
             <div className="flex justify-between items-center mb-3">
@@ -775,6 +1196,42 @@ export function Dashboard() {
             </div>
           </div>
         )}
+      </Modal>
+
+      {/* Add Manual Note Modal */}
+      <Modal isOpen={noteModalOpen} onClose={() => setNoteModalOpen(false)} title="Нова особиста нотатка">
+        <div className="space-y-3">
+          <input
+            autoFocus
+            value={noteDraft.title}
+            onChange={e => setNoteDraft(n => ({ ...n, title: e.target.value }))}
+            placeholder="Заголовок нотатки (напр. Інсайти дня)"
+            className="w-full rounded-xl bg-gray-50 p-3 text-sm outline-none dark:bg-gray-800 dark:text-white"
+          />
+          <textarea
+            value={noteDraft.content}
+            onChange={e => setNoteDraft(n => ({ ...n, content: e.target.value }))}
+            placeholder="Ваші думки, підсумки, важливі спостереження — ШІ враховуватиме це у плануванні та аудитах..."
+            className="min-h-28 w-full resize-none rounded-xl bg-gray-50 p-3 text-sm outline-none dark:bg-gray-800 dark:text-white"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              if (!noteDraft.content.trim()) return;
+              addDayNote({
+                title: noteDraft.title.trim() || 'Особиста нотатка',
+                content: noteDraft.content.trim(),
+                date: todayStr,
+                source: 'manual',
+              });
+              setNoteModalOpen(false);
+              toast.success('Нотатку збережено');
+            }}
+            className="w-full rounded-xl bg-indigo-600 py-3 text-sm font-bold text-white hover:bg-indigo-700"
+          >
+            Зберегти нотатку
+          </button>
+        </div>
       </Modal>
 
       <Watermark />

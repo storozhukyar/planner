@@ -20,6 +20,9 @@ export function ExportData() {
     strategicGoals,
     calendarEvents,
     riskScore,
+    dayNotes,
+    pomodoroLogs,
+    financeAccounts,
   } = useAppContext();
 
   const [loadingAiDocx, setLoadingAiDocx] = useState(false);
@@ -37,6 +40,9 @@ export function ExportData() {
     strategicGoals,
     calendarEvents,
     riskScore,
+    dayNotes,
+    pomodoroLogs,
+    financeAccounts,
     todayStr: toDateStr(),
   });
 

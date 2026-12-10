@@ -1,7 +1,7 @@
 import { Outlet, NavLink, useNavigate, Navigate } from 'react-router';
 import {
   LayoutDashboard, CalendarDays, Crosshair, Wallet, LineChart, Bell, Plus,
-  ArrowLeft, CheckSquare, Repeat2, ReceiptText, Target, Settings as SettingsIcon, History as HistoryIcon, Trash2, Sparkles, Receipt
+  ArrowLeft, CheckSquare, Repeat2, ReceiptText, Target, Settings as SettingsIcon, History as HistoryIcon, Trash2, Sparkles, Receipt, NotebookPen
 } from 'lucide-react';
 import { useState } from 'react';
 import { Modal } from './Modal';
@@ -9,7 +9,7 @@ import { AIAssistantModal, type AIAssistantTab } from './AIAssistantModal';
 import { NexosLogo } from './NexosLogo';
 import { QuickControlWidget } from './QuickControlWidget';
 import { HelpTip } from './HelpTip';
-import { newId, useAppContext } from '../context/AppContext';
+import { CURRENCY_META, newId, useAppContext, type CurrencyCode } from '../context/AppContext';
 import { useLanguage } from '../i18n/LanguageContext';
 import { EmojiPicker } from './EmojiPicker';
 import { toDateStr } from '../utils/date';
@@ -31,7 +31,7 @@ interface DraftGoalTask {
 export function Layout() {
   const {
     unreadCount, userProfile, addTask, addHabit, addTransaction,
-    addStrategicGoal, budgetCategories,
+    addStrategicGoal, budgetCategories, financeAccounts,
   } = useAppContext();
   const { t } = useLanguage();
   const navigate = useNavigate();
@@ -42,7 +42,7 @@ export function Layout() {
   const [aiTab, setAiTab] = useState<AIAssistantTab>('agent');
   const [task, setTask] = useState({ title: '', priority: 'Medium' as 'High' | 'Medium' | 'Low', time: '09:00', deadline: toDateStr(), deadlineTime: '', desc: '' });
   const [habit, setHabit] = useState({ name: '', icon: '⭐' });
-  const [transaction, setTransaction] = useState({ title: '', amount: '', type: 'expense' as 'income' | 'expense', category: '' });
+  const [transaction, setTransaction] = useState({ title: '', amount: '', type: 'expense' as 'income' | 'expense', category: '', currency: 'UAH' as CurrencyCode, accountId: '' });
   const [goal, setGoal] = useState({ title: '', deadline: '' });
   const [goalSteps, setGoalSteps] = useState<DraftStep[]>([{ title: '', deadline: '', comment: '' }]);
   const [goalTasks, setGoalTasks] = useState<DraftGoalTask[]>([{ title: '', deadline: toDateStr(), time: '09:00' }]);
@@ -77,14 +77,17 @@ export function Layout() {
       addHabit(habit.name.trim(), habit.icon || '⭐');
       setHabit({ name: '', icon: '⭐' });
     } else if (createAction === 'transaction' && transaction.title.trim() && Number(transaction.amount) > 0) {
+      const acc = transaction.accountId ? financeAccounts.find(a => String(a.id) === transaction.accountId) : undefined;
       addTransaction({
         title: transaction.title.trim(),
         amount: Number(transaction.amount),
         type: transaction.type,
         category: transaction.category || (transaction.type === 'income' ? 'Інший дохід' : 'Без категорії'),
         date: today,
+        currency: transaction.currency || acc?.currency || 'UAH',
+        accountId: acc?.id,
       });
-      setTransaction({ title: '', amount: '', type: 'expense', category: '' });
+      setTransaction({ title: '', amount: '', type: 'expense', category: '', currency: 'UAH', accountId: '' });
     } else if (createAction === 'goal' && goal.title.trim()) {
       const created = addStrategicGoal({
         title: goal.title.trim(),
@@ -164,20 +167,27 @@ export function Layout() {
           Швидке створення
         </button>
 
-        <div className="mb-5 grid grid-cols-2 gap-2">
+        <div className="mb-5 grid grid-cols-3 gap-1.5">
           <button
             type="button"
             onClick={() => { setAiTab('agent'); setAiOpen(true); }}
-            className="flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 py-2 text-xs font-bold text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-900/40 dark:bg-indigo-900/20 dark:text-indigo-300"
+            className="flex items-center justify-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 py-2 text-[11px] font-bold text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-900/40 dark:bg-indigo-900/20 dark:text-indigo-300"
           >
-            <Sparkles size={14} /> ШІ-агент
+            <Sparkles size={13} /> ШІ
           </button>
           <button
             type="button"
             onClick={() => { setAiTab('receipt'); setAiOpen(true); }}
-            className="flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 py-2 text-xs font-bold text-emerald-700 transition-colors hover:bg-emerald-100 dark:border-emerald-900/40 dark:bg-emerald-900/20 dark:text-emerald-300"
+            className="flex items-center justify-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 py-2 text-[11px] font-bold text-emerald-700 transition-colors hover:bg-emerald-100 dark:border-emerald-900/40 dark:bg-emerald-900/20 dark:text-emerald-300"
           >
-            <Receipt size={14} /> Скан чеку
+            <Receipt size={13} /> Чек
+          </button>
+          <button
+            type="button"
+            onClick={() => { setAiTab('note-photo'); setAiOpen(true); }}
+            className="flex items-center justify-center gap-1 rounded-xl border border-purple-200 bg-purple-50 py-2 text-[11px] font-bold text-purple-700 transition-colors hover:bg-purple-100 dark:border-purple-900/40 dark:bg-purple-900/20 dark:text-purple-300"
+          >
+            <NotebookPen size={13} /> Нотатка
           </button>
         </div>
 
@@ -286,20 +296,27 @@ export function Layout() {
       <Modal isOpen={createOpen} onClose={closeCreate} title={createAction ? 'Швидке створення' : 'Що бажаєте додати?'}>
         {!createAction ? (
           <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => { closeCreate(); setAiTab('agent'); setAiOpen(true); }}
-                className="flex items-center justify-center gap-2 rounded-2xl border border-indigo-200 bg-indigo-50 p-3 text-xs font-bold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900/40 dark:bg-indigo-900/20 dark:text-indigo-300"
+                className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-indigo-200 bg-indigo-50 p-2.5 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900/40 dark:bg-indigo-900/20 dark:text-indigo-300"
               >
-                <Sparkles size={15} /> Заповнити через ШІ
+                <Sparkles size={15} /> ШІ-текст
               </button>
               <button
                 type="button"
                 onClick={() => { closeCreate(); setAiTab('receipt'); setAiOpen(true); }}
-                className="flex items-center justify-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900/40 dark:bg-emerald-900/20 dark:text-emerald-300"
+                className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-emerald-200 bg-emerald-50 p-2.5 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900/40 dark:bg-emerald-900/20 dark:text-emerald-300"
               >
                 <Receipt size={15} /> Фото чеку
+              </button>
+              <button
+                type="button"
+                onClick={() => { closeCreate(); setAiTab('note-photo'); setAiOpen(true); }}
+                className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-purple-200 bg-purple-50 p-2.5 text-[11px] font-bold text-purple-700 hover:bg-purple-100 dark:border-purple-900/40 dark:bg-purple-900/20 dark:text-purple-300"
+              >
+                <NotebookPen size={15} /> Фото нотатки
               </button>
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -364,7 +381,34 @@ export function Layout() {
                 ))}
               </div>
               <input autoFocus value={transaction.title} onChange={event => setTransaction(current => ({ ...current, title: event.target.value }))} placeholder="Назва операції" className="w-full rounded-xl bg-gray-50 p-3 outline-none focus:ring-2 focus:ring-blue-500/20 dark:bg-gray-800" />
-              <input type="number" min="0" value={transaction.amount} onChange={event => setTransaction(current => ({ ...current, amount: event.target.value }))} placeholder="Сума, ₴" className="w-full rounded-xl bg-gray-50 p-3 dark:bg-gray-800" />
+              <div className="grid grid-cols-3 gap-2">
+                <input type="number" min="0" value={transaction.amount} onChange={event => setTransaction(current => ({ ...current, amount: event.target.value }))} placeholder="Сума" className="col-span-2 rounded-xl bg-gray-50 p-3 dark:bg-gray-800" />
+                <select value={transaction.currency} onChange={event => setTransaction(current => ({ ...current, currency: event.target.value as CurrencyCode }))} className="rounded-xl bg-gray-50 p-3 text-xs font-bold dark:bg-gray-800">
+                  {(['UAH', 'USD', 'EUR', 'PLN', 'GBP'] as CurrencyCode[]).map(cur => (
+                    <option key={cur} value={cur}>{CURRENCY_META[cur].symbol} {cur}</option>
+                  ))}
+                </select>
+              </div>
+              {financeAccounts.length > 0 && (
+                <select
+                  value={transaction.accountId}
+                  onChange={event => {
+                    const val = event.target.value;
+                    const acc = financeAccounts.find(a => String(a.id) === val);
+                    setTransaction(current => ({
+                      ...current,
+                      accountId: val,
+                      currency: acc ? acc.currency : current.currency,
+                    }));
+                  }}
+                  className="w-full rounded-xl bg-gray-50 p-3 text-sm dark:bg-gray-800"
+                >
+                  <option value="">Рахунок: без прив’язки</option>
+                  {financeAccounts.map(a => (
+                    <option key={a.id} value={String(a.id)}>{a.icon || '💳'} {a.name} ({a.currency})</option>
+                  ))}
+                </select>
+              )}
               <select value={transaction.category} onChange={event => setTransaction(current => ({ ...current, category: event.target.value }))} className="w-full rounded-xl bg-gray-50 p-3 dark:bg-gray-800">
                 <option value="">{transaction.type === 'income' ? 'Інший дохід' : 'Без категорії'}</option>
                 {budgetCategories.filter(category => (category.type || 'expense') === transaction.type).map(category => <option key={category.id} value={category.name}>{category.emoji} {category.name}</option>)}

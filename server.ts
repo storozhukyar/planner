@@ -109,11 +109,12 @@ async function createApp() {
   // 1. Парсер природної мови / голосу
   app.post('/api/ai/parse', async (req: Request, res: Response) => {
     try {
-      const { text, expenseCats = [], incomeCats = [], todayStr } = req.body as {
+      const { text, expenseCats = [], incomeCats = [], todayStr, notesContext = [] } = req.body as {
         text?: string;
         expenseCats?: string[];
         incomeCats?: string[];
         todayStr?: string;
+        notesContext?: { date: string; title: string; content: string }[];
       };
 
       if (!text || typeof text !== 'string' || !text.trim()) {
@@ -122,6 +123,9 @@ async function createApp() {
 
       const ai = getAiClient();
       const dateRef = todayStr || new Date().toISOString().slice(0, 10);
+      const notesHint = notesContext.length
+        ? ` Останні нотатки користувача для контексту: ${JSON.stringify(notesContext.slice(0, 5))}.`
+        : '';
 
       const response = await ai.models.generateContent({
         model: MODEL_NAME,
@@ -129,10 +133,12 @@ async function createApp() {
         config: {
           systemInstruction:
             `Ти — асистент персонального планера NEXOS. Сьогоднішня дата: ${dateRef}. ` +
-            `Розбирай вільний текст користувача українською на структуровані сутності: задачі, події календаря, фінансові операції (доходи/витрати), звички та стратегічні цілі (місії) з кроками. ` +
+            `Розбирай вільний текст користувача українською на структуровані сутності: задачі, події календаря, фінансові операції (доходи/витрати), звички, стратегічні цілі (місії) з кроками та особисті нотатки. ` +
             `Доступні категорії витрат: [${expenseCats.join(', ') || 'Без категорії'}]. ` +
             `Доступні категорії доходів: [${incomeCats.join(', ') || 'Інший дохід'}]. ` +
-            `Для кожної транзакції обирай найближчу категорію зі списку, якщо підходить. Якщо дата не вказана явно — став ${dateRef}. Повертай лише релевантні елементи, порожні масиви залишай [].`,
+            `Для кожної транзакції: якщо підходить існуюча категорія — вкажи її точно і постав isNewCategory=false; якщо ж жодна існуюча категорія не підходить — вигадай доречну нову коротку назву категорії українською, постав isNewCategory=true, підбери categoryEmoji та запропонуй розумний місячний ліміт у гривнях (suggestedCategoryLimit, для доходу 0). ` +
+            `Якщо у тексті згадано кілька товарів чи позицій покупки — розпиши їх детально у items[]. Валюту вказуй UAH, USD, EUR, PLN або GBP (за замовчуванням UAH). ` +
+            `Якщо дата не вказана явно — став ${dateRef}. Повертай лише релевантні елементи, порожні масиви залишай [].${notesHint}`,
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -174,12 +180,28 @@ async function createApp() {
                   type: Type.OBJECT,
                   properties: {
                     title: { type: Type.STRING },
-                    amount: { type: Type.NUMBER, description: 'Позитивна сума у гривнях' },
+                    amount: { type: Type.NUMBER, description: 'Позитивна сума' },
+                    currency: { type: Type.STRING, enum: ['UAH', 'USD', 'EUR', 'PLN', 'GBP'] },
                     type: { type: Type.STRING, enum: ['income', 'expense'] },
                     category: { type: Type.STRING },
+                    isNewCategory: { type: Type.BOOLEAN },
+                    categoryEmoji: { type: Type.STRING },
+                    suggestedCategoryLimit: { type: Type.NUMBER },
                     date: { type: Type.STRING, description: 'Дата YYYY-MM-DD' },
+                    items: {
+                      type: Type.ARRAY,
+                      items: {
+                        type: Type.OBJECT,
+                        properties: {
+                          name: { type: Type.STRING },
+                          price: { type: Type.NUMBER },
+                          qty: { type: Type.NUMBER },
+                        },
+                        required: ['name', 'price'],
+                      },
+                    },
                   },
-                  required: ['title', 'amount', 'type', 'category', 'date'],
+                  required: ['title', 'amount', 'currency', 'type', 'category', 'isNewCategory', 'date'],
                 },
               },
               habits: {
@@ -216,8 +238,20 @@ async function createApp() {
                   required: ['title', 'deadline', 'steps'],
                 },
               },
+              notes: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    content: { type: Type.STRING },
+                    date: { type: Type.STRING },
+                  },
+                  required: ['title', 'content', 'date'],
+                },
+              },
             },
-            required: ['summary', 'tasks', 'events', 'transactions', 'habits', 'goals'],
+            required: ['summary', 'tasks', 'events', 'transactions', 'habits', 'goals', 'notes'],
           },
         },
       });
@@ -228,7 +262,7 @@ async function createApp() {
     }
   });
 
-  // 2. Сканер чеків по фото
+  // 2. Сканер чеків по фото (деталізований + пропозиція нової категорії)
   app.post('/api/ai/receipt', async (req: Request, res: Response) => {
     try {
       const { base64Data, mimeType, expenseCats = [], todayStr } = req.body as {
@@ -246,8 +280,10 @@ async function createApp() {
       const dateRef = todayStr || new Date().toISOString().slice(0, 10);
 
       const prompt =
-        `Проаналізуй фото чеку або квитанції. Сьогоднішня дата: ${dateRef}. ` +
-        `Витягни назву магазину, дату (у форматі YYYY-MM-DD, якщо не читається — постав ${dateRef}), підсумкову суму, основні позиції та обери одну найкращу категорію витрат із цього списку: [${expenseCats.join(', ') || 'Без категорії'}]. ` +
+        `Проаналізуй фото чеку, квитанції або списку товарів. Сьогоднішня дата: ${dateRef}. ` +
+        `Витягни назву магазину, дату (YYYY-MM-DD, якщо не читається — ${dateRef}), валюту (UAH, USD, EUR, PLN або GBP — за замовчуванням UAH), підсумкову суму та УСІ окремі товари/позиції з кількістю та ціною в items[]. ` +
+        `Зістав із наявними категоріями витрат: [${expenseCats.join(', ') || 'Без категорії'}]. ` +
+        `Якщо жодна існуюча категорія не підходить — ОБОВ'ЯЗКОВО запропонуй нову влучну категорію українською, постав isNewCategory=true, підбери categoryEmoji та орієнтовний місячний ліміт (suggestedCategoryLimit). Якщо підходить існуюча — вкажи її точно і isNewCategory=false. ` +
         `Відповідай українською мовою.`;
 
       const response = await ai.models.generateContent({
@@ -266,22 +302,27 @@ async function createApp() {
               merchant: { type: Type.STRING, description: 'Назва магазину, кавʼярні чи сервісу' },
               title: { type: Type.STRING, description: 'Коротка зрозуміла назва витрати українською' },
               totalAmount: { type: Type.NUMBER, description: 'Загальна сума до сплати числом' },
+              currency: { type: Type.STRING, enum: ['UAH', 'USD', 'EUR', 'PLN', 'GBP'] },
               date: { type: Type.STRING, description: 'Дата чека YYYY-MM-DD (якщо не видно — сьогоднішня)' },
-              category: { type: Type.STRING, description: 'Найкраща категорія витрат зі списку' },
+              category: { type: Type.STRING, description: 'Назва категорії (існуючої або запропонованої нової)' },
+              isNewCategory: { type: Type.BOOLEAN, description: 'true якщо потрібної категорії не було в списку' },
+              categoryEmoji: { type: Type.STRING, description: 'Емодзі для нової категорії' },
+              suggestedCategoryLimit: { type: Type.NUMBER, description: 'Рекомендований місячний ліміт у гривнях' },
               items: {
                 type: Type.ARRAY,
                 items: {
                   type: Type.OBJECT,
                   properties: {
                     name: { type: Type.STRING },
+                    qty: { type: Type.NUMBER },
                     price: { type: Type.NUMBER },
                   },
                   required: ['name', 'price'],
                 },
               },
-              note: { type: Type.STRING, description: 'Короткий коментар щодо впевненості розпізнавання' },
+              note: { type: Type.STRING, description: 'Короткий коментар щодо розпізнавання' },
             },
-            required: ['merchant', 'title', 'totalAmount', 'date', 'category', 'items', 'note'],
+            required: ['merchant', 'title', 'totalAmount', 'currency', 'date', 'category', 'isNewCategory', 'items', 'note'],
           },
         },
       });
@@ -292,7 +333,143 @@ async function createApp() {
     }
   });
 
-  // 3. Повний ШІ-аудит та аналітика системи
+  // 3. Сканер особистих нотаток із блокнота / записника по фото
+  app.post('/api/ai/note-photo', async (req: Request, res: Response) => {
+    try {
+      const { base64Data, mimeType, expenseCats = [], incomeCats = [], todayStr } = req.body as {
+        base64Data?: string;
+        mimeType?: string;
+        expenseCats?: string[];
+        incomeCats?: string[];
+        todayStr?: string;
+      };
+
+      if (!base64Data || !mimeType) {
+        return res.status(400).json({ error: 'Не передано фото нотатки.' });
+      }
+
+      const ai = getAiClient();
+      const dateRef = todayStr || new Date().toISOString().slice(0, 10);
+
+      const prompt =
+        `Ти — асистент персонального планера NEXOS. На фото зображена особиста нотатка з блокнота, щоденника, аркуша або дошки. Сьогоднішня дата: ${dateRef}. ` +
+        `1) Охайно розшифруй весь рукописний або друкований текст у transcribedText та придумай короткий заголовок noteTitle українською. ` +
+        `2) Витягни зі змісту конкретні дії, якщо вони там є: задачі (tasks), події календаря (events), фінансові витрати/доходи (transactions), звички (habits) та цілі (goals). ` +
+        `Для фінансових операцій зіставляй із категоріями витрат [${expenseCats.join(', ')}] та доходів [${incomeCats.join(', ')}]; якщо підходящої категорії немає — запропонуй нову і постав isNewCategory=true. ` +
+        `Повертай порожні масиви [], якщо в нотатці немає відповідних пунктів.`;
+
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: {
+          parts: [
+            { inlineData: { data: base64Data, mimeType } },
+            { text: prompt },
+          ],
+        },
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              summary: { type: Type.STRING },
+              noteTitle: { type: Type.STRING },
+              transcribedText: { type: Type.STRING },
+              date: { type: Type.STRING, description: 'Дата з нотатки YYYY-MM-DD або сьогоднішня' },
+              tasks: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    date: { type: Type.STRING },
+                    time: { type: Type.STRING },
+                    duration: { type: Type.INTEGER },
+                    priority: { type: Type.STRING, enum: ['High', 'Medium', 'Low'] },
+                    desc: { type: Type.STRING },
+                  },
+                  required: ['title', 'date', 'priority', 'desc'],
+                },
+              },
+              events: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    date: { type: Type.STRING },
+                    time: { type: Type.STRING },
+                    endTime: { type: Type.STRING },
+                    description: { type: Type.STRING },
+                    color: { type: Type.STRING, enum: ['blue', 'emerald', 'amber', 'purple', 'rose'] },
+                  },
+                  required: ['title', 'date', 'time', 'description', 'color'],
+                },
+              },
+              transactions: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    amount: { type: Type.NUMBER },
+                    currency: { type: Type.STRING, enum: ['UAH', 'USD', 'EUR', 'PLN', 'GBP'] },
+                    type: { type: Type.STRING, enum: ['income', 'expense'] },
+                    category: { type: Type.STRING },
+                    isNewCategory: { type: Type.BOOLEAN },
+                    categoryEmoji: { type: Type.STRING },
+                    suggestedCategoryLimit: { type: Type.NUMBER },
+                    date: { type: Type.STRING },
+                  },
+                  required: ['title', 'amount', 'currency', 'type', 'category', 'isNewCategory', 'date'],
+                },
+              },
+              habits: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    name: { type: Type.STRING },
+                    icon: { type: Type.STRING },
+                  },
+                  required: ['name', 'icon'],
+                },
+              },
+              goals: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    deadline: { type: Type.STRING },
+                    steps: {
+                      type: Type.ARRAY,
+                      items: {
+                        type: Type.OBJECT,
+                        properties: {
+                          title: { type: Type.STRING },
+                          deadline: { type: Type.STRING },
+                          comment: { type: Type.STRING },
+                        },
+                        required: ['title'],
+                      },
+                    },
+                  },
+                  required: ['title', 'deadline', 'steps'],
+                },
+              },
+            },
+            required: ['summary', 'noteTitle', 'transcribedText', 'date', 'tasks', 'events', 'transactions', 'habits', 'goals'],
+          },
+        },
+      });
+
+      return res.json(parseJsonSafe(response.text));
+    } catch (err) {
+      return handleAiError(res, err);
+    }
+  });
+
+  // 4. Повний ШІ-аудит та аналітика системи (з урахуванням нотаток і Pomodoro)
   app.post('/api/ai/audit', async (req: Request, res: Response) => {
     try {
       const { summary } = req.body as { summary?: unknown };
@@ -308,7 +485,8 @@ async function createApp() {
         config: {
           systemInstruction:
             'Ти — старший аналітик персональної ефективності та фінансів у системі NEXOS. ' +
-            'Проаналізуй реальні метрики користувача та вияви: критичні точки, перевитрати, прогалини у плануванні, ризики вигорання або застій у стратегічних цілях. ' +
+            'Проаналізуй реальні метрики користувача, зокрема нотатки результатів дня, нотатки з блокнота, сесії Pomodoro, рахунки в різних валютах та стратегічні цілі. ' +
+            'Вияви критичні точки, перевитрати, прогалини у плануванні, ризики вигорання або застій у стратегічних цілях. ' +
             'Спирайся виключно на передані дані, не вигадуй неіснуючих цифр. Уся відповідь українською мовою.',
           responseMimeType: 'application/json',
           responseSchema: {
@@ -400,14 +578,16 @@ async function createApp() {
     }
   });
 
-  // 4. Декомпозиція стратегічної цілі (місії)
+  // 5. Стратегія через ШІ: підходи, плани кроків/задач та автоприв'язка до звичок і фінансів
   app.post('/api/ai/strategy', async (req: Request, res: Response) => {
     try {
-      const { goalTitle, deadline, vision, existingSteps = [], todayStr } = req.body as {
+      const { goalTitle, deadline, vision, existingSteps = [], existingHabits = [], notesContext = [], todayStr } = req.body as {
         goalTitle?: string;
         deadline?: string;
         vision?: string;
         existingSteps?: string[];
+        existingHabits?: string[];
+        notesContext?: { date: string; title: string; content: string }[];
         todayStr?: string;
       };
 
@@ -422,7 +602,10 @@ async function createApp() {
         `Сьогодні: ${dateRef}. Стратегічна ціль (місія): "${goalTitle}". ` +
         `Дедлайн цілі: ${deadline || 'не задано'}. Бачення користувача: "${vision || 'не задано'}". ` +
         `Існуючі кроки: [${existingSteps.join('; ') || 'немає'}]. ` +
-        `Запропонуй 3-5 чітких нових кроків (не дублюй існуючі) і 3-5 першочергових конкретних завдань для планера, щоб зрушити ціль з місця. Усе українською.`;
+        `Існуючі звички користувача: [${existingHabits.join(', ') || 'немає'}]. ` +
+        `Останні нотатки/підсумки дня: ${notesContext.length ? JSON.stringify(notesContext.slice(0, 4)) : 'немає'}. ` +
+        `Запропонуй 3 різні стратегічні підходи досягнення цієї цілі (наприклад: Інтенсивний спринт, Збалансований ритм, Поступовий/ресурсний), у кожному: назву підходу, коротке пояснення (summary), темп (pace), 3-4 чітких кроки (не дублюй існуючі), 3-4 конкретні першочергові задачі для планера, 1 підтримуючу звичку (suggestedHabit) і за потреби 1 фінансову ціль/резерв для автоприв'язки (suggestedFinanceGoal, target у грн, якщо ціль має бюджетну складову — інакше target=0). ` +
+        `Також заповни поля steps і tasks на верхньому рівні (для найкращого рекомендованого підходу). Усе українською.`;
 
       const response = await ai.models.generateContent({
         model: MODEL_NAME,
@@ -432,7 +615,64 @@ async function createApp() {
           responseSchema: {
             type: Type.OBJECT,
             properties: {
-              advice: { type: Type.STRING, description: 'Коротка стратегічна порада щодо досягнення цієї цілі' },
+              advice: { type: Type.STRING, description: 'Коротка стратегічна порада щодо вибору підходу' },
+              approaches: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    name: { type: Type.STRING },
+                    pace: { type: Type.STRING, enum: ['intensive', 'balanced', 'steady'] },
+                    summary: { type: Type.STRING },
+                    steps: {
+                      type: Type.ARRAY,
+                      items: {
+                        type: Type.OBJECT,
+                        properties: {
+                          title: { type: Type.STRING },
+                          deadline: { type: Type.STRING, description: 'YYYY-MM-DD' },
+                          comment: { type: Type.STRING },
+                        },
+                        required: ['title', 'deadline', 'comment'],
+                      },
+                    },
+                    tasks: {
+                      type: Type.ARRAY,
+                      items: {
+                        type: Type.OBJECT,
+                        properties: {
+                          title: { type: Type.STRING },
+                          date: { type: Type.STRING, description: 'YYYY-MM-DD' },
+                          time: { type: Type.STRING, description: 'HH:MM' },
+                          duration: { type: Type.INTEGER },
+                          priority: { type: Type.STRING, enum: ['High', 'Medium', 'Low'] },
+                          desc: { type: Type.STRING },
+                        },
+                        required: ['title', 'date', 'time', 'duration', 'priority', 'desc'],
+                      },
+                    },
+                    suggestedHabit: {
+                      type: Type.OBJECT,
+                      properties: {
+                        name: { type: Type.STRING },
+                        icon: { type: Type.STRING },
+                      },
+                      required: ['name', 'icon'],
+                    },
+                    suggestedFinanceGoal: {
+                      type: Type.OBJECT,
+                      properties: {
+                        title: { type: Type.STRING },
+                        target: { type: Type.NUMBER },
+                        kind: { type: Type.STRING, enum: ['piggybank', 'reserve', 'cushion'] },
+                        icon: { type: Type.STRING },
+                      },
+                      required: ['title', 'target', 'kind', 'icon'],
+                    },
+                  },
+                  required: ['name', 'pace', 'summary', 'steps', 'tasks'],
+                },
+              },
               steps: {
                 type: Type.ARRAY,
                 items: {
@@ -461,7 +701,7 @@ async function createApp() {
                 },
               },
             },
-            required: ['advice', 'steps', 'tasks'],
+            required: ['advice', 'approaches', 'steps', 'tasks'],
           },
         },
       });
@@ -472,7 +712,7 @@ async function createApp() {
     }
   });
 
-  // 5. Оптимізація розкладу дня в Планері
+  // 6. Оптимізація розкладу дня в Планері (враховує нотатки та підсумки попередніх днів)
   app.post('/api/ai/planner', async (req: Request, res: Response) => {
     try {
       const { dateStr, payload } = req.body as {
@@ -489,7 +729,7 @@ async function createApp() {
       const response = await ai.models.generateContent({
         model: MODEL_NAME,
         contents:
-          `Проаналізуй розклад на дату ${dateStr}. Знайди ризики перевантаження, вільні вікна і запропонуй конкретні поради, задачі та фокус-блоки подій українською:\n` +
+          `Проаналізуй розклад на дату ${dateStr} з урахуванням активних цілей і останніх нотаток/підсумків дня користувача. Знайди ризики перевантаження, вільні вікна і запропонуй конкретні поради, задачі та фокус-блоки подій українською:\n` +
           JSON.stringify(payload),
         config: {
           responseMimeType: 'application/json',
@@ -541,7 +781,7 @@ async function createApp() {
     }
   });
 
-  // 6. Оптимізація бюджету та витрат у Фінансах
+  // 7. Оптимізація бюджету та витрат у Фінансах
   app.post('/api/ai/finance', async (req: Request, res: Response) => {
     try {
       const { params } = req.body as { params?: unknown };
@@ -554,7 +794,7 @@ async function createApp() {
       const response = await ai.models.generateContent({
         model: MODEL_NAME,
         contents:
-          `Проаналізуй фінанси користувача у гривнях (₴). Запропонуй покращення щодо планування витрат, резервів і точні оновлені місячні ліміти для категорій витрат (використовуй точні categoryId із вхідних даних). Відповідай українською:\n` +
+          `Проаналізуй фінанси користувача (включно з картками, готівкою, валютами та категоріями). Запропонуй покращення щодо планування витрат, резервів і точні оновлені місячні ліміти для категорій витрат (використовуй точні categoryId із вхідних даних). Відповідай українською:\n` +
           JSON.stringify(params),
         config: {
           responseMimeType: 'application/json',
@@ -582,6 +822,55 @@ async function createApp() {
               },
             },
             required: ['summary', 'tips', 'limitSuggestions'],
+          },
+        },
+      });
+
+      return res.json(parseJsonSafe(response.text));
+    } catch (err) {
+      return handleAiError(res, err);
+    }
+  });
+
+  // 8. Автоматичні нотатки та підсумки результатів дня через ШІ
+  app.post('/api/ai/day-summary', async (req: Request, res: Response) => {
+    try {
+      const { dateStr, daySnapshot } = req.body as {
+        dateStr?: string;
+        daySnapshot?: unknown;
+      };
+
+      if (!dateStr || !daySnapshot) {
+        return res.status(400).json({ error: 'Не передано дані дня для підсумку.' });
+      }
+
+      const ai = getAiClient();
+
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents:
+          `Підбий підсумок результатів дня за дату ${dateStr} на основі реальних даних користувача (задачі, фокус-сесії Pomodoro, звички, витрати/доходи, події та нотатки). Не вигадуй неіснуючих фактів. Сформулюй змістовну, мотивуючу та практичну нотатку результатів дня українською:\n` +
+          JSON.stringify(daySnapshot),
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING, description: 'Заголовок підсумку дня' },
+              mood: { type: Type.STRING, description: 'Один відповідний emoji та 1-2 слова настрою/результату' },
+              content: { type: Type.STRING, description: 'Цілісний підсумок дня (3-5 речень)' },
+              highlights: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: '3-5 ключових результатів або спостережень дня',
+              },
+              nextDayFocus: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: '2-3 пріоритетні кроки на наступний день',
+              },
+            },
+            required: ['title', 'mood', 'content', 'highlights', 'nextDayFocus'],
           },
         },
       });

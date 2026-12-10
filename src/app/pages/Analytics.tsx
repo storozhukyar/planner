@@ -92,6 +92,9 @@ export function Analytics() {
     riskScore,
     analyticsConfig,
     updateAnalyticsConfig,
+    dayNotes,
+    pomodoroLogs,
+    financeAccounts,
   } = useAppContext();
   const navigate = useNavigate();
 
@@ -901,6 +904,9 @@ export function Analytics() {
                     calendarEvents,
                     riskScore,
                     todayStr: toDateStr(),
+                    dayNotes,
+                    pomodoroLogs,
+                    financeAccounts,
                   });
                   setAiAudit(res);
                   toast.success('ШІ-аудит системи сформовано');

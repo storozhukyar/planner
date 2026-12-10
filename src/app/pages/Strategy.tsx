@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   CheckCircle2, ChevronDown, Circle, Flag, Landmark, Lightbulb,
-  MessageSquare, Pencil, Plus, Target, Trash2, Calendar, X, Sparkles, Loader2, Check
+  MessageSquare, Pencil, Plus, Target, Trash2, Calendar, X, Sparkles, Loader2, Check, Flame
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Modal } from '../components/Modal';
@@ -9,7 +9,11 @@ import { HelpTip } from '../components/HelpTip';
 import { Watermark } from '../components/Watermark';
 import { newId, useAppContext, type StrategicGoal, type StrategicStep } from '../context/AppContext';
 import { toDateStr } from '../utils/date';
-import { generateStrategyDecomposition, type StrategyDecompositionResult } from '../ai/nexosAi';
+import {
+  generateStrategyDecomposition,
+  type StrategyApproach,
+  type StrategyDecompositionResult,
+} from '../ai/nexosAi';
 
 interface DraftStep {
   title: string;
@@ -17,10 +21,20 @@ interface DraftStep {
   comment: string;
 }
 
+const PACE_LABELS: Record<StrategyApproach['pace'], { label: string; badge: string }> = {
+  intensive: { label: '🔥 Інтенсивний', badge: 'bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300' },
+  balanced: { label: '⚖️ Збалансований', badge: 'bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300' },
+  steady: { label: '🌱 Поступовий', badge: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300' },
+};
+
 export function Strategy() {
   const {
     strategicGoals, addStrategicGoal, updateStrategicGoal, removeStrategicGoal,
-    savingsGoals, tasks, addTask, toggleTask, userProfile, updateUserProfile,
+    savingsGoals, addSavingsGoal,
+    tasks, addTask, toggleTask,
+    habits, addHabit, toggleHabit,
+    dayNotes,
+    userProfile, updateUserProfile,
   } = useAppContext();
 
   const [expandedId, setExpandedId] = useState<number | null>(null);
@@ -28,21 +42,25 @@ export function Strategy() {
   const [visionDraft, setVisionDraft] = useState('');
   const [visionEdit, setVisionEdit] = useState(false);
 
-  // Draft for adding a new step inside an existing goal
   const [stepDrafts, setStepDrafts] = useState<Record<number, DraftStep>>({});
   const [taskDrafts, setTaskDrafts] = useState<Record<number, string>>({});
-
-  // Modal for editing an existing step
   const [editingStep, setEditingStep] = useState<{ goalId: number; step: StrategicStep } | null>(null);
-
-  // Modal for editing goal title/deadline
   const [editingGoal, setEditingGoal] = useState<StrategicGoal | null>(null);
-
   const [deleteGoalId, setDeleteGoalId] = useState<number | null>(null);
-  const [aiGoal, setAiGoal] = useState<StrategicGoal | null>(null);
+
+  // AI Strategy state (supports both existing goal decomposition & creating a brand-new goal)
+  const [aiModalOpen, setAiModalOpen] = useState(false);
+  const [aiTargetGoal, setAiTargetGoal] = useState<StrategicGoal | null>(null);
+  const [aiNewTitle, setAiNewTitle] = useState('');
+  const [aiNewDeadline, setAiNewDeadline] = useState('');
   const [aiGoalLoading, setAiGoalLoading] = useState(false);
   const [aiGoalError, setAiGoalError] = useState('');
   const [aiGoalResult, setAiGoalResult] = useState<StrategyDecompositionResult | null>(null);
+  const [selectedApproachIdx, setSelectedApproachIdx] = useState(0);
+  const [autoLinkTasks, setAutoLinkTasks] = useState(true);
+  const [autoLinkHabit, setAutoLinkHabit] = useState(true);
+  const [autoLinkFinance, setAutoLinkFinance] = useState(true);
+
   const vision = userProfile.vision || '';
 
   const [newGoal, setNewGoal] = useState({ title: '', deadline: '' });
@@ -157,29 +175,178 @@ export function Strategy() {
     setVisionEdit(value => !value);
   };
 
+  const runAiStrategy = async (goalTitle: string, deadline: string, existingSteps: string[]) => {
+    if (!goalTitle.trim()) return;
+    setAiGoalLoading(true);
+    setAiGoalError('');
+    setAiGoalResult(null);
+    setSelectedApproachIdx(0);
+    setAutoLinkTasks(true);
+    setAutoLinkHabit(true);
+    setAutoLinkFinance(true);
+    try {
+      const res = await generateStrategyDecomposition({
+        goalTitle: goalTitle.trim(),
+        deadline,
+        vision,
+        existingSteps,
+        existingHabits: habits.map(h => h.name),
+        dayNotes,
+        todayStr: toDateStr(),
+      });
+      setAiGoalResult(res);
+    } catch (err) {
+      setAiGoalError(err instanceof Error ? err.message : 'Помилка ШІ-генерації стратегії');
+    } finally {
+      setAiGoalLoading(false);
+    }
+  };
+
+  const openAiForExistingGoal = (goal: StrategicGoal) => {
+    setAiTargetGoal(goal);
+    setAiNewTitle(goal.title);
+    setAiNewDeadline(goal.deadline || '');
+    setAiModalOpen(true);
+    void runAiStrategy(goal.title, goal.deadline || '', goal.steps.map(s => s.title));
+  };
+
+  const openAiNewStrategy = () => {
+    setAiTargetGoal(null);
+    setAiNewTitle('');
+    setAiNewDeadline('');
+    setAiGoalError('');
+    setAiGoalResult(null);
+    setAiModalOpen(true);
+  };
+
+  const approaches = aiGoalResult?.approaches && aiGoalResult.approaches.length > 0 ? aiGoalResult.approaches : null;
+  const activeApproach: StrategyApproach | null = approaches ? approaches[selectedApproachIdx] || approaches[0] : null;
+  const effectiveSteps = activeApproach ? activeApproach.steps : aiGoalResult?.steps || [];
+  const effectiveTasks = activeApproach ? activeApproach.tasks : aiGoalResult?.tasks || [];
+
+  const applyAiStrategy = () => {
+    if (!aiGoalResult) return;
+
+    const createdSteps: StrategicStep[] = effectiveSteps.map(s => ({
+      id: newId(),
+      title: s.title,
+      progress: 0,
+      done: false,
+      deadline: s.deadline || undefined,
+      comment: s.comment || undefined,
+    }));
+
+    const approachLabel = activeApproach
+      ? `${PACE_LABELS[activeApproach.pace]?.label || ''} ${activeApproach.name}`.trim()
+      : undefined;
+
+    let linkedHabitId: number | undefined;
+    if (autoLinkHabit && activeApproach?.suggestedHabit?.name) {
+      const targetName = activeApproach.suggestedHabit.name.trim();
+      const existingHabit = habits.find(h => h.name.trim().toLowerCase() === targetName.toLowerCase());
+      if (existingHabit) {
+        linkedHabitId = existingHabit.id;
+      } else {
+        const createdH = addHabit(targetName, activeApproach.suggestedHabit.icon || '🎯');
+        linkedHabitId = createdH.id;
+      }
+    }
+
+    let finalGoal: StrategicGoal;
+    if (aiTargetGoal) {
+      const mergedHabits = Array.from(
+        new Set([...(aiTargetGoal.linkedHabitIds || []), ...(linkedHabitId ? [linkedHabitId] : [])])
+      );
+      finalGoal = {
+        ...aiTargetGoal,
+        approach: approachLabel || aiTargetGoal.approach,
+        linkedHabitIds: mergedHabits.length > 0 ? mergedHabits : undefined,
+        steps: [...aiTargetGoal.steps, ...createdSteps],
+      };
+      updateStrategicGoal(finalGoal);
+    } else {
+      finalGoal = addStrategicGoal({
+        title: aiNewTitle.trim() || 'Нова стратегічна ціль',
+        deadline: aiNewDeadline,
+        approach: approachLabel,
+        linkedHabitIds: linkedHabitId ? [linkedHabitId] : undefined,
+        steps: createdSteps,
+      });
+      setExpandedId(finalGoal.id);
+    }
+
+    let addedTasksCount = 0;
+    if (autoLinkTasks) {
+      effectiveTasks.forEach(t => {
+        addTask({
+          title: t.title,
+          completed: false,
+          progress: 0,
+          desc: t.desc || `Завдання до цілі «${finalGoal.title}»`,
+          priority: t.priority,
+          goalId: finalGoal.id,
+          date: t.date || toDateStr(),
+          deadline: t.date || toDateStr(),
+          time: t.time || '09:00',
+          duration: t.duration || 30,
+        });
+        addedTasksCount++;
+      });
+    }
+
+    let addedFinGoal = false;
+    if (autoLinkFinance && activeApproach?.suggestedFinanceGoal && activeApproach.suggestedFinanceGoal.target > 0) {
+      addSavingsGoal({
+        title: activeApproach.suggestedFinanceGoal.title,
+        target: activeApproach.suggestedFinanceGoal.target,
+        current: 0,
+        icon: activeApproach.suggestedFinanceGoal.icon || '🎯',
+        color: 'bg-blue-500',
+        kind: activeApproach.suggestedFinanceGoal.kind || 'piggybank',
+        strategicGoalId: finalGoal.id,
+      });
+      addedFinGoal = true;
+    }
+
+    const parts = [`кроків: ${createdSteps.length}`];
+    if (addedTasksCount > 0) parts.push(`задач: ${addedTasksCount}`);
+    if (linkedHabitId) parts.push('звичку прив’язано');
+    if (addedFinGoal) parts.push('фін. ціль прив’язано');
+    toast.success(`Стратегію застосовано (${parts.join(', ')})`);
+    setAiModalOpen(false);
+  };
+
   return (
     <div className="flex min-h-full flex-col bg-[#f8fafc] p-4 sm:p-6 pb-28 md:pb-8 dark:bg-[#121212]">
-      <header className="mb-5 mt-1 flex items-center justify-between">
+      <header className="mb-5 mt-1 flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-bold tracking-tight text-gray-900 dark:text-white">Стратегія</h1>
             <HelpTip
               title="Стратегія та Цілі"
-              description="Розбивайте великі цілі на кроки з окремими термінами виконання, коментарями та прив’язаними щоденними задачами."
+              description="Розбивайте великі цілі на кроки з окремими термінами виконання, коментарями, пов’язаними звичками та щоденними задачами."
               tips={[
-                'Розкрийте картку цілі, щоб редагувати кроки, додавати до них коментарі й терміни виконання.',
-                'Можна також додавати окремі задачі безпосередньо до кожної цілі.',
+                'Використовуйте «ШІ-стратегія», щоб отримати кілька підходів, план дій та автоприв’язку до звичок, задач і фінансів.',
               ]}
             />
           </div>
-          <p className="text-sm text-gray-500 dark:text-gray-400">Цілі · кроки з термінами й коментарями · фінансовий прогрес</p>
+          <p className="text-sm text-gray-500 dark:text-gray-400">Підходи ШІ · кроки й задачі · автоприв’язка звичок і фінансів</p>
         </div>
-        <button
-          onClick={() => setIsAddOpen(true)}
-          className="flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700"
-        >
-          <Plus size={15} /> Нова ціль
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={openAiNewStrategy}
+            className="flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-700 shadow-sm hover:bg-indigo-100 dark:border-indigo-900/40 dark:bg-indigo-900/20 dark:text-indigo-300"
+          >
+            <Sparkles size={14} /> ШІ-стратегія
+          </button>
+          <button
+            onClick={() => setIsAddOpen(true)}
+            className="flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700"
+          >
+            <Plus size={15} /> Нова ціль
+          </button>
+        </div>
       </header>
 
       <section className="relative mb-5 overflow-hidden rounded-[24px] bg-gradient-to-br from-indigo-600 to-purple-700 p-5 text-white">
@@ -212,17 +379,25 @@ export function Strategy() {
         </div>
 
         {strategicGoals.length === 0 ? (
-          <button onClick={() => setIsAddOpen(true)} className="w-full rounded-[24px] border border-dashed border-gray-300 bg-white p-8 text-center dark:border-gray-700 dark:bg-gray-800">
-            <Target className="mx-auto mb-3 text-blue-600" size={28} />
-            <p className="font-bold text-gray-900 dark:text-white">Створіть першу ціль</p>
-            <p className="mt-1 text-xs text-gray-500">Додайте кроки з окремими термінами виконання та коментарями.</p>
-          </button>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <button onClick={openAiNewStrategy} className="rounded-[24px] border border-dashed border-indigo-300 bg-indigo-50/40 p-8 text-center dark:border-indigo-800 dark:bg-indigo-900/10">
+              <Sparkles className="mx-auto mb-3 text-indigo-600" size={28} />
+              <p className="font-bold text-gray-900 dark:text-white">Створити стратегію через ШІ</p>
+              <p className="mt-1 text-xs text-gray-500">Підходи, покроковий план та автоприв’язка до звичок, задач і резервів.</p>
+            </button>
+            <button onClick={() => setIsAddOpen(true)} className="rounded-[24px] border border-dashed border-gray-300 bg-white p-8 text-center dark:border-gray-700 dark:bg-gray-800">
+              <Target className="mx-auto mb-3 text-blue-600" size={28} />
+              <p className="font-bold text-gray-900 dark:text-white">Створити ціль вручну</p>
+              <p className="mt-1 text-xs text-gray-500">Додайте кроки з окремими термінами виконання та коментарями.</p>
+            </button>
+          </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
             {strategicGoals.map(goal => {
               const done = goal.steps.filter(step => step.done).length;
               const progress = goal.steps.length ? Math.round(done / goal.steps.length * 100) : 0;
               const goalTasks = tasks.filter(t => t.goalId === goal.id);
+              const linkedHabits = habits.filter(h => goal.linkedHabitIds?.includes(h.id));
               const draft = stepDrafts[goal.id] || { title: '', deadline: '', comment: '' };
 
               return (
@@ -243,9 +418,14 @@ export function Strategy() {
                             <Pencil size={13} />
                           </button>
                         </div>
-                        <div className="mt-1 flex flex-wrap gap-3 text-[11px] text-gray-400">
+                        <div className="mt-1 flex flex-wrap gap-2.5 text-[11px] text-gray-400">
                           {goal.deadline && <span className="flex items-center gap-1"><Flag size={11} />{goal.deadline}</span>}
                           <span className="flex items-center gap-1"><Landmark size={11} />Пов’язано ₴{(linkedAmounts[goal.id] || 0).toLocaleString('uk')}</span>
+                          {goal.approach && (
+                            <span className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
+                              {goal.approach}
+                            </span>
+                          )}
                         </div>
                       </div>
                       <span className="text-sm font-bold text-blue-600">{progress}%</span>
@@ -258,39 +438,50 @@ export function Strategy() {
                     onClick={() => setExpandedId(expandedId === goal.id ? null : goal.id)}
                     className="flex w-full items-center justify-center gap-2 border-t border-gray-100 py-3 text-xs font-bold text-gray-500 hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-700/30"
                   >
-                    Кроки ({goal.steps.length}) · Задачі ({goalTasks.length}) <ChevronDown size={14} className={`transition-transform ${expandedId === goal.id ? 'rotate-180' : ''}`} />
+                    Кроки ({goal.steps.length}) · Задачі ({goalTasks.length})
+                    {linkedHabits.length > 0 ? ` · Звички (${linkedHabits.length})` : ''}
+                    <ChevronDown size={14} className={`transition-transform ${expandedId === goal.id ? 'rotate-180' : ''}`} />
                   </button>
                   {expandedId === goal.id && (
                     <div className="space-y-3 border-t border-gray-100 px-5 py-4 dark:border-gray-700">
+                      {linkedHabits.length > 0 && (
+                        <div className="space-y-1.5 rounded-2xl border border-amber-100 bg-amber-50/50 p-3 dark:border-amber-900/30 dark:bg-amber-900/10">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                            Прив’язані звички
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            {linkedHabits.map(h => (
+                              <button
+                                key={h.id}
+                                type="button"
+                                onClick={() => toggleHabit(h.id)}
+                                className={`flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                                  h.completedToday
+                                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300'
+                                    : 'bg-white text-gray-800 dark:bg-gray-800 dark:text-gray-200'
+                                }`}
+                              >
+                                <span>{h.icon}</span>
+                                <span>{h.name}</span>
+                                <span className="flex items-center gap-0.5 text-[10px] text-amber-500">
+                                  <Flame size={10} />{h.streak}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
                       {/* Кроки */}
                       <div className="space-y-2">
                         <div className="flex items-center justify-between gap-2">
                           <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Кроки досягнення</p>
                           <button
                             type="button"
-                            onClick={async () => {
-                              setAiGoal(goal);
-                              setAiGoalLoading(true);
-                              setAiGoalError('');
-                              setAiGoalResult(null);
-                              try {
-                                const res = await generateStrategyDecomposition({
-                                  goalTitle: goal.title,
-                                  deadline: goal.deadline,
-                                  vision,
-                                  existingSteps: goal.steps.map(s => s.title),
-                                  todayStr: toDateStr(),
-                                });
-                                setAiGoalResult(res);
-                              } catch (err) {
-                                setAiGoalError(err instanceof Error ? err.message : 'Помилка ШІ-декомпозиції');
-                              } finally {
-                                setAiGoalLoading(false);
-                              }
-                            }}
+                            onClick={() => openAiForExistingGoal(goal)}
                             className="flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900/40 dark:bg-indigo-900/20 dark:text-indigo-300"
                           >
-                            <Sparkles size={12} /> ШІ: кроки і задачі
+                            <Sparkles size={12} /> ШІ: підходи й план
                           </button>
                         </div>
                         {goal.steps.length === 0 && <p className="py-2 text-center text-xs text-gray-400">Кроків ще немає</p>}
@@ -348,7 +539,7 @@ export function Strategy() {
                         ))}
                       </div>
 
-                      {/* Додавання нового кроку з терміном та коментарем */}
+                      {/* Додавання нового кроку */}
                       <div className="space-y-2 rounded-2xl border border-gray-100 bg-gray-50/70 p-3 dark:border-gray-700 dark:bg-gray-900/30">
                         <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Додати новий крок</p>
                         <input
@@ -433,6 +624,22 @@ export function Strategy() {
             <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-500">Термін</label>
             <input type="month" value={newGoal.deadline} onChange={event => setNewGoal(current => ({ ...current, deadline: event.target.value }))} className="w-full rounded-xl border border-gray-100 bg-gray-50 p-3 text-gray-900 dark:border-gray-700 dark:bg-gray-800 dark:text-white" />
           </div>
+          {newGoal.title.trim() && (
+            <button
+              type="button"
+              onClick={() => {
+                setIsAddOpen(false);
+                setAiTargetGoal(null);
+                setAiNewTitle(newGoal.title.trim());
+                setAiNewDeadline(newGoal.deadline);
+                setAiModalOpen(true);
+                void runAiStrategy(newGoal.title.trim(), newGoal.deadline, []);
+              }}
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 py-2.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900/40 dark:bg-indigo-900/20 dark:text-indigo-300"
+            >
+              <Sparkles size={14} /> Підібрати підходи, план і автоприв’язку через ШІ
+            </button>
+          )}
           <div>
             <div className="mb-2 flex items-center justify-between">
               <label className="text-xs font-bold uppercase tracking-wider text-gray-500">Кроки до цілі</label>
@@ -563,85 +770,167 @@ export function Strategy() {
           </div>
         </div>
       </Modal>
-      {/* AI Goal Decomposition Modal */}
-      <Modal isOpen={!!aiGoal} onClose={() => setAiGoal(null)} title={aiGoal ? `ШІ-план: ${aiGoal.title}` : 'ШІ-план цілі'}>
-        {aiGoalLoading ? (
-          <div className="flex flex-col items-center justify-center py-8 text-center">
-            <Loader2 size={28} className="animate-spin text-indigo-600" />
-            <p className="mt-3 text-sm font-semibold text-gray-600 dark:text-gray-300">ШІ формує кроки та задачі...</p>
-          </div>
-        ) : aiGoalError ? (
-          <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs leading-relaxed text-rose-600 dark:border-rose-900/40 dark:bg-rose-900/20 dark:text-rose-400">
-            {aiGoalError}
-          </div>
-        ) : aiGoal && aiGoalResult ? (
-          <div className="space-y-4">
-            <p className="rounded-2xl bg-indigo-50 p-3 text-xs leading-relaxed text-indigo-900 dark:bg-indigo-900/20 dark:text-indigo-200">
-              {aiGoalResult.advice}
-            </p>
 
-            {aiGoalResult.steps.length > 0 && (
-              <div className="space-y-2">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Запропоновані кроки ({aiGoalResult.steps.length})</p>
-                {aiGoalResult.steps.map((st, idx) => (
-                  <div key={idx} className="rounded-xl bg-gray-50 p-2.5 text-xs dark:bg-gray-800">
-                    <p className="font-bold text-gray-900 dark:text-white">{st.title}</p>
-                    <p className="mt-0.5 text-[11px] text-gray-400">До {st.deadline} · {st.comment}</p>
-                  </div>
-                ))}
+      {/* AI Strategy Modal (Approaches, Plans & Auto-Linking) */}
+      <Modal
+        isOpen={aiModalOpen}
+        onClose={() => setAiModalOpen(false)}
+        title={aiTargetGoal ? `ШІ-стратегія: ${aiTargetGoal.title}` : 'Створити стратегію через ШІ'}
+      >
+        <div className="space-y-4">
+          {!aiTargetGoal && !aiGoalLoading && (
+            <div className="space-y-2.5 rounded-2xl border border-indigo-100 bg-indigo-50/40 p-3 dark:border-indigo-900/30 dark:bg-indigo-900/10">
+              <input
+                value={aiNewTitle}
+                onChange={e => setAiNewTitle(e.target.value)}
+                placeholder="Яку стратегічну ціль хочеш досягти?"
+                className="w-full rounded-xl bg-white p-2.5 text-sm outline-none dark:bg-gray-800 dark:text-white"
+              />
+              <div className="flex gap-2">
+                <input
+                  type="month"
+                  value={aiNewDeadline}
+                  onChange={e => setAiNewDeadline(e.target.value)}
+                  className="flex-1 rounded-xl bg-white p-2.5 text-xs outline-none dark:bg-gray-800 dark:text-white"
+                />
+                <button
+                  type="button"
+                  disabled={!aiNewTitle.trim()}
+                  onClick={() => void runAiStrategy(aiNewTitle, aiNewDeadline, [])}
+                  className="flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  <Sparkles size={13} /> Запропонувати підходи
+                </button>
               </div>
-            )}
+            </div>
+          )}
 
-            {aiGoalResult.tasks.length > 0 && (
-              <div className="space-y-2">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Задачі для планера ({aiGoalResult.tasks.length})</p>
-                {aiGoalResult.tasks.map((t, idx) => (
-                  <div key={idx} className="rounded-xl bg-blue-50/60 p-2.5 text-xs dark:bg-blue-900/15">
-                    <p className="font-bold text-gray-900 dark:text-white">{t.title}</p>
-                    <p className="mt-0.5 text-[11px] text-gray-500">{t.date} · {t.time} ({t.duration} хв) · {t.priority}</p>
+          {aiGoalLoading ? (
+            <div className="flex flex-col items-center justify-center py-8 text-center">
+              <Loader2 size={28} className="animate-spin text-indigo-600" />
+              <p className="mt-3 text-sm font-semibold text-gray-600 dark:text-gray-300">
+                ШІ формує стратегічні підходи, план і автоприв’язку...
+              </p>
+            </div>
+          ) : aiGoalError ? (
+            <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs leading-relaxed text-rose-600 dark:border-rose-900/40 dark:bg-rose-900/20 dark:text-rose-400">
+              {aiGoalError}
+            </div>
+          ) : aiGoalResult ? (
+            <div className="space-y-4">
+              <p className="rounded-2xl bg-indigo-50 p-3 text-xs leading-relaxed text-indigo-900 dark:bg-indigo-900/20 dark:text-indigo-200">
+                {aiGoalResult.advice}
+              </p>
+
+              {approaches && (
+                <div className="space-y-2">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                    Оберіть підхід ({approaches.length})
+                  </p>
+                  <div className="space-y-2">
+                    {approaches.map((ap, idx) => {
+                      const active = selectedApproachIdx === idx;
+                      const pace = PACE_LABELS[ap.pace] || PACE_LABELS.balanced;
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setSelectedApproachIdx(idx)}
+                          className={`w-full rounded-2xl border p-3 text-left transition-all ${
+                            active
+                              ? 'border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-500 dark:border-indigo-400 dark:bg-indigo-900/25'
+                              : 'border-gray-200 bg-white hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-gray-900 dark:text-white">{ap.name}</span>
+                            <span className={`rounded-lg px-2 py-0.5 text-[10px] font-bold ${pace.badge}`}>
+                              {pace.label}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-[11px] text-gray-600 dark:text-gray-300">{ap.summary}</p>
+                        </button>
+                      );
+                    })}
                   </div>
-                ))}
-              </div>
-            )}
+                </div>
+              )}
 
-            <button
-              type="button"
-              onClick={() => {
-                const newSteps: StrategicStep[] = aiGoalResult.steps.map(s => ({
-                  id: newId(),
-                  title: s.title,
-                  progress: 0,
-                  done: false,
-                  deadline: s.deadline || undefined,
-                  comment: s.comment || undefined,
-                }));
-                updateStrategicGoal({
-                  ...aiGoal,
-                  steps: [...aiGoal.steps, ...newSteps],
-                });
-                aiGoalResult.tasks.forEach(t => {
-                  addTask({
-                    title: t.title,
-                    completed: false,
-                    progress: 0,
-                    desc: t.desc || `Завдання до цілі «${aiGoal.title}»`,
-                    priority: t.priority,
-                    goalId: aiGoal.id,
-                    date: t.date || toDateStr(),
-                    deadline: t.date || toDateStr(),
-                    time: t.time || '09:00',
-                    duration: t.duration || 30,
-                  });
-                });
-                toast.success(`Додано ${newSteps.length} кроків і ${aiGoalResult.tasks.length} задач`);
-                setAiGoal(null);
-              }}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-3 text-xs font-bold text-white hover:bg-blue-700"
-            >
-              <Check size={15} /> Додати всі кроки та задачі
-            </button>
-          </div>
-        ) : null}
+              {effectiveSteps.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                    План кроків ({effectiveSteps.length})
+                  </p>
+                  <div className="max-h-36 space-y-1.5 overflow-y-auto pr-1">
+                    {effectiveSteps.map((st, idx) => (
+                      <div key={idx} className="rounded-xl bg-gray-50 p-2.5 text-xs dark:bg-gray-800">
+                        <p className="font-bold text-gray-900 dark:text-white">{st.title}</p>
+                        <p className="mt-0.5 text-[11px] text-gray-400">До {st.deadline} · {st.comment}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Автоприв'язка до інших модулів */}
+              <div className="space-y-2 rounded-2xl border border-emerald-100 bg-emerald-50/40 p-3 dark:border-emerald-900/30 dark:bg-emerald-900/10">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                  Автоприв’язка до системи
+                </p>
+
+                {effectiveTasks.length > 0 && (
+                  <label className="flex cursor-pointer items-start gap-2 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={autoLinkTasks}
+                      onChange={e => setAutoLinkTasks(e.target.checked)}
+                      className="mt-0.5"
+                    />
+                    <span className="text-gray-800 dark:text-gray-200">
+                      Додати в Планер і прив’язати <b>{effectiveTasks.length} задач(і)</b> до цієї цілі
+                    </span>
+                  </label>
+                )}
+
+                {activeApproach?.suggestedHabit?.name && (
+                  <label className="flex cursor-pointer items-start gap-2 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={autoLinkHabit}
+                      onChange={e => setAutoLinkHabit(e.target.checked)}
+                      className="mt-0.5"
+                    />
+                    <span className="text-gray-800 dark:text-gray-200">
+                      Прив’язати звичку: <b>{activeApproach.suggestedHabit.icon} {activeApproach.suggestedHabit.name}</b>
+                    </span>
+                  </label>
+                )}
+
+                {activeApproach?.suggestedFinanceGoal && activeApproach.suggestedFinanceGoal.target > 0 && (
+                  <label className="flex cursor-pointer items-start gap-2 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={autoLinkFinance}
+                      onChange={e => setAutoLinkFinance(e.target.checked)}
+                      className="mt-0.5"
+                    />
+                    <span className="text-gray-800 dark:text-gray-200">
+                      Створити фін. ціль: <b>{activeApproach.suggestedFinanceGoal.icon} {activeApproach.suggestedFinanceGoal.title}</b> (₴{activeApproach.suggestedFinanceGoal.target.toLocaleString('uk')})
+                    </span>
+                  </label>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={applyAiStrategy}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-3 text-xs font-bold text-white hover:bg-blue-700"
+              >
+                <Check size={15} /> {aiTargetGoal ? 'Застосувати підхід і прив’язати' : 'Створити стратегічну ціль з автоприв’язкою'}
+              </button>
+            </div>
+          ) : null}
+        </div>
       </Modal>
       <Watermark />
     </div>

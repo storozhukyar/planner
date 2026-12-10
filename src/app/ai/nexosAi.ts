@@ -1,12 +1,17 @@
 import type {
   BudgetCategory,
   CalendarEvent,
+  CurrencyCode,
+  DayNote,
+  FinanceAccount,
   Habit,
+  PomodoroSessionLog,
   RiskScore,
   SavingsGoal,
   StrategicGoal,
   Task,
   Transaction,
+  TransactionItem,
   UserProfile,
 } from '../context/AppContext';
 import { habitAnalytics, weeklyStats, monthlyStats } from '../utils/stats';
@@ -60,6 +65,14 @@ async function postAiJson<T>(endpoint: string, payload: unknown): Promise<T> {
   return data as T;
 }
 
+function compactNotes(notes?: DayNote[]) {
+  return (notes || []).slice(0, 6).map(n => ({
+    date: n.date,
+    title: n.title,
+    content: n.content.slice(0, 500),
+  }));
+}
+
 // ─── 1. Парсер природної мови / голосу ───────────────────────────────────────
 
 export interface ParsedTaskDraft {
@@ -83,9 +96,14 @@ export interface ParsedEventDraft {
 export interface ParsedTransactionDraft {
   title: string;
   amount: number;
+  currency?: CurrencyCode;
   type: 'income' | 'expense';
   category: string;
+  isNewCategory?: boolean;
+  categoryEmoji?: string;
+  suggestedCategoryLimit?: number;
   date: string;
+  items?: TransactionItem[];
 }
 
 export interface ParsedHabitDraft {
@@ -99,6 +117,12 @@ export interface ParsedGoalDraft {
   steps: { title: string; deadline?: string; comment?: string }[];
 }
 
+export interface ParsedNoteDraft {
+  title: string;
+  content: string;
+  date: string;
+}
+
 export interface NaturalLanguageParseResult {
   summary: string;
   tasks: ParsedTaskDraft[];
@@ -106,12 +130,14 @@ export interface NaturalLanguageParseResult {
   transactions: ParsedTransactionDraft[];
   habits: ParsedHabitDraft[];
   goals: ParsedGoalDraft[];
+  notes?: ParsedNoteDraft[];
 }
 
 export async function parseNaturalLanguageInput(
   text: string,
   categories: BudgetCategory[],
-  todayStr: string
+  todayStr: string,
+  dayNotes?: DayNote[]
 ): Promise<NaturalLanguageParseResult> {
   const expenseCats = categories.filter(c => (c.type || 'expense') === 'expense').map(c => c.name);
   const incomeCats = categories.filter(c => c.type === 'income').map(c => c.name);
@@ -121,6 +147,7 @@ export async function parseNaturalLanguageInput(
     expenseCats,
     incomeCats,
     todayStr,
+    notesContext: compactNotes(dayNotes),
   });
 }
 
@@ -130,9 +157,13 @@ export interface ReceiptScanResult {
   merchant: string;
   title: string;
   totalAmount: number;
+  currency: CurrencyCode;
   date: string;
   category: string;
-  items: { name: string; price: number }[];
+  isNewCategory?: boolean;
+  categoryEmoji?: string;
+  suggestedCategoryLimit?: number;
+  items: { name: string; qty?: number; price: number }[];
   note: string;
 }
 
@@ -152,7 +183,39 @@ export async function scanReceiptImage(
   });
 }
 
-// ─── 3. Повний ШІ-аудит та аналітика системи ─────────────────────────────────
+// ─── 3. Сканер особистих нотаток із блокнота по фото ──────────────────────────
+
+export interface NotePhotoScanResult {
+  summary: string;
+  noteTitle: string;
+  transcribedText: string;
+  date: string;
+  tasks: ParsedTaskDraft[];
+  events: ParsedEventDraft[];
+  transactions: ParsedTransactionDraft[];
+  habits: ParsedHabitDraft[];
+  goals: ParsedGoalDraft[];
+}
+
+export async function scanNotePhotoImage(
+  base64Data: string,
+  mimeType: string,
+  categories: BudgetCategory[],
+  todayStr: string
+): Promise<NotePhotoScanResult> {
+  const expenseCats = categories.filter(c => (c.type || 'expense') === 'expense').map(c => c.name);
+  const incomeCats = categories.filter(c => c.type === 'income').map(c => c.name);
+
+  return postAiJson<NotePhotoScanResult>('/api/ai/note-photo', {
+    base64Data,
+    mimeType,
+    expenseCats,
+    incomeCats,
+    todayStr,
+  });
+}
+
+// ─── 4. Повний ШІ-аудит та аналітика системи ─────────────────────────────────
 
 export interface AIAnalyticsAudit {
   generatedAt: string;
@@ -200,23 +263,28 @@ export interface SystemSnapshotInput {
   calendarEvents: CalendarEvent[];
   riskScore: RiskScore;
   todayStr: string;
+  dayNotes?: DayNote[];
+  pomodoroLogs?: PomodoroSessionLog[];
+  financeAccounts?: FinanceAccount[];
 }
 
 export function buildCompactSystemSummary(input: SystemSnapshotInput) {
   const {
     userProfile, tasks, habits, transactions, budgetCategories,
     savingsGoals, strategicGoals, calendarEvents, riskScore, todayStr,
+    dayNotes = [], pomodoroLogs = [], financeAccounts = [],
   } = input;
 
   const currentMonthPrefix = todayStr.slice(0, 7);
-  const monthTx = transactions.filter(t => t.date?.startsWith(currentMonthPrefix));
-  const totalIncome = transactions.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
-  const totalExpenses = transactions.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+  const uahTx = transactions.filter(t => (t.currency || 'UAH') === 'UAH');
+  const monthTx = uahTx.filter(t => t.date?.startsWith(currentMonthPrefix));
+  const totalIncome = uahTx.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+  const totalExpenses = uahTx.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
   const monthIncome = monthTx.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
   const monthExpenses = monthTx.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
 
   const categoryBreakdown = budgetCategories.map(cat => {
-    const spentAll = transactions
+    const spentAll = uahTx
       .filter(t => t.type === (cat.type || 'expense') && t.category === cat.name)
       .reduce((s, t) => s + t.amount, 0);
     const spentMonth = monthTx
@@ -259,6 +327,9 @@ export function buildCompactSystemSummary(input: SystemSnapshotInput) {
       weeklyStats: weekSummary,
       monthlyStats: monthSummary,
     },
+    pomodoro: {
+      recentDays: pomodoroLogs.slice(0, 7),
+    },
     calendarEventsCount: calendarEvents.length,
     habits: {
       count: habits.length,
@@ -272,6 +343,7 @@ export function buildCompactSystemSummary(input: SystemSnapshotInput) {
       balance: totalIncome - totalExpenses,
       monthIncome,
       monthExpenses,
+      accounts: financeAccounts.map(a => ({ name: a.name, kind: a.kind, currency: a.currency })),
       categories: categoryBreakdown,
       savingsGoals: savingsGoals.map(g => ({
         title: g.title,
@@ -283,9 +355,18 @@ export function buildCompactSystemSummary(input: SystemSnapshotInput) {
     strategy: strategicGoals.map(g => ({
       title: g.title,
       deadline: g.deadline,
+      approach: g.approach || '',
       stepsTotal: g.steps.length,
       stepsDone: g.steps.filter(s => s.done).length,
       steps: g.steps.map(s => ({ title: s.title, done: s.done, deadline: s.deadline })),
+    })),
+    recentNotesAndDaySummaries: dayNotes.slice(0, 8).map(n => ({
+      date: n.date,
+      source: n.source,
+      title: n.title,
+      content: n.content.slice(0, 400),
+      highlights: n.highlights || [],
+      nextDayFocus: n.nextDayFocus || [],
     })),
     riskScore,
   };
@@ -296,10 +377,21 @@ export async function generateSystemAnalyticsAudit(input: SystemSnapshotInput): 
   return postAiJson<AIAnalyticsAudit>('/api/ai/audit', { summary });
 }
 
-// ─── 4. Помічник планування для Стратегії, Планера та Фінансів ──────────────
+// ─── 5. Помічник планування для Стратегії (підходи, плани, автоприв'язка) ────
+
+export interface StrategyApproach {
+  name: string;
+  pace: 'intensive' | 'balanced' | 'steady';
+  summary: string;
+  steps: { title: string; deadline: string; comment: string }[];
+  tasks: { title: string; date: string; time: string; duration: number; priority: 'High' | 'Medium' | 'Low'; desc: string }[];
+  suggestedHabit?: { name: string; icon: string };
+  suggestedFinanceGoal?: { title: string; target: number; kind: 'piggybank' | 'reserve' | 'cushion'; icon: string };
+}
 
 export interface StrategyDecompositionResult {
   advice: string;
+  approaches?: StrategyApproach[];
   steps: { title: string; deadline: string; comment: string }[];
   tasks: { title: string; date: string; time: string; duration: number; priority: 'High' | 'Medium' | 'Low'; desc: string }[];
 }
@@ -309,10 +401,22 @@ export async function generateStrategyDecomposition(params: {
   deadline: string;
   vision?: string;
   existingSteps: string[];
+  existingHabits?: string[];
+  dayNotes?: DayNote[];
   todayStr: string;
 }): Promise<StrategyDecompositionResult> {
-  return postAiJson<StrategyDecompositionResult>('/api/ai/strategy', params);
+  return postAiJson<StrategyDecompositionResult>('/api/ai/strategy', {
+    goalTitle: params.goalTitle,
+    deadline: params.deadline,
+    vision: params.vision,
+    existingSteps: params.existingSteps,
+    existingHabits: params.existingHabits || [],
+    notesContext: compactNotes(params.dayNotes),
+    todayStr: params.todayStr,
+  });
 }
+
+// ─── 6. Оптимізація розкладу дня в Планері ──────────────────────────────────
 
 export interface PlannerOptimizationResult {
   summary: string;
@@ -327,6 +431,7 @@ export async function generatePlannerOptimization(params: {
   dayEvents: CalendarEvent[];
   backlogTasks: Task[];
   strategicGoals: StrategicGoal[];
+  dayNotes?: DayNote[];
 }): Promise<PlannerOptimizationResult> {
   const payload = {
     targetDate: params.dateStr,
@@ -344,6 +449,7 @@ export async function generatePlannerOptimization(params: {
       deadline: t.deadline,
     })),
     activeGoals: params.strategicGoals.slice(0, 5).map(g => ({ title: g.title, deadline: g.deadline })),
+    recentNotesAndSummaries: compactNotes(params.dayNotes),
   };
 
   return postAiJson<PlannerOptimizationResult>('/api/ai/planner', {
@@ -351,6 +457,8 @@ export async function generatePlannerOptimization(params: {
     payload,
   });
 }
+
+// ─── 7. Оптимізація бюджету у Фінансах ───────────────────────────────────────
 
 export interface FinanceOptimizationResult {
   summary: string;
@@ -371,6 +479,50 @@ export async function generateFinanceOptimization(params: {
   monthlyExpenseLimit: number;
   categories: { id: number; name: string; type: 'income' | 'expense'; limit: number; spent: number }[];
   savingsGoals: SavingsGoal[];
+  accounts?: { name: string; kind: string; currency: string; balance: number }[];
 }): Promise<FinanceOptimizationResult> {
   return postAiJson<FinanceOptimizationResult>('/api/ai/finance', { params });
+}
+
+// ─── 8. Генерація нотатки результатів дня через ШІ ────────────────────────────
+
+export interface DaySummaryAIResult {
+  title: string;
+  mood: string;
+  content: string;
+  highlights: string[];
+  nextDayFocus: string[];
+}
+
+export async function generateDaySummaryNote(params: {
+  dateStr: string;
+  tasks: Task[];
+  habits: Habit[];
+  transactions: Transaction[];
+  calendarEvents: CalendarEvent[];
+  pomodoroLog?: PomodoroSessionLog;
+  strategicGoals: StrategicGoal[];
+  existingNotesForDay: DayNote[];
+}): Promise<DaySummaryAIResult> {
+  const dayTasks = params.tasks.filter(t => !t.date || t.date === params.dateStr);
+  const dayTx = params.transactions.filter(t => t.date === params.dateStr);
+  const dayEvents = params.calendarEvents.filter(ev => ev.date === params.dateStr);
+  const daySnapshot = {
+    dateStr: params.dateStr,
+    tasksCompleted: dayTasks.filter(t => t.completed).map(t => ({ title: t.title, duration: t.duration })),
+    tasksPending: dayTasks.filter(t => !t.completed).map(t => ({ title: t.title, priority: t.priority })),
+    habitsCompleted: params.habits.filter(h => (h.completedDates || []).includes(params.dateStr) || (h.day === params.dateStr && h.completedToday)).map(h => h.name),
+    habitsTotal: params.habits.length,
+    pomodoroSessions: params.pomodoroLog?.completedSessions || 0,
+    pomodoroFocusMinutes: params.pomodoroLog?.focusMinutes || 0,
+    transactions: dayTx.map(t => ({ title: t.title, type: t.type, amount: t.amount, currency: t.currency || 'UAH', category: t.category })),
+    events: dayEvents.map(e => ({ title: e.title, time: e.time, completed: Boolean(e.completed) })),
+    activeGoals: params.strategicGoals.slice(0, 4).map(g => g.title),
+    notesWrittenThatDay: params.existingNotesForDay.filter(n => n.source !== 'ai-summary').map(n => ({ title: n.title, content: n.content.slice(0, 400) })),
+  };
+
+  return postAiJson<DaySummaryAIResult>('/api/ai/day-summary', {
+    dateStr: params.dateStr,
+    daySnapshot,
+  });
 }

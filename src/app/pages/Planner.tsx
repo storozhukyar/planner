@@ -13,7 +13,7 @@ import {
 } from "../context/AppContext";
 import { Watermark } from "../components/Watermark";
 import { toDateStr } from '../utils/date';
-import { generatePlannerOptimization, type PlannerOptimizationResult } from '../ai/nexosAi';
+import { generateDaySummaryNote, generatePlannerOptimization, type PlannerOptimizationResult } from '../ai/nexosAi';
 
 type ViewMode = 'day' | 'week' | 'month' | 'year';
 
@@ -68,7 +68,8 @@ export function Planner() {
   const {
     tasks, toggleTask, completeTaskWithTime, addTask, removeTask, habits,
     calendarEvents, addCalendarEvent, toggleCalendarEvent, removeCalendarEvent,
-    strategicGoals,
+    strategicGoals, transactions, pomodoroLogs,
+    dayNotes, addDayNote, removeDayNote, upsertDailySummaryNote,
   } = useAppContext();
 
   const [viewMode, setViewMode] = useState<ViewMode>('day');
@@ -78,6 +79,9 @@ export function Planner() {
   const [aiPlanLoading, setAiPlanLoading] = useState(false);
   const [aiPlanError, setAiPlanError] = useState('');
   const [aiPlanResult, setAiPlanResult] = useState<PlannerOptimizationResult | null>(null);
+  const [noteInputTitle, setNoteInputTitle] = useState('');
+  const [noteInputContent, setNoteInputContent] = useState('');
+  const [daySummaryLoading, setDaySummaryLoading] = useState(false);
   const [taskDetailModal, setTaskDetailModal] = useState<Task | null>(null);
   const [confirmCompleteTask, setConfirmCompleteTask] = useState<Task | null>(null);
   const [confirmTime, setConfirmTime] = useState('09:00');
@@ -218,6 +222,7 @@ export function Planner() {
                     dayEvents,
                     backlogTasks: backlog,
                     strategicGoals,
+                    dayNotes,
                   });
                   setAiPlanResult(res);
                 } catch (err) {
@@ -480,27 +485,156 @@ export function Planner() {
                 )}
               </section>
 
-              {/* Daily Notes */}
+              {/* Daily Notes & AI Summary */}
               <div className="space-y-3">
                 <div className="bg-amber-50 dark:bg-amber-900/10 rounded-[24px] p-4 border border-amber-100 dark:border-amber-900/30">
-                  <div className="flex items-center gap-2 mb-3 text-amber-700 dark:text-amber-500">
-                    <FileText size={16} />
-                    <h3 className="font-bold text-sm uppercase tracking-wider">Нотатки дня</h3>
+                  <div className="flex items-center justify-between mb-3 text-amber-700 dark:text-amber-500">
+                    <div className="flex items-center gap-2">
+                      <FileText size={16} />
+                      <h3 className="font-bold text-sm uppercase tracking-wider">Нотатки дня</h3>
+                    </div>
+                    <span className="text-[10px] font-bold opacity-75">
+                      {dayNotes.filter(n => n.date === todayStr && n.source !== 'ai-summary').length} зап.
+                    </span>
                   </div>
-                  <textarea
-                    className="w-full bg-white/60 dark:bg-black/20 rounded-xl p-3 text-sm text-gray-800 dark:text-gray-200 placeholder:text-amber-700/40 focus:outline-none focus:ring-2 focus:ring-amber-500/20 min-h-[90px] resize-none"
-                    placeholder="Ваші думки, ідеї, інсайти..."
+                  <div className="space-y-2 mb-3">
+                    {dayNotes
+                      .filter(n => n.date === todayStr && n.source !== 'ai-summary')
+                      .map(n => (
+                        <div key={n.id} className="rounded-xl bg-white/80 dark:bg-black/25 p-2.5 text-xs">
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <span className="font-bold text-gray-900 dark:text-white">
+                              {n.source === 'photo-note' ? '📷 ' : '📝 '}{n.title}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => removeDayNote(n.id)}
+                              className="text-gray-400 hover:text-rose-500"
+                              aria-label="Видалити нотатку"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
+                          <p className="whitespace-pre-wrap text-[11px] text-gray-700 dark:text-gray-300">{n.content}</p>
+                        </div>
+                      ))}
+                  </div>
+                  <input
+                    value={noteInputTitle}
+                    onChange={e => setNoteInputTitle(e.target.value)}
+                    placeholder="Заголовок (опційно)"
+                    className="mb-2 w-full bg-white/70 dark:bg-black/20 rounded-xl px-3 py-2 text-xs text-gray-800 dark:text-gray-200 focus:outline-none"
                   />
+                  <textarea
+                    value={noteInputContent}
+                    onChange={e => setNoteInputContent(e.target.value)}
+                    className="w-full bg-white/70 dark:bg-black/20 rounded-xl p-3 text-sm text-gray-800 dark:text-gray-200 placeholder:text-amber-700/40 focus:outline-none focus:ring-2 focus:ring-amber-500/20 min-h-[80px] resize-none"
+                    placeholder="Ваші думки, ідеї, інсайти (ШІ автоматично враховує нотатки)..."
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!noteInputContent.trim()) return;
+                      addDayNote({
+                        title: noteInputTitle.trim() || `Нотатка за ${todayStr}`,
+                        content: noteInputContent.trim(),
+                        date: todayStr,
+                        source: 'manual',
+                      });
+                      setNoteInputTitle('');
+                      setNoteInputContent('');
+                      toast.success('Нотатку дня збережено');
+                    }}
+                    className="mt-2 w-full rounded-xl bg-amber-600 py-2 text-xs font-bold text-white hover:bg-amber-700"
+                  >
+                    Зберегти нотатку
+                  </button>
                 </div>
+
                 <div className="bg-indigo-50 dark:bg-indigo-900/10 rounded-[24px] p-4 border border-indigo-100 dark:border-indigo-900/30">
-                  <div className="flex items-center gap-2 mb-3 text-indigo-700 dark:text-indigo-500">
-                    <CheckCircle2 size={16} />
-                    <h3 className="font-bold text-sm uppercase tracking-wider">Підсумок дня</h3>
+                  <div className="flex items-center justify-between gap-2 mb-3 text-indigo-700 dark:text-indigo-400">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 size={16} />
+                      <h3 className="font-bold text-sm uppercase tracking-wider">Підсумок дня (ШІ)</h3>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={daySummaryLoading}
+                      onClick={async () => {
+                        setDaySummaryLoading(true);
+                        try {
+                          const res = await generateDaySummaryNote({
+                            dateStr: todayStr,
+                            tasks,
+                            habits,
+                            transactions,
+                            calendarEvents,
+                            pomodoroLog: pomodoroLogs.find(l => l.date === todayStr),
+                            strategicGoals,
+                            existingNotesForDay: dayNotes.filter(n => n.date === todayStr),
+                          });
+                          upsertDailySummaryNote(todayStr, {
+                            title: res.title,
+                            content: res.content,
+                            mood: res.mood,
+                            highlights: res.highlights,
+                            nextDayFocus: res.nextDayFocus,
+                            source: 'ai-summary',
+                          });
+                          toast.success('Підсумок дня створено через ШІ');
+                        } catch (err) {
+                          toast.error(err instanceof Error ? err.message : 'Помилка генерації підсумку');
+                        } finally {
+                          setDaySummaryLoading(false);
+                        }
+                      }}
+                      className="flex items-center gap-1 rounded-xl bg-indigo-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+                    >
+                      {daySummaryLoading ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
+                      Підсумувати
+                    </button>
                   </div>
-                  <textarea
-                    className="w-full bg-white/60 dark:bg-black/20 rounded-xl p-3 text-sm text-gray-800 dark:text-gray-200 placeholder:text-indigo-700/40 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 min-h-[70px] resize-none"
-                    placeholder="Що вдалося? Що покращити?"
-                  />
+                  {(() => {
+                    const summaryNote = dayNotes.find(n => n.date === todayStr && n.source === 'ai-summary');
+                    if (!summaryNote) {
+                      return (
+                        <p className="rounded-xl bg-white/60 dark:bg-black/20 p-3 text-xs text-indigo-900/70 dark:text-indigo-200/70">
+                          Натисніть «Підсумувати», щоб ШІ автоматично сформував підсумки дня за {todayStr} та передав їх у контекст наступного планування.
+                        </p>
+                      );
+                    }
+                    return (
+                      <div className="space-y-2 rounded-xl bg-white/80 dark:bg-black/25 p-3 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-indigo-900 dark:text-indigo-200">
+                            {summaryNote.mood ? `${summaryNote.mood} ` : ''}{summaryNote.title}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => removeDayNote(summaryNote.id)}
+                            className="text-gray-400 hover:text-rose-500"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                        <p className="leading-relaxed text-gray-700 dark:text-gray-300">{summaryNote.content}</p>
+                        {summaryNote.highlights && summaryNote.highlights.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {summaryNote.highlights.map((h, i) => (
+                              <span key={i} className="rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
+                                ✓ {h}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {summaryNote.nextDayFocus && summaryNote.nextDayFocus.length > 0 && (
+                          <p className="text-[11px] text-indigo-700 dark:text-indigo-300">
+                            <b>На завтра:</b> {summaryNote.nextDayFocus.join(' · ')}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             </div>

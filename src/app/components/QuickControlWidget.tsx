@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
-import { CheckCircle2, Circle, Flame, Plus, Receipt, SlidersHorizontal, Sparkles, Wallet, CalendarDays, Target, X, ArrowDownRight, ArrowUpRight } from 'lucide-react';
-import { useAppContext } from '../context/AppContext';
+import { CheckCircle2, Circle, Flame, NotebookPen, Plus, Receipt, SlidersHorizontal, Sparkles, Wallet, CalendarDays, Target, X, ArrowDownRight, ArrowUpRight } from 'lucide-react';
+import { CURRENCY_META, formatMoney, useAppContext, type CurrencyCode } from '../context/AppContext';
 import { toDateStr } from '../utils/date';
 import type { AIAssistantTab } from './AIAssistantModal';
 
@@ -11,22 +11,26 @@ interface QuickControlWidgetProps {
 }
 
 export function QuickControlWidget({ onQuickCreate, onOpenAI }: QuickControlWidgetProps) {
-  const { tasks, habits, toggleTask, toggleHabit, transactions, addTransaction, budgetCategories } = useAppContext();
+  const { tasks, habits, toggleTask, toggleHabit, transactions, addTransaction, budgetCategories, financeAccounts } = useAppContext();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [fastTxTitle, setFastTxTitle] = useState('');
   const [fastTxAmount, setFastTxAmount] = useState('');
   const [fastTxType, setFastTxType] = useState<'expense' | 'income'>('expense');
+  const [fastTxAccountId, setFastTxAccountId] = useState('');
+  const [fastTxCurrency, setFastTxCurrency] = useState<CurrencyCode>('UAH');
 
   const today = toDateStr();
   const todayTasks = tasks.filter(t => !t.date || t.date === today);
   const pendingTasks = todayTasks.filter(t => !t.completed);
-  const income = transactions.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
-  const expense = transactions.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+  const uahTx = transactions.filter(t => (t.currency || 'UAH') === 'UAH');
+  const income = uahTx.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+  const expense = uahTx.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
 
   const handleFastTx = () => {
     const amount = Number(fastTxAmount);
     if (!fastTxTitle.trim() || !amount || amount <= 0) return;
+    const acc = fastTxAccountId ? financeAccounts.find(a => String(a.id) === fastTxAccountId) : undefined;
     const defaultCat = budgetCategories.find(c => (c.type || 'expense') === fastTxType)?.name || (fastTxType === 'income' ? 'Інший дохід' : 'Без категорії');
     addTransaction({
       title: fastTxTitle.trim(),
@@ -34,6 +38,8 @@ export function QuickControlWidget({ onQuickCreate, onOpenAI }: QuickControlWidg
       type: fastTxType,
       category: defaultCat,
       date: today,
+      currency: fastTxCurrency || acc?.currency || 'UAH',
+      accountId: acc?.id,
     });
     setFastTxTitle('');
     setFastTxAmount('');
@@ -114,20 +120,27 @@ export function QuickControlWidget({ onQuickCreate, onOpenAI }: QuickControlWidg
             </div>
 
             {onOpenAI && (
-              <div className="mb-4 grid grid-cols-2 gap-2">
+              <div className="mb-4 grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => { setOpen(false); onOpenAI('agent'); }}
-                  className="flex items-center justify-center gap-1.5 rounded-2xl border border-indigo-200 bg-indigo-50 py-2.5 text-xs font-bold text-indigo-700 dark:border-indigo-900/40 dark:bg-indigo-900/20 dark:text-indigo-300"
+                  className="flex items-center justify-center gap-1 rounded-2xl border border-indigo-200 bg-indigo-50 py-2.5 text-[11px] font-bold text-indigo-700 dark:border-indigo-900/40 dark:bg-indigo-900/20 dark:text-indigo-300"
                 >
-                  <Sparkles size={14} /> ШІ-агент вводу
+                  <Sparkles size={13} /> ШІ-агент
                 </button>
                 <button
                   type="button"
                   onClick={() => { setOpen(false); onOpenAI('receipt'); }}
-                  className="flex items-center justify-center gap-1.5 rounded-2xl border border-emerald-200 bg-emerald-50 py-2.5 text-xs font-bold text-emerald-700 dark:border-emerald-900/40 dark:bg-emerald-900/20 dark:text-emerald-300"
+                  className="flex items-center justify-center gap-1 rounded-2xl border border-emerald-200 bg-emerald-50 py-2.5 text-[11px] font-bold text-emerald-700 dark:border-emerald-900/40 dark:bg-emerald-900/20 dark:text-emerald-300"
                 >
-                  <Receipt size={14} /> Скан чеку
+                  <Receipt size={13} /> Скан чеку
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setOpen(false); onOpenAI('note-photo'); }}
+                  className="flex items-center justify-center gap-1 rounded-2xl border border-purple-200 bg-purple-50 py-2.5 text-[11px] font-bold text-purple-700 dark:border-purple-900/40 dark:bg-purple-900/20 dark:text-purple-300"
+                >
+                  <NotebookPen size={13} /> Нотатка
                 </button>
               </div>
             )}
@@ -137,7 +150,7 @@ export function QuickControlWidget({ onQuickCreate, onOpenAI }: QuickControlWidg
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Швидка операція</span>
                 <span className="text-[11px] font-bold text-gray-700 dark:text-gray-300">
-                  Баланс: ₴{(income - expense).toLocaleString('uk')}
+                  Баланс: {formatMoney(income - expense, 'UAH')}
                 </span>
               </div>
               <div className="mb-2 flex gap-1.5">
@@ -156,6 +169,34 @@ export function QuickControlWidget({ onQuickCreate, onOpenAI }: QuickControlWidg
                   <ArrowDownRight size={13} /> Дохід
                 </button>
               </div>
+              {financeAccounts.length > 0 && (
+                <div className="mb-2 flex gap-2">
+                  <select
+                    value={fastTxAccountId}
+                    onChange={e => {
+                      const val = e.target.value;
+                      setFastTxAccountId(val);
+                      const acc = financeAccounts.find(a => String(a.id) === val);
+                      if (acc) setFastTxCurrency(acc.currency);
+                    }}
+                    className="min-w-0 flex-1 rounded-xl bg-white px-2.5 py-1.5 text-[11px] outline-none dark:bg-gray-900 dark:text-white"
+                  >
+                    <option value="">Без рахунку</option>
+                    {financeAccounts.map(a => (
+                      <option key={a.id} value={String(a.id)}>{a.icon || '💳'} {a.name} ({a.currency})</option>
+                    ))}
+                  </select>
+                  <select
+                    value={fastTxCurrency}
+                    onChange={e => setFastTxCurrency(e.target.value as CurrencyCode)}
+                    className="rounded-xl bg-white px-2 py-1.5 text-[11px] font-bold outline-none dark:bg-gray-900 dark:text-white"
+                  >
+                    {(['UAH', 'USD', 'EUR', 'PLN', 'GBP'] as CurrencyCode[]).map(cur => (
+                      <option key={cur} value={cur}>{cur}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="flex gap-2">
                 <input
                   value={fastTxTitle}
@@ -167,7 +208,7 @@ export function QuickControlWidget({ onQuickCreate, onOpenAI }: QuickControlWidg
                   type="number"
                   value={fastTxAmount}
                   onChange={e => setFastTxAmount(e.target.value)}
-                  placeholder="₴"
+                  placeholder={CURRENCY_META[fastTxCurrency].symbol}
                   className="w-20 rounded-xl bg-white px-2.5 py-2 text-xs outline-none dark:bg-gray-900 dark:text-white"
                 />
                 <button

@@ -5,22 +5,33 @@ import {
   Loader2,
   Mic,
   MicOff,
+  NotebookPen,
+  Plus,
   Receipt,
   Sparkles,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Modal } from './Modal';
-import { newId, useAppContext } from '../context/AppContext';
+import {
+  CURRENCY_META,
+  formatMoney,
+  newId,
+  useAppContext,
+  type CurrencyCode,
+} from '../context/AppContext';
 import {
   parseNaturalLanguageInput,
+  scanNotePhotoImage,
   scanReceiptImage,
   type NaturalLanguageParseResult,
+  type NotePhotoScanResult,
   type ReceiptScanResult,
 } from '../ai/nexosAi';
 import { toDateStr } from '../utils/date';
 
-export type AIAssistantTab = 'agent' | 'receipt';
+export type AIAssistantTab = 'agent' | 'receipt' | 'note-photo';
 
 interface AIAssistantModalProps {
   isOpen: boolean;
@@ -78,36 +89,61 @@ async function fileToBase64Resized(file: File): Promise<{ base64: string; mimeTy
   });
 }
 
+const CURRENCIES: CurrencyCode[] = ['UAH', 'USD', 'EUR', 'PLN', 'GBP'];
+
 export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAssistantModalProps) {
   const {
     budgetCategories,
+    financeAccounts,
+    dayNotes,
     addTask,
     addCalendarEvent,
     addTransaction,
     addHabit,
     addStrategicGoal,
+    ensureBudgetCategory,
+    addDayNote,
   } = useAppContext();
 
   const [tab, setTab] = useState<AIAssistantTab>(initialTab);
   useEffect(() => {
     if (isOpen) setTab(initialTab);
   }, [isOpen, initialTab]);
+
+  // Agent state
   const [promptText, setPromptText] = useState('');
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
-
   const [agentLoading, setAgentLoading] = useState(false);
   const [agentError, setAgentError] = useState('');
   const [parsed, setParsed] = useState<NaturalLanguageParseResult | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<Record<string, boolean>>({});
+  const [agentAccountId, setAgentAccountId] = useState<string>('');
 
+  // Receipt state
   const [receiptFilePreview, setReceiptFilePreview] = useState('');
   const [receiptBase64, setReceiptBase64] = useState<{ base64: string; mimeType: string } | null>(null);
   const [receiptLoading, setReceiptLoading] = useState(false);
   const [receiptError, setReceiptError] = useState('');
   const [receiptDraft, setReceiptDraft] = useState<ReceiptScanResult | null>(null);
-
+  const [receiptAccountId, setReceiptAccountId] = useState<string>('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Note photo state
+  const [noteFilePreview, setNoteFilePreview] = useState('');
+  const [noteBase64, setNoteBase64] = useState<{ base64: string; mimeType: string } | null>(null);
+  const [noteLoading, setNoteLoading] = useState(false);
+  const [noteError, setNoteError] = useState('');
+  const [noteDraft, setNoteDraft] = useState<NotePhotoScanResult | null>(null);
+  const [saveAsNote, setSaveAsNote] = useState(true);
+  const [noteSelectedKeys, setNoteSelectedKeys] = useState<Record<string, boolean>>({});
+  const [noteAccountId, setNoteAccountId] = useState<string>('');
+  const noteFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const categoryExists = (name: string, type: 'income' | 'expense') =>
+    budgetCategories.some(
+      c => (c.type || 'expense') === type && c.name.trim().toLowerCase() === (name || '').trim().toLowerCase()
+    );
 
   const toggleVoice = () => {
     if (listening) {
@@ -148,13 +184,14 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
     setAgentError('');
     setParsed(null);
     try {
-      const res = await parseNaturalLanguageInput(promptText.trim(), budgetCategories, toDateStr());
+      const res = await parseNaturalLanguageInput(promptText.trim(), budgetCategories, toDateStr(), dayNotes);
       const initSel: Record<string, boolean> = {};
       res.tasks.forEach((_, i) => { initSel[`task-${i}`] = true; });
       res.events.forEach((_, i) => { initSel[`event-${i}`] = true; });
       res.transactions.forEach((_, i) => { initSel[`tx-${i}`] = true; });
       res.habits.forEach((_, i) => { initSel[`habit-${i}`] = true; });
       res.goals.forEach((_, i) => { initSel[`goal-${i}`] = true; });
+      (res.notes || []).forEach((_, i) => { initSel[`note-${i}`] = true; });
       setSelectedKeys(initSel);
       setParsed(res);
     } catch (err) {
@@ -167,6 +204,8 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
   const handleSaveParsed = () => {
     if (!parsed) return;
     let count = 0;
+    let createdCats = 0;
+    const chosenAcc = agentAccountId ? financeAccounts.find(a => String(a.id) === agentAccountId) : undefined;
 
     parsed.tasks.forEach((t, i) => {
       if (!selectedKeys[`task-${i}`]) return;
@@ -200,12 +239,21 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
 
     parsed.transactions.forEach((tx, i) => {
       if (!selectedKeys[`tx-${i}`] || tx.amount <= 0) return;
+      let catName = (tx.category || '').trim();
+      if (catName && (!categoryExists(catName, tx.type) || tx.isNewCategory)) {
+        const created = ensureBudgetCategory(catName, tx.type, tx.categoryEmoji, tx.suggestedCategoryLimit || 0);
+        catName = created.name;
+        createdCats++;
+      }
       addTransaction({
         title: tx.title,
         amount: tx.amount,
         type: tx.type,
-        category: tx.category || (tx.type === 'income' ? 'Інший дохід' : 'Без категорії'),
+        category: catName || (tx.type === 'income' ? 'Інший дохід' : 'Без категорії'),
         date: tx.date || toDateStr(),
+        currency: tx.currency || chosenAcc?.currency || 'UAH',
+        accountId: chosenAcc?.id,
+        items: tx.items && tx.items.length > 0 ? tx.items : undefined,
       });
       count++;
     });
@@ -233,12 +281,28 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
       count++;
     });
 
-    toast.success(`Додано елементів у систему: ${count}`);
+    (parsed.notes || []).forEach((n, i) => {
+      if (!selectedKeys[`note-${i}`]) return;
+      addDayNote({
+        title: n.title || 'Нотатка',
+        content: n.content,
+        date: n.date || toDateStr(),
+        source: 'manual',
+      });
+      count++;
+    });
+
+    toast.success(
+      createdCats > 0
+        ? `Додано елементів: ${count} (створено нових категорій: ${createdCats})`
+        : `Додано елементів у систему: ${count}`
+    );
     setPromptText('');
     setParsed(null);
     onClose();
   };
 
+  // ── Receipt handlers ────────────────────────────────────────────────────────
   const handleReceiptSelected = async (file: File | undefined) => {
     if (!file) return;
     setReceiptError('');
@@ -258,7 +322,11 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
     setReceiptError('');
     try {
       const res = await scanReceiptImage(receiptBase64.base64, receiptBase64.mimeType, budgetCategories, toDateStr());
-      setReceiptDraft(res);
+      setReceiptDraft({
+        ...res,
+        currency: res.currency || 'UAH',
+        items: Array.isArray(res.items) ? res.items : [],
+      });
     } catch (err) {
       setReceiptError(err instanceof Error ? err.message : 'Не вдалося розпізнати чек');
     } finally {
@@ -268,62 +336,240 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
 
   const handleSaveReceipt = () => {
     if (!receiptDraft || receiptDraft.totalAmount <= 0) return;
+    const chosenAcc = receiptAccountId ? financeAccounts.find(a => String(a.id) === receiptAccountId) : undefined;
+    let catName = (receiptDraft.category || '').trim();
+    let createdNewCat = false;
+    if (catName && (!categoryExists(catName, 'expense') || receiptDraft.isNewCategory)) {
+      const created = ensureBudgetCategory(
+        catName,
+        'expense',
+        receiptDraft.categoryEmoji,
+        receiptDraft.suggestedCategoryLimit || 0
+      );
+      catName = created.name;
+      createdNewCat = true;
+    }
+    const cleanItems = (receiptDraft.items || []).filter(it => it.name.trim() && it.price >= 0);
+    const currency = receiptDraft.currency || chosenAcc?.currency || 'UAH';
+
     addTransaction({
       title: receiptDraft.title.trim() || receiptDraft.merchant || 'Покупка по чеку',
       amount: Number(receiptDraft.totalAmount),
       type: 'expense',
-      category: receiptDraft.category || 'Без категорії',
+      category: catName || 'Без категорії',
       date: receiptDraft.date || toDateStr(),
+      currency,
+      accountId: chosenAcc?.id,
+      merchant: receiptDraft.merchant || undefined,
+      items: cleanItems.length > 0 ? cleanItems : undefined,
+      note: receiptDraft.note || undefined,
     });
-    toast.success(`Витрату ₴${receiptDraft.totalAmount.toLocaleString('uk')} додано`);
+    toast.success(
+      createdNewCat
+        ? `Витрату ${formatMoney(receiptDraft.totalAmount, currency)} додано + створено категорію «${catName}»`
+        : `Витрату ${formatMoney(receiptDraft.totalAmount, currency)} додано`
+    );
     setReceiptDraft(null);
     setReceiptBase64(null);
     setReceiptFilePreview('');
     onClose();
   };
 
+  // ── Note photo handlers ─────────────────────────────────────────────────────
+  const handleNoteFileSelected = async (file: File | undefined) => {
+    if (!file) return;
+    setNoteError('');
+    setNoteDraft(null);
+    try {
+      const processed = await fileToBase64Resized(file);
+      setNoteFilePreview(processed.previewUrl);
+      setNoteBase64({ base64: processed.base64, mimeType: processed.mimeType });
+    } catch (err) {
+      setNoteError(err instanceof Error ? err.message : 'Не вдалося завантажити фото');
+    }
+  };
+
+  const handleScanNotePhoto = async () => {
+    if (!noteBase64) return;
+    setNoteLoading(true);
+    setNoteError('');
+    try {
+      const res = await scanNotePhotoImage(noteBase64.base64, noteBase64.mimeType, budgetCategories, toDateStr());
+      const initSel: Record<string, boolean> = {};
+      res.tasks.forEach((_, i) => { initSel[`task-${i}`] = true; });
+      res.events.forEach((_, i) => { initSel[`event-${i}`] = true; });
+      res.transactions.forEach((_, i) => { initSel[`tx-${i}`] = true; });
+      res.habits.forEach((_, i) => { initSel[`habit-${i}`] = true; });
+      res.goals.forEach((_, i) => { initSel[`goal-${i}`] = true; });
+      setNoteSelectedKeys(initSel);
+      setSaveAsNote(true);
+      setNoteDraft(res);
+    } catch (err) {
+      setNoteError(err instanceof Error ? err.message : 'Не вдалося розпізнати нотатку');
+    } finally {
+      setNoteLoading(false);
+    }
+  };
+
+  const handleSaveNotePhoto = () => {
+    if (!noteDraft) return;
+    let count = 0;
+    let createdCats = 0;
+    const chosenAcc = noteAccountId ? financeAccounts.find(a => String(a.id) === noteAccountId) : undefined;
+    const noteDate = noteDraft.date || toDateStr();
+
+    if (saveAsNote && noteDraft.transcribedText.trim()) {
+      addDayNote({
+        title: noteDraft.noteTitle.trim() || 'Нотатка з блокнота',
+        content: noteDraft.transcribedText.trim(),
+        date: noteDate,
+        source: 'photo-note',
+      });
+      count++;
+    }
+
+    noteDraft.tasks.forEach((t, i) => {
+      if (!noteSelectedKeys[`task-${i}`]) return;
+      addTask({
+        title: t.title,
+        date: t.date || noteDate,
+        deadline: t.date || noteDate,
+        time: t.time,
+        duration: t.duration || 30,
+        priority: t.priority || 'Medium',
+        desc: t.desc || '',
+        completed: false,
+        progress: 0,
+      });
+      count++;
+    });
+
+    noteDraft.events.forEach((ev, i) => {
+      if (!noteSelectedKeys[`event-${i}`]) return;
+      addCalendarEvent({
+        title: ev.title,
+        date: ev.date || noteDate,
+        time: ev.time || '10:00',
+        endTime: ev.endTime,
+        description: ev.description || '',
+        color: ev.color || 'blue',
+        completed: false,
+      });
+      count++;
+    });
+
+    noteDraft.transactions.forEach((tx, i) => {
+      if (!noteSelectedKeys[`tx-${i}`] || tx.amount <= 0) return;
+      let catName = (tx.category || '').trim();
+      if (catName && (!categoryExists(catName, tx.type) || tx.isNewCategory)) {
+        const created = ensureBudgetCategory(catName, tx.type, tx.categoryEmoji, tx.suggestedCategoryLimit || 0);
+        catName = created.name;
+        createdCats++;
+      }
+      addTransaction({
+        title: tx.title,
+        amount: tx.amount,
+        type: tx.type,
+        category: catName || (tx.type === 'income' ? 'Інший дохід' : 'Без категорії'),
+        date: tx.date || noteDate,
+        currency: tx.currency || chosenAcc?.currency || 'UAH',
+        accountId: chosenAcc?.id,
+        items: tx.items && tx.items.length > 0 ? tx.items : undefined,
+      });
+      count++;
+    });
+
+    noteDraft.habits.forEach((h, i) => {
+      if (!noteSelectedKeys[`habit-${i}`]) return;
+      addHabit(h.name, h.icon || '⭐');
+      count++;
+    });
+
+    noteDraft.goals.forEach((g, i) => {
+      if (!noteSelectedKeys[`goal-${i}`]) return;
+      addStrategicGoal({
+        title: g.title,
+        deadline: g.deadline || '',
+        steps: (g.steps || []).map(s => ({
+          id: newId(),
+          title: s.title,
+          progress: 0,
+          done: false,
+          deadline: s.deadline || undefined,
+          comment: s.comment || undefined,
+        })),
+      });
+      count++;
+    });
+
+    toast.success(
+      createdCats > 0
+        ? `Збережено з фото нотатки (${count}) + нових категорій: ${createdCats}`
+        : `Збережено з фото нотатки: ${count}`
+    );
+    setNoteDraft(null);
+    setNoteBase64(null);
+    setNoteFilePreview('');
+    onClose();
+  };
+
   const expenseCategories = budgetCategories.filter(c => (c.type || 'expense') === 'expense');
+  const receiptNeedsNewCat = Boolean(
+    receiptDraft?.category && !categoryExists(receiptDraft.category, 'expense')
+  );
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="ШІ-помічник NEXOS">
       <div className="space-y-4">
         {/* Перемикач режимів */}
-        <div className="flex rounded-xl bg-gray-100 p-1 dark:bg-gray-800">
+        <div className="grid grid-cols-3 rounded-xl bg-gray-100 p-1 dark:bg-gray-800">
           <button
             type="button"
             onClick={() => setTab('agent')}
-            className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition-all ${
+            className={`flex items-center justify-center gap-1 rounded-lg py-2 text-[11px] font-bold transition-all ${
               tab === 'agent'
                 ? 'bg-white text-blue-600 shadow-sm dark:bg-gray-700 dark:text-blue-400'
                 : 'text-gray-500'
             }`}
           >
-            <Sparkles size={14} /> Текст / Голос
+            <Sparkles size={13} /> Текст/Голос
           </button>
           <button
             type="button"
             onClick={() => setTab('receipt')}
-            className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition-all ${
+            className={`flex items-center justify-center gap-1 rounded-lg py-2 text-[11px] font-bold transition-all ${
               tab === 'receipt'
                 ? 'bg-white text-emerald-600 shadow-sm dark:bg-gray-700 dark:text-emerald-400'
                 : 'text-gray-500'
             }`}
           >
-            <Receipt size={14} /> Фото чеку
+            <Receipt size={13} /> Фото чеку
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('note-photo')}
+            className={`flex items-center justify-center gap-1 rounded-lg py-2 text-[11px] font-bold transition-all ${
+              tab === 'note-photo'
+                ? 'bg-white text-purple-600 shadow-sm dark:bg-gray-700 dark:text-purple-400'
+                : 'text-gray-500'
+            }`}
+          >
+            <NotebookPen size={13} /> Нотатка з фото
           </button>
         </div>
 
-        {tab === 'agent' ? (
+        {/* ── TAB 1: AGENT ──────────────────────────────────────────────────── */}
+        {tab === 'agent' && (
           <div className="space-y-3">
             <p className="text-xs leading-relaxed text-gray-500 dark:text-gray-400">
-              Напишіть або надиктуйте вільним текстом ваші задачі, події, доходи/витрати, звички чи стратегічні місії — ШІ розкладе все по розділах для підтвердження.
+              Напишіть або надиктуйте задачі, події, доходи/витрати (включно зі списком товарів чи валютою), звички, цілі або особисті нотатки — ШІ розкладе все по розділах.
             </p>
 
             <div className="relative">
               <textarea
                 value={promptText}
                 onChange={e => setPromptText(e.target.value)}
-                placeholder="Напр.: Витратив 380 грн на продукти в Сільпо, завтра о 10:00 зустріч по проєкту, додай звичку читати 20 хв і ціль підготувати портфоліо до травня..."
+                placeholder="Напр.: Купив у Сільпо каву 140 грн і сир 210 грн, завтра о 10:00 дзвінок, замов $200 на фриланс-картку..."
                 className="min-h-28 w-full resize-none rounded-2xl border border-gray-200 bg-gray-50 p-3.5 pr-12 text-sm outline-none focus:border-blue-500 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
               />
               {getSpeechRecognitionCtor() && (
@@ -362,12 +608,29 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
               <div className="space-y-3 rounded-2xl border border-blue-100 bg-blue-50/50 p-3.5 dark:border-blue-900/30 dark:bg-blue-900/10">
                 <p className="text-xs font-semibold text-blue-800 dark:text-blue-200">{parsed.summary}</p>
 
-                <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
-                  {parsed.tasks.map((t, i) => (
-                    <label
-                      key={`task-${i}`}
-                      className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-white p-2.5 text-xs dark:bg-gray-800"
+                {parsed.transactions.length > 0 && financeAccounts.length > 0 && (
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                      Рахунок для операцій (опційно)
+                    </label>
+                    <select
+                      value={agentAccountId}
+                      onChange={e => setAgentAccountId(e.target.value)}
+                      className="w-full rounded-xl bg-white p-2 text-xs outline-none dark:bg-gray-800 dark:text-white"
                     >
+                      <option value="">Без прив’язки до рахунку</option>
+                      {financeAccounts.map(a => (
+                        <option key={a.id} value={String(a.id)}>
+                          {a.icon || (a.kind === 'cash' ? '💵' : '💳')} {a.name} ({a.currency})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
+                  {parsed.tasks.map((t, i) => (
+                    <label key={`task-${i}`} className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-white p-2.5 text-xs dark:bg-gray-800">
                       <input
                         type="checkbox"
                         checked={Boolean(selectedKeys[`task-${i}`])}
@@ -385,10 +648,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                   ))}
 
                   {parsed.events.map((ev, i) => (
-                    <label
-                      key={`event-${i}`}
-                      className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-white p-2.5 text-xs dark:bg-gray-800"
-                    >
+                    <label key={`event-${i}`} className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-white p-2.5 text-xs dark:bg-gray-800">
                       <input
                         type="checkbox"
                         checked={Boolean(selectedKeys[`event-${i}`])}
@@ -405,36 +665,48 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                     </label>
                   ))}
 
-                  {parsed.transactions.map((tx, i) => (
-                    <label
-                      key={`tx-${i}`}
-                      className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-white p-2.5 text-xs dark:bg-gray-800"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={Boolean(selectedKeys[`tx-${i}`])}
-                        onChange={e => setSelectedKeys(s => ({ ...s, [`tx-${i}`]: e.target.checked }))}
-                        className="mt-0.5"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <span className={`font-bold ${tx.type === 'income' ? 'text-emerald-600' : 'text-rose-600'}`}>
-                          [{tx.type === 'income' ? 'Дохід' : 'Витрата'}]
-                        </span>{' '}
-                        <span className="font-semibold text-gray-900 dark:text-white">
-                          {tx.title} — ₴{tx.amount.toLocaleString('uk')}
-                        </span>
-                        <p className="text-[11px] text-gray-400">
-                          Категорія: {tx.category} · {tx.date}
-                        </p>
-                      </div>
-                    </label>
-                  ))}
+                  {parsed.transactions.map((tx, i) => {
+                    const isNewCat = Boolean(tx.category && (!categoryExists(tx.category, tx.type) || tx.isNewCategory));
+                    return (
+                      <label key={`tx-${i}`} className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-white p-2.5 text-xs dark:bg-gray-800">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(selectedKeys[`tx-${i}`])}
+                          onChange={e => setSelectedKeys(s => ({ ...s, [`tx-${i}`]: e.target.checked }))}
+                          className="mt-0.5"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <span className={`font-bold ${tx.type === 'income' ? 'text-emerald-600' : 'text-rose-600'}`}>
+                            [{tx.type === 'income' ? 'Дохід' : 'Витрата'}]
+                          </span>{' '}
+                          <span className="font-semibold text-gray-900 dark:text-white">
+                            {tx.title} — {formatMoney(tx.amount, tx.currency || 'UAH')}
+                          </span>
+                          <p className="text-[11px] text-gray-400">
+                            Категорія: {tx.categoryEmoji ? `${tx.categoryEmoji} ` : ''}{tx.category} · {tx.date}
+                          </p>
+                          {isNewCat && (
+                            <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
+                              ✨ Нова категорія — буде створена автоматично
+                            </p>
+                          )}
+                          {tx.items && tx.items.length > 0 && (
+                            <div className="mt-1.5 space-y-0.5 rounded-lg bg-gray-50 p-1.5 text-[10px] text-gray-600 dark:bg-gray-900 dark:text-gray-300">
+                              {tx.items.map((it, idx) => (
+                                <div key={idx} className="flex justify-between">
+                                  <span>{it.name}{it.qty && it.qty > 1 ? ` × ${it.qty}` : ''}</span>
+                                  <span className="font-semibold">{formatMoney(it.price, tx.currency || 'UAH')}</span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </label>
+                    );
+                  })}
 
                   {parsed.habits.map((h, i) => (
-                    <label
-                      key={`habit-${i}`}
-                      className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-white p-2.5 text-xs dark:bg-gray-800"
-                    >
+                    <label key={`habit-${i}`} className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-white p-2.5 text-xs dark:bg-gray-800">
                       <input
                         type="checkbox"
                         checked={Boolean(selectedKeys[`habit-${i}`])}
@@ -443,18 +715,13 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                       />
                       <div className="min-w-0 flex-1">
                         <span className="font-bold text-amber-600">[Звичка]</span>{' '}
-                        <span className="font-semibold text-gray-900 dark:text-white">
-                          {h.icon} {h.name}
-                        </span>
+                        <span className="font-semibold text-gray-900 dark:text-white">{h.icon} {h.name}</span>
                       </div>
                     </label>
                   ))}
 
                   {parsed.goals.map((g, i) => (
-                    <label
-                      key={`goal-${i}`}
-                      className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-white p-2.5 text-xs dark:bg-gray-800"
-                    >
+                    <label key={`goal-${i}`} className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-white p-2.5 text-xs dark:bg-gray-800">
                       <input
                         type="checkbox"
                         checked={Boolean(selectedKeys[`goal-${i}`])}
@@ -470,6 +737,22 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                       </div>
                     </label>
                   ))}
+
+                  {(parsed.notes || []).map((n, i) => (
+                    <label key={`note-${i}`} className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-white p-2.5 text-xs dark:bg-gray-800">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedKeys[`note-${i}`])}
+                        onChange={e => setSelectedKeys(s => ({ ...s, [`note-${i}`]: e.target.checked }))}
+                        className="mt-0.5"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <span className="font-bold text-teal-600">[Нотатка]</span>{' '}
+                        <span className="font-semibold text-gray-900 dark:text-white">{n.title}</span>
+                        <p className="mt-0.5 line-clamp-2 text-[11px] text-gray-500">{n.content}</p>
+                      </div>
+                    </label>
+                  ))}
                 </div>
 
                 <button
@@ -482,10 +765,13 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
               </div>
             )}
           </div>
-        ) : (
+        )}
+
+        {/* ── TAB 2: RECEIPT SCANNER ────────────────────────────────────────── */}
+        {tab === 'receipt' && (
           <div className="space-y-3">
             <p className="text-xs leading-relaxed text-gray-500 dark:text-gray-400">
-              Завантажте або сфотографуйте чек — ШІ автоматично зчитає магазин, суму, дату, позиції та підбере категорію витрат.
+              Завантажте або сфотографуйте чек — ШІ зчитає кожну позицію товарів, валюту, суму та за потреби автоматично створить нову категорію витрат.
             </p>
 
             <input
@@ -497,20 +783,18 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
               onChange={e => handleReceiptSelected(e.target.files?.[0])}
             />
 
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="flex flex-1 items-center justify-center gap-2 rounded-2xl border border-dashed border-gray-300 bg-gray-50 py-4 text-xs font-bold text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
-              >
-                <Camera size={16} className="text-emerald-600" />
-                {receiptFilePreview ? 'Обрати інше фото' : 'Завантажити / Зняти чек'}
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-gray-300 bg-gray-50 py-4 text-xs font-bold text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
+            >
+              <Camera size={16} className="text-emerald-600" />
+              {receiptFilePreview ? 'Обрати інше фото чеку' : 'Завантажити / Зняти чек'}
+            </button>
 
             {receiptFilePreview && (
               <div className="overflow-hidden rounded-2xl border border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-800">
-                <img src={receiptFilePreview} alt="Чек" className="max-h-48 w-full object-contain" />
+                <img src={receiptFilePreview} alt="Чек" className="max-h-44 w-full object-contain" />
               </div>
             )}
 
@@ -536,7 +820,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
               <div className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-3.5 dark:border-emerald-900/30 dark:bg-emerald-900/10">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
-                    Перевірте дані перед збереженням
+                    Деталізація чеку перед збереженням
                   </span>
                   {receiptDraft.merchant && (
                     <span className="text-[11px] font-semibold text-gray-500">{receiptDraft.merchant}</span>
@@ -550,7 +834,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                   className="w-full rounded-xl bg-white p-2.5 text-xs font-medium outline-none dark:bg-gray-800 dark:text-white"
                 />
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-3 gap-2">
                   <input
                     type="number"
                     min="0"
@@ -561,6 +845,19 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                     }
                     className="rounded-xl bg-white p-2.5 text-xs font-bold outline-none dark:bg-gray-800 dark:text-white"
                   />
+                  <select
+                    value={receiptDraft.currency || 'UAH'}
+                    onChange={e =>
+                      setReceiptDraft(d => (d ? { ...d, currency: e.target.value as CurrencyCode } : d))
+                    }
+                    className="rounded-xl bg-white p-2.5 text-xs font-bold outline-none dark:bg-gray-800 dark:text-white"
+                  >
+                    {CURRENCIES.map(cur => (
+                      <option key={cur} value={cur}>
+                        {CURRENCY_META[cur].symbol} {cur}
+                      </option>
+                    ))}
+                  </select>
                   <input
                     type="date"
                     value={receiptDraft.date}
@@ -569,29 +866,184 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                   />
                 </div>
 
-                <select
-                  value={receiptDraft.category}
-                  onChange={e => setReceiptDraft(d => (d ? { ...d, category: e.target.value } : d))}
-                  className="w-full rounded-xl bg-white p-2.5 text-xs outline-none dark:bg-gray-800 dark:text-white"
-                >
-                  <option value="">Без категорії</option>
-                  {expenseCategories.map(c => (
-                    <option key={c.id} value={c.name}>
-                      {c.emoji} {c.name}
-                    </option>
-                  ))}
-                </select>
-
-                {receiptDraft.items.length > 0 && (
-                  <div className="max-h-28 space-y-1 overflow-y-auto rounded-xl bg-white/80 p-2 text-[11px] dark:bg-gray-800/80">
-                    {receiptDraft.items.map((it, idx) => (
-                      <div key={idx} className="flex justify-between text-gray-600 dark:text-gray-300">
-                        <span className="truncate pr-2">{it.name}</span>
-                        <span className="shrink-0 font-semibold">₴{it.price}</span>
-                      </div>
+                {financeAccounts.length > 0 && (
+                  <select
+                    value={receiptAccountId}
+                    onChange={e => {
+                      const val = e.target.value;
+                      setReceiptAccountId(val);
+                      const acc = financeAccounts.find(a => String(a.id) === val);
+                      if (acc) {
+                        setReceiptDraft(d => (d ? { ...d, currency: acc.currency } : d));
+                      }
+                    }}
+                    className="w-full rounded-xl bg-white p-2.5 text-xs outline-none dark:bg-gray-800 dark:text-white"
+                  >
+                    <option value="">Рахунок: не прив’язано</option>
+                    {financeAccounts.map(a => (
+                      <option key={a.id} value={String(a.id)}>
+                        {a.icon || (a.kind === 'cash' ? '💵' : '💳')} {a.name} ({a.currency})
+                      </option>
                     ))}
-                  </div>
+                  </select>
                 )}
+
+                <div className="space-y-1.5">
+                  <select
+                    value={receiptDraft.category}
+                    onChange={e =>
+                      setReceiptDraft(d =>
+                        d ? { ...d, category: e.target.value, isNewCategory: !categoryExists(e.target.value, 'expense') } : d
+                      )
+                    }
+                    className="w-full rounded-xl bg-white p-2.5 text-xs outline-none dark:bg-gray-800 dark:text-white"
+                  >
+                    <option value="">Без категорії</option>
+                    {receiptNeedsNewCat && (
+                      <option value={receiptDraft.category}>
+                        ✨ {receiptDraft.categoryEmoji || '📦'} {receiptDraft.category} (нова категорія)
+                      </option>
+                    )}
+                    {expenseCategories.map(c => (
+                      <option key={c.id} value={c.name}>
+                        {c.emoji} {c.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  {receiptNeedsNewCat && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-[11px] dark:border-amber-900/40 dark:bg-amber-900/20">
+                      <p className="font-bold text-amber-800 dark:text-amber-300">
+                        ✨ ШІ пропонує нову категорію (створиться автоматично):
+                      </p>
+                      <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+                        <input
+                          value={receiptDraft.categoryEmoji || '📦'}
+                          onChange={e => setReceiptDraft(d => (d ? { ...d, categoryEmoji: e.target.value } : d))}
+                          placeholder="Емодзі"
+                          className="rounded-lg bg-white px-2 py-1 text-xs outline-none dark:bg-gray-800"
+                        />
+                        <input
+                          value={receiptDraft.category}
+                          onChange={e => setReceiptDraft(d => (d ? { ...d, category: e.target.value } : d))}
+                          placeholder="Назва категорії"
+                          className="col-span-2 rounded-lg bg-white px-2 py-1 text-xs outline-none dark:bg-gray-800"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Деталізовані позиції товарів */}
+                <div className="space-y-1.5 rounded-xl bg-white/90 p-2.5 dark:bg-gray-800/90">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-gray-700 dark:text-gray-200">
+                      Позиції товарів ({receiptDraft.items.length})
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {receiptDraft.items.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const sum = receiptDraft.items.reduce((s, it) => s + Number(it.price || 0), 0);
+                            setReceiptDraft(d => (d ? { ...d, totalAmount: Math.round(sum * 100) / 100 } : d));
+                          }}
+                          className="text-[10px] font-bold text-blue-600 hover:underline"
+                        >
+                          Сума по позиціях
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setReceiptDraft(d =>
+                            d ? { ...d, items: [...d.items, { name: '', qty: 1, price: 0 }] } : d
+                          )
+                        }
+                        className="flex items-center gap-0.5 text-[10px] font-bold text-emerald-600"
+                      >
+                        <Plus size={11} /> Додати позицію
+                      </button>
+                    </div>
+                  </div>
+
+                  {receiptDraft.items.length === 0 ? (
+                    <p className="text-[11px] text-gray-400">Окремі товари не виділено — можете додати вручну.</p>
+                  ) : (
+                    <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
+                      {receiptDraft.items.map((it, idx) => (
+                        <div key={idx} className="flex items-center gap-1.5 text-xs">
+                          <input
+                            value={it.name}
+                            onChange={e =>
+                              setReceiptDraft(d =>
+                                d
+                                  ? {
+                                      ...d,
+                                      items: d.items.map((row, r) => (r === idx ? { ...row, name: e.target.value } : row)),
+                                    }
+                                  : d
+                              )
+                            }
+                            placeholder="Товар"
+                            className="min-w-0 flex-1 rounded-lg bg-gray-50 px-2 py-1 text-[11px] outline-none dark:bg-gray-900"
+                          />
+                          <input
+                            type="number"
+                            min="1"
+                            step="1"
+                            value={it.qty ?? 1}
+                            onChange={e =>
+                              setReceiptDraft(d =>
+                                d
+                                  ? {
+                                      ...d,
+                                      items: d.items.map((row, r) =>
+                                        r === idx ? { ...row, qty: Number(e.target.value) || 1 } : row
+                                      ),
+                                    }
+                                  : d
+                              )
+                            }
+                            title="Кількість"
+                            className="w-11 rounded-lg bg-gray-50 px-1.5 py-1 text-center text-[11px] outline-none dark:bg-gray-900"
+                          />
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={it.price}
+                            onChange={e =>
+                              setReceiptDraft(d =>
+                                d
+                                  ? {
+                                      ...d,
+                                      items: d.items.map((row, r) =>
+                                        r === idx ? { ...row, price: Number(e.target.value) || 0 } : row
+                                      ),
+                                    }
+                                  : d
+                              )
+                            }
+                            title="Сума позиції"
+                            className="w-16 rounded-lg bg-gray-50 px-1.5 py-1 text-right text-[11px] font-semibold outline-none dark:bg-gray-900"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setReceiptDraft(d =>
+                                d ? { ...d, items: d.items.filter((_, r) => r !== idx) } : d
+                              )
+                            }
+                            className="p-1 text-gray-400 hover:text-rose-500"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
 
                 {receiptDraft.note && (
                   <p className="text-[11px] text-gray-500 dark:text-gray-400">{receiptDraft.note}</p>
@@ -603,6 +1055,202 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                   className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-xs font-bold text-white hover:bg-emerald-700"
                 >
                   <Check size={15} /> Додати витрату в список
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ── TAB 3: NOTEBOOK / HANDWRITTEN NOTE PHOTO ──────────────────────── */}
+        {tab === 'note-photo' && (
+          <div className="space-y-3">
+            <p className="text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+              Сфотографуйте сторінку блокнота, щоденника або рукописні записи — ШІ розшифрує текст у нотатку та автоматично витягне задачі, події, звички, цілі й витрати.
+            </p>
+
+            <input
+              ref={noteFileInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="hidden"
+              onChange={e => handleNoteFileSelected(e.target.files?.[0])}
+            />
+
+            <button
+              type="button"
+              onClick={() => noteFileInputRef.current?.click()}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-purple-300 bg-purple-50/40 py-4 text-xs font-bold text-purple-800 hover:bg-purple-50 dark:border-purple-800 dark:bg-purple-900/10 dark:text-purple-200"
+            >
+              <Camera size={16} className="text-purple-600" />
+              {noteFilePreview ? 'Обрати інше фото блокнота' : 'Завантажити / Сфотографувати нотатку'}
+            </button>
+
+            {noteFilePreview && (
+              <div className="overflow-hidden rounded-2xl border border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-800">
+                <img src={noteFilePreview} alt="Нотатка" className="max-h-44 w-full object-contain" />
+              </div>
+            )}
+
+            {noteError && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-600 dark:border-rose-900/40 dark:bg-rose-900/20 dark:text-rose-400">
+                {noteError}
+              </div>
+            )}
+
+            {noteBase64 && (
+              <button
+                type="button"
+                disabled={noteLoading}
+                onClick={handleScanNotePhoto}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-purple-600 py-3 text-sm font-bold text-white shadow-md shadow-purple-600/20 hover:bg-purple-700 disabled:opacity-50"
+              >
+                {noteLoading ? <Loader2 size={16} className="animate-spin" /> : <NotebookPen size={16} />}
+                {noteLoading ? 'Розпізнаємо нотатку...' : 'Розпізнати нотатку через ШІ'}
+              </button>
+            )}
+
+            {noteDraft && (
+              <div className="space-y-3 rounded-2xl border border-purple-200 bg-purple-50/40 p-3.5 dark:border-purple-900/30 dark:bg-purple-900/10">
+                <p className="text-xs font-semibold text-purple-900 dark:text-purple-200">{noteDraft.summary}</p>
+
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-gray-800 dark:text-gray-200">
+                  <input
+                    type="checkbox"
+                    checked={saveAsNote}
+                    onChange={e => setSaveAsNote(e.target.checked)}
+                  />
+                  Зберегти як особисту нотатку (враховуватиметься в ШІ)
+                </label>
+
+                {saveAsNote && (
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-3 gap-2">
+                      <input
+                        value={noteDraft.noteTitle}
+                        onChange={e => setNoteDraft(d => (d ? { ...d, noteTitle: e.target.value } : d))}
+                        placeholder="Заголовок нотатки"
+                        className="col-span-2 rounded-xl bg-white p-2 text-xs font-semibold outline-none dark:bg-gray-800"
+                      />
+                      <input
+                        type="date"
+                        value={noteDraft.date}
+                        onChange={e => setNoteDraft(d => (d ? { ...d, date: e.target.value } : d))}
+                        className="rounded-xl bg-white p-2 text-xs outline-none dark:bg-gray-800"
+                      />
+                    </div>
+                    <textarea
+                      value={noteDraft.transcribedText}
+                      onChange={e => setNoteDraft(d => (d ? { ...d, transcribedText: e.target.value } : d))}
+                      className="min-h-20 w-full resize-none rounded-xl bg-white p-2.5 text-xs outline-none dark:bg-gray-800"
+                    />
+                  </div>
+                )}
+
+                {noteDraft.transactions.length > 0 && financeAccounts.length > 0 && (
+                  <select
+                    value={noteAccountId}
+                    onChange={e => setNoteAccountId(e.target.value)}
+                    className="w-full rounded-xl bg-white p-2 text-xs outline-none dark:bg-gray-800"
+                  >
+                    <option value="">Рахунок для операцій (опційно)</option>
+                    {financeAccounts.map(a => (
+                      <option key={a.id} value={String(a.id)}>
+                        {a.icon || '💳'} {a.name} ({a.currency})
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+                  {noteDraft.tasks.map((t, i) => (
+                    <label key={`ntask-${i}`} className="flex cursor-pointer items-start gap-2 rounded-xl bg-white p-2 text-xs dark:bg-gray-800">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(noteSelectedKeys[`task-${i}`])}
+                        onChange={e => setNoteSelectedKeys(s => ({ ...s, [`task-${i}`]: e.target.checked }))}
+                        className="mt-0.5"
+                      />
+                      <div>
+                        <span className="font-bold text-blue-600">[Задача]</span> {t.title}
+                        <p className="text-[10px] text-gray-400">{t.date} {t.time || ''}</p>
+                      </div>
+                    </label>
+                  ))}
+
+                  {noteDraft.events.map((ev, i) => (
+                    <label key={`nevent-${i}`} className="flex cursor-pointer items-start gap-2 rounded-xl bg-white p-2 text-xs dark:bg-gray-800">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(noteSelectedKeys[`event-${i}`])}
+                        onChange={e => setNoteSelectedKeys(s => ({ ...s, [`event-${i}`]: e.target.checked }))}
+                        className="mt-0.5"
+                      />
+                      <div>
+                        <span className="font-bold text-purple-600">[Подія]</span> {ev.title}
+                        <p className="text-[10px] text-gray-400">{ev.date} · {ev.time}</p>
+                      </div>
+                    </label>
+                  ))}
+
+                  {noteDraft.transactions.map((tx, i) => {
+                    const isNewCat = Boolean(tx.category && (!categoryExists(tx.category, tx.type) || tx.isNewCategory));
+                    return (
+                      <label key={`ntx-${i}`} className="flex cursor-pointer items-start gap-2 rounded-xl bg-white p-2 text-xs dark:bg-gray-800">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(noteSelectedKeys[`tx-${i}`])}
+                          onChange={e => setNoteSelectedKeys(s => ({ ...s, [`tx-${i}`]: e.target.checked }))}
+                          className="mt-0.5"
+                        />
+                        <div className="flex-1">
+                          <span className={`font-bold ${tx.type === 'income' ? 'text-emerald-600' : 'text-rose-600'}`}>
+                            [{tx.type === 'income' ? 'Дохід' : 'Витрата'}]
+                          </span>{' '}
+                          {tx.title} — {formatMoney(tx.amount, tx.currency || 'UAH')}
+                          <p className="text-[10px] text-gray-400">
+                            {tx.category}{isNewCat ? ' · ✨ нова категорія' : ''}
+                          </p>
+                        </div>
+                      </label>
+                    );
+                  })}
+
+                  {noteDraft.habits.map((h, i) => (
+                    <label key={`nhabit-${i}`} className="flex cursor-pointer items-start gap-2 rounded-xl bg-white p-2 text-xs dark:bg-gray-800">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(noteSelectedKeys[`habit-${i}`])}
+                        onChange={e => setNoteSelectedKeys(s => ({ ...s, [`habit-${i}`]: e.target.checked }))}
+                        className="mt-0.5"
+                      />
+                      <div>
+                        <span className="font-bold text-amber-600">[Звичка]</span> {h.icon} {h.name}
+                      </div>
+                    </label>
+                  ))}
+
+                  {noteDraft.goals.map((g, i) => (
+                    <label key={`ngoal-${i}`} className="flex cursor-pointer items-start gap-2 rounded-xl bg-white p-2 text-xs dark:bg-gray-800">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(noteSelectedKeys[`goal-${i}`])}
+                        onChange={e => setNoteSelectedKeys(s => ({ ...s, [`goal-${i}`]: e.target.checked }))}
+                        className="mt-0.5"
+                      />
+                      <div>
+                        <span className="font-bold text-indigo-600">[Ціль]</span> {g.title}
+                      </div>
+                    </label>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleSaveNotePhoto}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-purple-600 py-2.5 text-xs font-bold text-white hover:bg-purple-700"
+                >
+                  <Check size={15} /> Зберегти нотатку та пункти
                 </button>
               </div>
             )}
