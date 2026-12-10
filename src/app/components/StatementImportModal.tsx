@@ -567,7 +567,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} title="Імпорт виписки (Excel / CSV / JSON)">
+    <Modal isOpen={isOpen} onClose={handleClose} title="Імпорт виписки (Excel / CSV / JSON)" size="lg">
       <div className="space-y-4">
         {/* Dropzone / file picker */}
         <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-blue-200 bg-blue-50/40 p-5 text-center transition-colors hover:bg-blue-50 dark:border-blue-900/50 dark:bg-blue-900/10">
@@ -727,7 +727,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                     value={closingBalanceInput}
                     onChange={e => setClosingBalanceInput(e.target.value)}
                     placeholder={`Залишок у виписці (${targetAccount.currency})`}
-                    className="w-48 rounded-xl bg-white px-3 py-2 text-xs font-semibold text-gray-900 outline-none ring-1 ring-indigo-200 dark:bg-gray-900 dark:text-white dark:ring-indigo-800"
+                    className="w-full sm:w-48 rounded-xl bg-white px-3 py-2 text-xs font-semibold text-gray-900 outline-none ring-1 ring-indigo-200 dark:bg-gray-900 dark:text-white dark:ring-indigo-800"
                   />
                 </div>
                 {parsedClosingBalance !== null && (

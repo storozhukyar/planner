@@ -79,8 +79,8 @@ export function ExportData() {
   };
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] pb-20 dark:bg-[#121212]">
-      <div className="sticky top-0 z-20 border-b border-gray-200/50 bg-white/95 px-4 py-4 backdrop-blur-xl dark:border-gray-800 dark:bg-[#121212]/95">
+    <div className="min-h-full pb-6 md:pb-12">
+      <div className="md:sticky md:top-0 z-20 border-b border-gray-200/50 bg-white/95 px-4 py-4 backdrop-blur-xl dark:border-gray-800 dark:bg-[#121212]/95">
         <div className="mx-auto flex max-w-2xl items-center gap-3">
           <button
             onClick={() => navigate(-1)}

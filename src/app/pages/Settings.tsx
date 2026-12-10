@@ -872,10 +872,10 @@ export function Settings() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#f8fafc] pb-24 dark:bg-[#121212] lg:pb-12">
+    <div className="flex min-h-full flex-col pb-6 md:pb-12">
       <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleAvatarChange} />
 
-      <div className="sticky top-0 z-20 border-b border-gray-200/50 bg-white/95 px-4 py-4 backdrop-blur-xl dark:border-gray-800 dark:bg-[#121212]/95">
+      <div className="md:sticky md:top-0 z-20 border-b border-gray-200/50 bg-white/95 px-4 py-4 backdrop-blur-xl dark:border-gray-800 dark:bg-[#121212]/95">
         <div className="mx-auto flex max-w-3xl items-center gap-3">
           {section !== 'main' ? (
             <button

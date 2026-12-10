@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
   ArrowRight,
@@ -128,6 +128,15 @@ export function SystemGuideModal({ isOpen, onClose, initialSection = 'dashboard'
   const [activeId, setActiveId] = useState<GuideSectionId>(initialSection);
   const [reviewedIds, setReviewedIds] = useState<GuideSectionId[]>(['dashboard']);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const activeIndex = GUIDE_MODULES.findIndex(m => m.id === activeId);
@@ -155,12 +164,12 @@ export function SystemGuideModal({ isOpen, onClose, initialSection = 'dashboard'
 
   return (
     <div
-      className="fixed inset-0 z-[105] flex items-end justify-center bg-black/50 backdrop-blur-sm md:items-center md:p-4"
+      className="fixed inset-0 z-[105] flex items-end justify-center bg-black/50 backdrop-blur-sm sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
         onClick={e => e.stopPropagation()}
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-[28px] bg-white shadow-2xl dark:bg-[#18181b] md:rounded-[28px]"
+        className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-[28px] bg-white shadow-2xl dark:bg-[#18181b] sm:rounded-[28px]"
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4 dark:border-gray-800">

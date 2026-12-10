@@ -556,14 +556,14 @@ export function Dashboard() {
   };
 
   return (
-    <div className="flex flex-col gap-5 p-4 sm:p-6 pb-28 md:pb-8 min-h-full">
+    <div className="flex flex-col gap-5 p-4 sm:p-6 pb-6 md:pb-8 min-h-full">
 
       {/* Header */}
-      <header className="flex justify-between items-center mt-1">
-        <div>
+      <header className="flex justify-between items-center gap-3 mt-1">
+        <div className="min-w-0">
           <p className="text-sm font-medium text-gray-500 dark:text-gray-400 capitalize mb-0.5">{today}</p>
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white tracking-tight">
+            <h1 className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white tracking-tight truncate">
               Привіт, {userProfile.firstName} 👋
             </h1>
             <HelpTip
@@ -576,7 +576,7 @@ export function Dashboard() {
             />
           </div>
         </div>
-        <div className="flex gap-2.5 items-center">
+        <div className="hidden md:flex gap-2.5 items-center shrink-0">
           <button
             onClick={() => navigate('/notifications')}
             className="w-10 h-10 rounded-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 flex items-center justify-center text-gray-600 dark:text-gray-300 relative shadow-sm hover:scale-105 transition-transform"
@@ -746,7 +746,7 @@ export function Dashboard() {
                 </button>
               </div>
             </div>
-            <div className="bg-white dark:bg-gray-800 rounded-[24px] shadow-sm border border-gray-100 dark:border-gray-700/50 p-3 grid grid-cols-3 sm:grid-cols-5 gap-2">
+            <div className="bg-white dark:bg-gray-800 rounded-[24px] shadow-sm border border-gray-100 dark:border-gray-700/50 p-3 grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2">
               {habits.map(h => (
                 <div key={h.id} className="relative">
                   <button
@@ -771,15 +771,15 @@ export function Dashboard() {
                     <button
                       onClick={() => setHabitToDelete({ id: h.id, name: h.name, icon: h.icon })}
                       aria-label={`Видалити звичку ${h.name}`}
-                      className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-rose-500 text-white shadow"
+                      className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-rose-500 text-white shadow"
                     >
-                      <X size={11} />
+                      <X size={12} />
                     </button>
                   )}
                 </div>
               ))}
               {habits.length === 0 && (
-                <div className="col-span-3 sm:col-span-5 py-6 text-center text-gray-400 text-xs">
+                <div className="col-span-3 sm:col-span-4 md:col-span-5 py-6 text-center text-gray-400 text-xs">
                   <p className="mb-2">Немає звичок</p>
                   <button onClick={() => setAddHabitModal(true)} className="text-blue-600 font-bold">+ Додати першу</button>
                 </div>
@@ -799,12 +799,12 @@ export function Dashboard() {
                 description="Миттєвий перехід до створення задачі, обліку витрат, стратегічних цілей або аналітики."
               />
             </div>
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {QUICK_ACTIONS.map(a => (
                 <button key={a.label} onClick={a.action}
-                  className={`flex flex-col items-center gap-1.5 p-3 rounded-[18px] transition-all active:scale-95 ${a.color}`}>
+                  className={`flex min-h-[68px] flex-col items-center justify-center gap-1.5 p-2.5 sm:p-3 rounded-[18px] transition-all active:scale-95 ${a.color}`}>
                   <span className="text-xl">{a.icon}</span>
-                  <span className="text-[10px] font-bold">{a.label}</span>
+                  <span className="w-full truncate text-center text-[11px] font-bold sm:text-[10px]">{a.label}</span>
                 </button>
               ))}
             </div>
@@ -1050,14 +1050,14 @@ export function Dashboard() {
               />
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <div>
                 <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1 block">Початок</label>
                 <input
                   type="time"
                   value={editTaskDraft.time}
                   onChange={e => setEditTaskDraft(d => d ? { ...d, time: e.target.value } : d)}
-                  className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-2.5 text-xs outline-none text-gray-900 dark:text-white"
+                  className="w-full min-w-0 bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-2.5 text-xs outline-none text-gray-900 dark:text-white"
                 />
               </div>
               <div>
@@ -1066,7 +1066,7 @@ export function Dashboard() {
                   type="date"
                   value={editTaskDraft.deadline}
                   onChange={e => setEditTaskDraft(d => d ? { ...d, deadline: e.target.value } : d)}
-                  className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-2.5 text-xs outline-none text-gray-900 dark:text-white"
+                  className="w-full min-w-0 bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-2.5 text-xs outline-none text-gray-900 dark:text-white"
                 />
               </div>
               <div>
@@ -1075,7 +1075,7 @@ export function Dashboard() {
                   type="time"
                   value={editTaskDraft.deadlineTime}
                   onChange={e => setEditTaskDraft(d => d ? { ...d, deadlineTime: e.target.value } : d)}
-                  className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-2.5 text-xs outline-none text-gray-900 dark:text-white"
+                  className="w-full min-w-0 bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-2.5 text-xs outline-none text-gray-900 dark:text-white"
                 />
               </div>
             </div>

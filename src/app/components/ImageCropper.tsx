@@ -139,7 +139,7 @@ export function ImageCropper({ src, onApply, onCancel }: ImageCropperProps) {
           src={src}
           alt="Вибір області"
           draggable={false}
-          className="block max-h-64 max-w-full object-contain opacity-45"
+          className="block max-h-[42dvh] sm:max-h-64 max-w-full object-contain opacity-45"
         />
 
         {/* Виділена область */}
@@ -151,7 +151,7 @@ export function ImageCropper({ src, onApply, onCancel }: ImageCropperProps) {
             width: `${box.w * 100}%`,
             height: `${box.h * 100}%`,
           }}
-          className="absolute cursor-move border-2 border-blue-400 bg-white/10 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]"
+          className="absolute cursor-move touch-none border-2 border-blue-400 bg-white/10 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]"
         >
           {/* Сітка 3x3 */}
           <div className="pointer-events-none absolute inset-0 grid grid-cols-3 grid-rows-3 opacity-40">
@@ -169,10 +169,10 @@ export function ImageCropper({ src, onApply, onCancel }: ImageCropperProps) {
           {/* Кутові маркери */}
           {(
             [
-              ['nw', '-left-2 -top-2 cursor-nwse-resize'],
-              ['ne', '-right-2 -top-2 cursor-nesw-resize'],
-              ['sw', '-left-2 -bottom-2 cursor-nesw-resize'],
-              ['se', '-right-2 -bottom-2 cursor-nwse-resize'],
+              ['nw', '-left-3.5 -top-3.5 sm:-left-2.5 sm:-top-2.5 cursor-nwse-resize'],
+              ['ne', '-right-3.5 -top-3.5 sm:-right-2.5 sm:-top-2.5 cursor-nesw-resize'],
+              ['sw', '-left-3.5 -bottom-3.5 sm:-left-2.5 sm:-bottom-2.5 cursor-nesw-resize'],
+              ['se', '-right-3.5 -bottom-3.5 sm:-right-2.5 sm:-bottom-2.5 cursor-nwse-resize'],
             ] as const
           ).map(([corner, posClass]) => (
             <button
@@ -180,7 +180,7 @@ export function ImageCropper({ src, onApply, onCancel }: ImageCropperProps) {
               type="button"
               aria-label={`Resize ${corner}`}
               onPointerDown={e => handlePointerDown(corner, e)}
-              className={`absolute h-5 w-5 rounded-full border-2 border-white bg-blue-600 shadow ${posClass}`}
+              className={`absolute h-7 w-7 sm:h-5 sm:w-5 touch-none rounded-full border-2 border-white bg-blue-600 shadow-md ${posClass}`}
             />
           ))}
         </div>

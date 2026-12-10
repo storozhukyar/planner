@@ -541,8 +541,8 @@ export function Finance() {
   const allCategoryNames = Array.from(new Set(transactions.map(t => t.category))).filter(Boolean);
 
   return (
-    <div className="min-h-full pb-28 lg:pb-12">
-      <div className="mx-auto max-w-6xl p-5 lg:p-8">
+    <div className="min-h-full pb-6 md:pb-10">
+      <div className="mx-auto max-w-6xl p-4 sm:p-5 lg:p-8">
         <header className="mb-5 mt-2 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <div>
@@ -1043,11 +1043,11 @@ export function Finance() {
                     className="min-w-0 flex-1 bg-transparent text-xs outline-none dark:text-white"
                   />
                 </div>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <select
                     value={txCatFilter}
                     onChange={e => setTxCatFilter(e.target.value)}
-                    className="rounded-xl bg-gray-50 px-2 py-1.5 text-[11px] outline-none dark:bg-gray-900 dark:text-white"
+                    className="w-full min-w-0 rounded-xl bg-gray-50 px-2.5 py-2 text-xs outline-none dark:bg-gray-900 dark:text-white sm:py-1.5 sm:text-[11px]"
                   >
                     <option value="all">Усі категорії</option>
                     {allCategoryNames.map(c => (
@@ -1057,7 +1057,7 @@ export function Finance() {
                   <select
                     value={txAccountFilter}
                     onChange={e => setTxAccountFilter(e.target.value)}
-                    className="rounded-xl bg-gray-50 px-2 py-1.5 text-[11px] outline-none dark:bg-gray-900 dark:text-white"
+                    className="w-full min-w-0 rounded-xl bg-gray-50 px-2.5 py-2 text-xs outline-none dark:bg-gray-900 dark:text-white sm:py-1.5 sm:text-[11px]"
                   >
                     <option value="all">Усі рахунки</option>
                     <option value="none">Без рахунку</option>
@@ -1068,7 +1068,7 @@ export function Finance() {
                   <select
                     value={txCurrencyFilter}
                     onChange={e => setTxCurrencyFilter(e.target.value as 'all' | CurrencyCode)}
-                    className="rounded-xl bg-gray-50 px-2 py-1.5 text-[11px] outline-none dark:bg-gray-900 dark:text-white"
+                    className="w-full min-w-0 rounded-xl bg-gray-50 px-2.5 py-2 text-xs outline-none dark:bg-gray-900 dark:text-white sm:py-1.5 sm:text-[11px]"
                   >
                     <option value="all">Усі валюти</option>
                     {CURRENCIES.map(cur => (
@@ -1329,19 +1329,19 @@ export function Finance() {
               </button>
             </div>
             {newTxItems.map((it, idx) => (
-              <div key={idx} className="flex items-center gap-1.5">
+              <div key={idx} className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
                 <input
                   value={it.name}
                   onChange={e => setNewTxItems(prev => prev.map((r, i) => i === idx ? { ...r, name: e.target.value } : r))}
                   placeholder="Товар"
-                  className="min-w-0 flex-1 rounded-lg bg-white px-2 py-1.5 text-xs dark:bg-gray-900"
+                  className="min-w-[120px] flex-1 rounded-lg bg-white px-2.5 py-1.5 text-xs dark:bg-gray-900"
                 />
                 <input
                   type="number"
                   min="1"
                   value={it.qty ?? 1}
                   onChange={e => setNewTxItems(prev => prev.map((r, i) => i === idx ? { ...r, qty: Number(e.target.value) || 1 } : r))}
-                  className="w-11 rounded-lg bg-white px-1.5 py-1.5 text-center text-xs dark:bg-gray-900"
+                  className="w-14 rounded-lg bg-white px-1.5 py-1.5 text-center text-xs dark:bg-gray-900 sm:w-12"
                 />
                 <input
                   type="number"
@@ -1350,14 +1350,15 @@ export function Finance() {
                   value={it.price}
                   onChange={e => setNewTxItems(prev => prev.map((r, i) => i === idx ? { ...r, price: Number(e.target.value) || 0 } : r))}
                   placeholder="Ціна"
-                  className="w-16 rounded-lg bg-white px-1.5 py-1.5 text-right text-xs dark:bg-gray-900"
+                  className="w-20 rounded-lg bg-white px-2 py-1.5 text-right text-xs dark:bg-gray-900 sm:w-16"
                 />
                 <button
                   type="button"
                   onClick={() => setNewTxItems(prev => prev.filter((_, i) => i !== idx))}
-                  className="p-1 text-gray-400 hover:text-rose-500"
+                  aria-label="Видалити товар"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-rose-50 hover:text-rose-500 sm:h-7 sm:w-7"
                 >
-                  <Trash2 size={12} />
+                  <Trash2 size={14} />
                 </button>
               </div>
             ))}
@@ -1820,7 +1821,7 @@ export function Finance() {
       <AIAssistantModal isOpen={receiptOpen} onClose={() => setReceiptOpen(false)} initialTab="receipt" />
       <StatementImportModal isOpen={importOpen} onClose={() => setImportOpen(false)} />
 
-      <Modal isOpen={aiFinOpen} onClose={() => setAiFinOpen(false)} title="ШІ-оптимізація бюджету">
+      <Modal isOpen={aiFinOpen} onClose={() => setAiFinOpen(false)} title="ШІ-оптимізація бюджету" size="lg">
         {aiFinLoading ? (
           <div className="flex flex-col items-center justify-center py-8 text-center">
             <Loader2 size={28} className="animate-spin text-indigo-600" />
@@ -1889,11 +1890,11 @@ export function Finance() {
 
 function Metric({ label, value, icon, color }: { label: string; value: string; icon: React.ReactNode; color: string }) {
   return (
-    <div>
-      <p className="mb-1 text-[9px] uppercase tracking-wider text-gray-400">{label}</p>
-      <p className={`flex items-center gap-1 text-sm font-bold ${color}`}>
+    <div className="min-w-0">
+      <p className="mb-1 truncate text-[9px] uppercase tracking-wider text-gray-400">{label}</p>
+      <p className={`flex items-center gap-1 break-words text-xs font-bold sm:text-sm ${color}`}>
         {icon}
-        {value}
+        <span className="truncate">{value}</span>
       </p>
     </div>
   );

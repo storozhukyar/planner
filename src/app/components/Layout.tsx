@@ -291,11 +291,11 @@ export function Layout() {
         : 'max-w-6xl';
 
   return (
-    <div className={`flex h-screen w-full overflow-hidden ${shellBgClass}`}>
+    <div className={`flex h-dvh w-full overflow-hidden ${shellBgClass}`}>
       <FestiveOverlay />
 
-      {/* Desktop Sidebar */}
-      <aside className={`hidden md:flex md:w-64 lg:w-72 md:flex-col md:border-r md:border-gray-200/70 dark:md:border-gray-800 md:p-5 shrink-0 ${sidebarBgClass}`}>
+      {/* Desktop / Tablet Sidebar */}
+      <aside className={`hidden md:flex md:w-56 lg:w-64 xl:w-72 md:flex-col md:border-r md:border-gray-200/70 dark:md:border-gray-800 md:p-4 lg:p-5 shrink-0 ${sidebarBgClass}`}>
         <div className="mb-5 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <NexosLogo size={36} />
@@ -413,43 +413,89 @@ export function Layout() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 overflow-y-auto overflow-x-hidden pb-[96px] md:pb-8">
-        <div className={`mx-auto min-h-full w-full ${maxContainerWidth}`}>
+      <main className="flex-1 flex flex-col overflow-y-auto overflow-x-hidden pb-32 md:pb-8">
+        {/* Mobile Top Utility Bar (1-tap access to AI, Guide, Notifications, History, Settings) */}
+        <div className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-gray-200/60 bg-white/90 px-3.5 py-2 pt-safe backdrop-blur-xl dark:border-gray-800 dark:bg-[#18181b]/90 md:hidden">
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="flex items-center gap-2 min-w-0"
+          >
+            <NexosLogo size={26} />
+            <span className="text-sm font-black tracking-widest text-gray-900 dark:text-white">NEXOS</span>
+            {isFestiveActive && <Snowflake size={12} className="text-sky-500 shrink-0" />}
+          </button>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setAiOpen(true)}
+              aria-label={t('nav.ai')}
+              className="flex h-9 items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 text-[11px] font-bold text-indigo-700 dark:border-indigo-900/50 dark:bg-indigo-900/30 dark:text-indigo-300"
+            >
+              <Sparkles size={13} />
+              <span>ШІ</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setGuideOpen(true)}
+              aria-label={t('nav.guide')}
+              className="flex h-9 w-9 items-center justify-center rounded-xl bg-gray-100 text-blue-600 dark:bg-gray-800 dark:text-blue-400"
+            >
+              <Compass size={16} />
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/notifications')}
+              aria-label={t('notif.title')}
+              className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+            >
+              <Bell size={16} />
+              {unreadCount > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-black text-white">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/settings')}
+              aria-label={t('nav.settings')}
+              className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl border border-blue-200 dark:border-blue-800"
+            >
+              {userProfile.avatar ? (
+                <img src={userProfile.avatar} alt="Аватар" className="h-full w-full object-cover" />
+              ) : (
+                <span className="flex h-full w-full items-center justify-center bg-gradient-to-br from-blue-500 to-indigo-600 text-xs font-bold text-white">
+                  {userProfile.firstName.charAt(0)}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+
+        <div className={`mx-auto min-h-full w-full flex-1 ${maxContainerWidth}`}>
           <Outlet />
         </div>
       </main>
 
       {/* Mobile Tab Bar */}
-      <nav className="fixed bottom-0 left-0 right-0 z-50 md:hidden">
-        <div className="absolute inset-x-0 bottom-0 h-[78px] border-t border-gray-200/50 bg-white/95 shadow-[0_-8px_30px_rgba(0,0,0,0.04)] backdrop-blur-xl dark:border-gray-800 dark:bg-[#18181b]/95" />
-        <div className="relative mx-auto flex h-[78px] max-w-md items-center justify-around px-2 pb-safe">
+      <nav className="fixed bottom-0 left-0 right-0 z-50 border-t border-gray-200/60 bg-white/95 shadow-[0_-8px_30px_rgba(0,0,0,0.05)] backdrop-blur-xl pb-safe dark:border-gray-800 dark:bg-[#18181b]/95 md:hidden">
+        <div className="mx-auto flex h-[64px] max-w-lg items-center justify-around px-1">
           {navItems.map(item => (
             <NavItem key={item.to} to={item.to} icon={item.icon} label={item.label} />
           ))}
-
-          {unreadCount > 0 && (
-            <button
-              onClick={() => navigate('/notifications')}
-              className="absolute -top-5 right-3 flex h-10 w-10 items-center justify-center rounded-full bg-rose-500 text-white shadow-lg shadow-rose-500/40"
-              aria-label={t('notif.title')}
-            >
-              <Bell size={18} />
-              <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full border-2 border-rose-500 bg-white text-[9px] font-black text-rose-600">
-                {unreadCount > 9 ? '9+' : unreadCount}
-              </span>
-            </button>
-          )}
         </div>
       </nav>
 
-      {/* Mobile Unified + Command Button (replaces both + and Пульт) */}
+      {/* Mobile Unified + Command Button (docked bottom-right above tab bar) */}
       <button
         type="button"
         onClick={() => openQuickCreate(null, 'create')}
         aria-label={t('quick.menu')}
-        className="fixed bottom-[90px] left-1/2 z-50 flex h-14 w-14 -translate-x-1/2 items-center justify-center rounded-full bg-blue-600 text-white shadow-xl shadow-blue-600/35 transition-transform active:scale-95 md:hidden"
+        className="fixed bottom-[calc(76px+env(safe-area-inset-bottom,0px))] right-4 z-50 flex h-13 w-13 items-center justify-center rounded-2xl bg-blue-600 text-white shadow-xl shadow-blue-600/35 transition-transform active:scale-95 md:hidden"
       >
-        <Plus size={26} />
+        <Plus size={24} />
         {pendingTasksCount > 0 && (
           <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-white bg-amber-500 px-1 text-[10px] font-black text-white dark:border-gray-900">
             {pendingTasksCount > 9 ? '9+' : pendingTasksCount}
@@ -462,6 +508,7 @@ export function Layout() {
         isOpen={createOpen}
         onClose={closeCreate}
         title={createAction ? t('quick.create') : t('quick.menu')}
+        size="lg"
       >
         {!createAction ? (
           <div className="space-y-4">
@@ -733,7 +780,7 @@ export function Layout() {
                   {habits.length === 0 ? (
                     <p className="rounded-xl bg-gray-50 p-3 text-center text-xs text-gray-400 dark:bg-gray-800/50">Звичок ще немає</p>
                   ) : (
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                       {habits.map(h => (
                         <button
                           key={h.id}
@@ -1150,7 +1197,7 @@ function NavItem({ to, icon, label }: { to: string; icon: React.ReactNode; label
       to={to}
       end={to === '/'}
       className={({ isActive }) =>
-        `relative flex h-full w-16 flex-col items-center justify-center gap-1 transition-all duration-300 ${isActive ? 'text-blue-600 dark:text-blue-400' : 'text-gray-400 hover:text-gray-600 dark:text-gray-500'}`
+        `relative flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1 transition-all duration-300 ${isActive ? 'text-blue-600 dark:text-blue-400' : 'text-gray-400 hover:text-gray-600 dark:text-gray-500'}`
       }
     >
       {({ isActive }) => (
@@ -1158,10 +1205,10 @@ function NavItem({ to, icon, label }: { to: string; icon: React.ReactNode; label
           {isActive && (
             <div className="absolute left-1/2 top-0 h-1 w-8 -translate-x-1/2 rounded-b-full bg-blue-600 shadow-[0_2px_8px_rgba(37,99,235,0.4)] dark:bg-blue-400" />
           )}
-          <div className={`mt-1 transition-transform duration-300 ${isActive ? '-translate-y-0.5' : ''}`}>
+          <div className={`mt-0.5 transition-transform duration-300 ${isActive ? '-translate-y-0.5' : ''}`}>
             {icon}
           </div>
-          <span className={`max-w-[56px] truncate text-center text-[10px] font-semibold tracking-wide ${isActive ? 'opacity-100' : 'opacity-80'}`}>
+          <span className={`w-full truncate text-center text-[10px] font-semibold tracking-wide ${isActive ? 'opacity-100' : 'opacity-80'}`}>
             {label}
           </span>
         </>

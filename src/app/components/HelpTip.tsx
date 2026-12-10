@@ -22,7 +22,7 @@ export function HelpTip({ title, description, tips, className = '' }: HelpTipPro
         }}
         aria-label={`Довідка: ${title}`}
         title={`Довідка: ${title}`}
-        className={`inline-flex h-6 w-6 items-center justify-center rounded-full bg-gray-100 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-blue-900/30 dark:hover:text-blue-400 ${className}`}
+        className={`inline-flex h-8 w-8 sm:h-6 sm:w-6 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-blue-900/30 dark:hover:text-blue-400 ${className}`}
       >
         <HelpCircle size={14} />
       </button>

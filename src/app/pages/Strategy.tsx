@@ -317,7 +317,7 @@ export function Strategy() {
   };
 
   return (
-    <div className="flex min-h-full flex-col bg-[#f8fafc] p-4 sm:p-6 pb-28 md:pb-8 dark:bg-[#121212]">
+    <div className="flex min-h-full flex-col p-4 sm:p-6 pb-6 md:pb-8">
       <header className="mb-5 mt-1 flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="flex items-center gap-2">
@@ -654,7 +654,7 @@ export function Strategy() {
                     placeholder={`Крок ${index + 1}`}
                     className="w-full rounded-lg border border-gray-100 bg-white px-2.5 py-2 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
                   />
-                  <div className="grid grid-cols-2 gap-1.5">
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                     <input
                       type="date"
                       value={step.deadline}
@@ -776,6 +776,7 @@ export function Strategy() {
         isOpen={aiModalOpen}
         onClose={() => setAiModalOpen(false)}
         title={aiTargetGoal ? `ШІ-стратегія: ${aiTargetGoal.title}` : 'Створити стратегію через ШІ'}
+        size="lg"
       >
         <div className="space-y-4">
           {!aiTargetGoal && !aiGoalLoading && (
@@ -786,12 +787,12 @@ export function Strategy() {
                 placeholder="Яку стратегічну ціль хочеш досягти?"
                 className="w-full rounded-xl bg-white p-2.5 text-sm outline-none dark:bg-gray-800 dark:text-white"
               />
-              <div className="flex gap-2">
+              <div className="flex flex-col gap-2 sm:flex-row">
                 <input
                   type="month"
                   value={aiNewDeadline}
                   onChange={e => setAiNewDeadline(e.target.value)}
-                  className="flex-1 rounded-xl bg-white p-2.5 text-xs outline-none dark:bg-gray-800 dark:text-white"
+                  className="w-full min-w-0 flex-1 rounded-xl bg-white p-2.5 text-xs outline-none dark:bg-gray-800 dark:text-white"
                 />
                 <button
                   type="button"

@@ -286,7 +286,7 @@ export function Analytics() {
 
       case 'habits':
         return (
-          <section key={id} className="lg:col-span-6">
+          <section key={id} className="min-w-0 lg:col-span-6">
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-bold text-gray-900 dark:text-white">Аналітика та зміни звичок</h2>
@@ -310,7 +310,7 @@ export function Analytics() {
             </div>
 
             <div className="space-y-4 rounded-[24px] border border-gray-100 bg-white p-4 shadow-sm dark:border-gray-700/50 dark:bg-gray-800">
-              <div className="grid grid-cols-4 gap-2 text-center">
+              <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
                 <div className="rounded-xl bg-amber-50 p-2.5 dark:bg-amber-900/15">
                   <p className="text-lg font-black text-amber-500">{maxStreak}</p>
                   <p className="text-[10px] text-gray-500">Макс серія</p>
@@ -387,7 +387,7 @@ export function Analytics() {
 
       case 'charts':
         return (
-          <section key={id} className="lg:col-span-6">
+          <section key={id} className="min-w-0 lg:col-span-6">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-bold text-gray-900 dark:text-white">Динаміка задач та фокусу</h2>
@@ -439,7 +439,7 @@ export function Analytics() {
 
       case 'activity':
         return (
-          <section key={id} className="lg:col-span-6">
+          <section key={id} className="min-w-0 lg:col-span-6">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-bold text-gray-900 dark:text-white">Активність</h2>
@@ -543,7 +543,7 @@ export function Analytics() {
 
       case 'financeChart':
         return (
-          <section key={id} className="lg:col-span-12">
+          <section key={id} className="min-w-0 lg:col-span-12">
             <div className="mb-3 flex items-center gap-2">
               <h2 className="text-base font-bold text-gray-900 dark:text-white">Фінансовий стан: доходи, витрати, резерви та результат</h2>
               <HelpTip
@@ -599,7 +599,7 @@ export function Analytics() {
 
       case 'scenarios':
         return (
-          <section key={id} className="lg:col-span-12">
+          <section key={id} className="min-w-0 lg:col-span-12">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-bold text-gray-900 dark:text-white">Сценарне моделювання</h2>
@@ -632,7 +632,7 @@ export function Analytics() {
 
             <div className="grid grid-cols-1 gap-5 rounded-[24px] border border-gray-100 bg-white p-5 shadow-sm dark:border-gray-700/50 dark:bg-gray-800 lg:grid-cols-12">
               <div className="space-y-4 lg:col-span-5">
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <label className="block text-[10px] font-bold uppercase text-gray-500">
                     Базовий дохід/міс, ₴
                     <input
@@ -880,8 +880,8 @@ export function Analytics() {
   };
 
   return (
-    <div className="min-h-full bg-[#f8fafc] pb-28 dark:bg-[#121212] lg:pb-12">
-      <div className="mx-auto max-w-6xl p-5 lg:p-8">
+    <div className="min-h-full pb-6 md:pb-12">
+      <div className="mx-auto max-w-6xl p-4 sm:p-5 lg:p-8">
         <header className="mb-5 mt-2 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <div>

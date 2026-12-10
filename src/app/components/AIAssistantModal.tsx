@@ -25,6 +25,8 @@ import {
   type AIStyle,
   type CurrencyCode,
 } from '../context/AppContext';
+import { useLanguage } from '../i18n/LanguageContext';
+import type { Language } from '../i18n/translations';
 import {
   parseNaturalLanguageInput,
   scanNotePhotoImage,
@@ -43,12 +45,23 @@ interface AIAssistantModalProps {
   initialTab?: AIAssistantTab;
 }
 
+const SPEECH_LOCALES: Record<Language, string> = {
+  uk: 'uk-UA',
+  en: 'en-US',
+  pl: 'pl-PL',
+  de: 'de-DE',
+  fr: 'fr-FR',
+  es: 'es-ES',
+  ja: 'ja-JP',
+  zh: 'zh-CN',
+};
+
 interface SpeechRecognitionInstance {
   lang: string;
   interimResults: boolean;
   continuous: boolean;
   onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((ev: { error?: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
@@ -110,6 +123,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
     ensureBudgetCategory,
     addDayNote,
   } = useAppContext();
+  const { language } = useLanguage();
 
   const activeAiStyle: AIStyle =
     uiPreferences.aiStyle && uiPreferences.aiStyle in AI_STYLES ? uiPreferences.aiStyle : 'friendly';
@@ -170,25 +184,35 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
       return;
     }
     setAgentError('');
-    const rec = new Ctor();
-    rec.lang = 'uk-UA';
-    rec.interimResults = false;
-    rec.continuous = false;
-    rec.onresult = ev => {
-      const parts: string[] = [];
-      for (let i = 0; i < ev.results.length; i++) {
-        parts.push(ev.results[i][0].transcript);
-      }
-      const chunk = parts.join(' ').trim();
-      if (chunk) {
-        setPromptText(prev => (prev.trim() ? `${prev.trim()} ${chunk}` : chunk));
-      }
-    };
-    rec.onerror = () => setListening(false);
-    rec.onend = () => setListening(false);
-    recognitionRef.current = rec;
-    setListening(true);
-    rec.start();
+    try {
+      const rec = new Ctor();
+      rec.lang = SPEECH_LOCALES[language] || 'uk-UA';
+      rec.interimResults = false;
+      rec.continuous = false;
+      rec.onresult = ev => {
+        const parts: string[] = [];
+        for (let i = 0; i < ev.results.length; i++) {
+          parts.push(ev.results[i][0].transcript);
+        }
+        const chunk = parts.join(' ').trim();
+        if (chunk) {
+          setPromptText(prev => (prev.trim() ? `${prev.trim()} ${chunk}` : chunk));
+        }
+      };
+      rec.onerror = ev => {
+        setListening(false);
+        if (ev?.error === 'not-allowed' || ev?.error === 'service-not-allowed') {
+          setAgentError('Доступ до мікрофона заборонено. Дозвольте мікрофон у налаштуваннях браузера.');
+        }
+      };
+      rec.onend = () => setListening(false);
+      recognitionRef.current = rec;
+      setListening(true);
+      rec.start();
+    } catch {
+      setListening(false);
+      setAgentError('Не вдалося запустити диктування у цьому браузері.');
+    }
   };
 
   const handleParseText = async () => {
@@ -540,42 +564,42 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
   );
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="ШІ-помічник NEXOS">
+    <Modal isOpen={isOpen} onClose={onClose} title="ШІ-помічник NEXOS" size="lg">
       <div className="space-y-4">
         {/* Перемикач режимів */}
-        <div className="grid grid-cols-3 rounded-xl bg-gray-100 p-1 dark:bg-gray-800">
+        <div className="grid grid-cols-3 gap-1 rounded-xl bg-gray-100 p-1 dark:bg-gray-800">
           <button
             type="button"
             onClick={() => setTab('agent')}
-            className={`flex items-center justify-center gap-1 rounded-lg py-2 text-[11px] font-bold transition-all ${
+            className={`flex min-h-[40px] items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-[11px] font-bold transition-all sm:text-xs ${
               tab === 'agent'
                 ? 'bg-white text-blue-600 shadow-sm dark:bg-gray-700 dark:text-blue-400'
                 : 'text-gray-500'
             }`}
           >
-            <Sparkles size={13} /> Текст/Голос
+            <Sparkles size={13} className="shrink-0" /> <span className="truncate">Текст/Голос</span>
           </button>
           <button
             type="button"
             onClick={() => setTab('receipt')}
-            className={`flex items-center justify-center gap-1 rounded-lg py-2 text-[11px] font-bold transition-all ${
+            className={`flex min-h-[40px] items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-[11px] font-bold transition-all sm:text-xs ${
               tab === 'receipt'
                 ? 'bg-white text-emerald-600 shadow-sm dark:bg-gray-700 dark:text-emerald-400'
                 : 'text-gray-500'
             }`}
           >
-            <Receipt size={13} /> Фото чеку
+            <Receipt size={13} className="shrink-0" /> <span className="truncate">Фото чеку</span>
           </button>
           <button
             type="button"
             onClick={() => setTab('note-photo')}
-            className={`flex items-center justify-center gap-1 rounded-lg py-2 text-[11px] font-bold transition-all ${
+            className={`flex min-h-[40px] items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-[11px] font-bold transition-all sm:text-xs ${
               tab === 'note-photo'
                 ? 'bg-white text-purple-600 shadow-sm dark:bg-gray-700 dark:text-purple-400'
                 : 'text-gray-500'
             }`}
           >
-            <NotebookPen size={13} /> Нотатка з фото
+            <NotebookPen size={13} className="shrink-0" /> <span className="truncate">Нотатка</span>
           </button>
         </div>
 
@@ -833,7 +857,6 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
               ref={fileInputRef}
               type="file"
               accept="image/*"
-              capture="environment"
               className="hidden"
               onChange={e => handleReceiptSelected(e.target.files?.[0])}
             />
@@ -913,7 +936,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                   className="w-full rounded-xl bg-white p-2.5 text-xs font-medium outline-none dark:bg-gray-800 dark:text-white"
                 />
 
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <input
                     type="number"
                     min="0"
@@ -922,14 +945,14 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                     onChange={e =>
                       setReceiptDraft(d => (d ? { ...d, totalAmount: Number(e.target.value) || 0 } : d))
                     }
-                    className="rounded-xl bg-white p-2.5 text-xs font-bold outline-none dark:bg-gray-800 dark:text-white"
+                    className="w-full min-w-0 rounded-xl bg-white p-2.5 text-xs font-bold outline-none dark:bg-gray-800 dark:text-white"
                   />
                   <select
                     value={receiptDraft.currency || 'UAH'}
                     onChange={e =>
                       setReceiptDraft(d => (d ? { ...d, currency: e.target.value as CurrencyCode } : d))
                     }
-                    className="rounded-xl bg-white p-2.5 text-xs font-bold outline-none dark:bg-gray-800 dark:text-white"
+                    className="w-full min-w-0 rounded-xl bg-white p-2.5 text-xs font-bold outline-none dark:bg-gray-800 dark:text-white"
                   >
                     {CURRENCIES.map(cur => (
                       <option key={cur} value={cur}>
@@ -941,7 +964,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                     type="date"
                     value={receiptDraft.date}
                     onChange={e => setReceiptDraft(d => (d ? { ...d, date: e.target.value } : d))}
-                    className="rounded-xl bg-white p-2.5 text-xs outline-none dark:bg-gray-800 dark:text-white"
+                    className="w-full min-w-0 rounded-xl bg-white p-2.5 text-xs outline-none dark:bg-gray-800 dark:text-white"
                   />
                 </div>
 
@@ -1051,7 +1074,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                   ) : (
                     <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
                       {receiptDraft.items.map((it, idx) => (
-                        <div key={idx} className="flex items-center gap-1.5 text-xs">
+                        <div key={idx} className="flex flex-wrap items-center gap-1.5 text-xs sm:flex-nowrap">
                           <input
                             value={it.name}
                             onChange={e =>
@@ -1065,7 +1088,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                               )
                             }
                             placeholder="Товар"
-                            className="min-w-0 flex-1 rounded-lg bg-gray-50 px-2 py-1 text-[11px] outline-none dark:bg-gray-900"
+                            className="min-w-[120px] flex-1 rounded-lg bg-gray-50 px-2.5 py-1.5 text-xs outline-none dark:bg-gray-900"
                           />
                           <input
                             type="number"
@@ -1085,7 +1108,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                               )
                             }
                             title="Кількість"
-                            className="w-11 rounded-lg bg-gray-50 px-1.5 py-1 text-center text-[11px] outline-none dark:bg-gray-900"
+                            className="w-14 rounded-lg bg-gray-50 px-1.5 py-1.5 text-center text-xs outline-none dark:bg-gray-900 sm:w-12"
                           />
                           <input
                             type="number"
@@ -1105,7 +1128,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                               )
                             }
                             title="Сума позиції"
-                            className="w-16 rounded-lg bg-gray-50 px-1.5 py-1 text-right text-[11px] font-semibold outline-none dark:bg-gray-900"
+                            className="w-20 rounded-lg bg-gray-50 px-2 py-1.5 text-right text-xs font-semibold outline-none dark:bg-gray-900 sm:w-18"
                           />
                           <button
                             type="button"
@@ -1114,9 +1137,10 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                                 d ? { ...d, items: d.items.filter((_, r) => r !== idx) } : d
                               )
                             }
-                            className="p-1 text-gray-400 hover:text-rose-500"
+                            aria-label="Видалити позицію"
+                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-rose-50 hover:text-rose-500 sm:h-7 sm:w-7"
                           >
-                            <Trash2 size={12} />
+                            <Trash2 size={14} />
                           </button>
                         </div>
                       ))}
@@ -1151,7 +1175,6 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
               ref={noteFileInputRef}
               type="file"
               accept="image/*"
-              capture="environment"
               className="hidden"
               onChange={e => handleNoteFileSelected(e.target.files?.[0])}
             />
@@ -1228,18 +1251,18 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
 
                 {saveAsNote && (
                   <div className="space-y-2">
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                       <input
                         value={noteDraft.noteTitle}
                         onChange={e => setNoteDraft(d => (d ? { ...d, noteTitle: e.target.value } : d))}
                         placeholder="Заголовок нотатки"
-                        className="col-span-2 rounded-xl bg-white p-2 text-xs font-semibold outline-none dark:bg-gray-800"
+                        className="w-full min-w-0 rounded-xl bg-white p-2.5 text-xs font-semibold outline-none dark:bg-gray-800 sm:col-span-2"
                       />
                       <input
                         type="date"
                         value={noteDraft.date}
                         onChange={e => setNoteDraft(d => (d ? { ...d, date: e.target.value } : d))}
-                        className="rounded-xl bg-white p-2 text-xs outline-none dark:bg-gray-800"
+                        className="w-full min-w-0 rounded-xl bg-white p-2.5 text-xs outline-none dark:bg-gray-800"
                       />
                     </div>
                     <textarea

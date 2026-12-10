@@ -197,8 +197,8 @@ export function Onboarding() {
   const activeTour = SYSTEM_TOUR_ITEMS.find(t => t.id === activeTourId) || SYSTEM_TOUR_ITEMS[0];
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#0f172a] via-[#1e3a5f] to-[#0f172a] flex flex-col items-center">
-      <div className="w-full max-w-3xl flex flex-col min-h-screen">
+    <div className="min-h-dvh bg-gradient-to-br from-[#0f172a] via-[#1e3a5f] to-[#0f172a] flex flex-col items-center">
+      <div className="w-full max-w-3xl flex flex-col min-h-dvh">
         {/* Header */}
         <div className="flex items-center justify-between p-5 pt-safe">
           <div className="flex items-center gap-3">
@@ -506,7 +506,7 @@ export function Onboarding() {
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <label className="text-xs font-bold text-white/60 uppercase tracking-wider">Ліміт витрат (₴)
                     <input type="number" value={monthlyExpenseLimit} onChange={e => setMonthlyExpenseLimit(e.target.value)} placeholder="30000" className="mt-2 w-full rounded-2xl border border-white/20 bg-white/10 px-4 py-3.5 text-base font-medium text-white outline-none focus:ring-2 focus:ring-blue-500/50" />
                   </label>
@@ -577,7 +577,7 @@ export function Onboarding() {
         </div>
 
         {/* Navigation */}
-        <div className="px-5 pb-8 pt-4 flex gap-3">
+        <div className="px-5 pb-[max(2rem,env(safe-area-inset-bottom,0px))] pt-4 flex gap-3">
           {step > 1 && (
             <button
               onClick={() => setStep(s => (s - 1) as Step)}

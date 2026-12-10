@@ -67,8 +67,8 @@ export function Notifications() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#f8fafc] pb-24 dark:bg-[#121212] lg:pb-12">
-      <div className="sticky top-0 z-20 border-b border-gray-200/50 bg-white/95 px-4 pb-4 pt-6 backdrop-blur-xl dark:border-gray-800 dark:bg-[#121212]/95">
+    <div className="flex min-h-full flex-col pb-6 md:pb-12">
+      <div className="md:sticky md:top-0 z-20 border-b border-gray-200/50 bg-white/95 px-4 pb-4 pt-4 md:pt-6 backdrop-blur-xl dark:border-gray-800 dark:bg-[#121212]/95">
         <div className="mx-auto max-w-4xl">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-3">

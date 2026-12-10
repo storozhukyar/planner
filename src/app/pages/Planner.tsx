@@ -285,9 +285,9 @@ export function Planner() {
   }, [dayTasks]);
 
   return (
-    <div className="flex flex-col h-full">
-      {/* Sticky Header */}
-      <div className="sticky top-0 z-20 bg-white/95 dark:bg-[#121212]/95 backdrop-blur-xl border-b border-gray-200/50 dark:border-gray-800 px-4 sm:px-6 pt-4 pb-3">
+    <div className="flex flex-col min-h-full">
+      {/* Sub-header (sticky on tablet/desktop where mobile top bar is hidden) */}
+      <div className="md:sticky md:top-0 z-20 bg-white/95 dark:bg-[#121212]/95 backdrop-blur-xl border-b border-gray-200/50 dark:border-gray-800 px-4 sm:px-6 pt-4 pb-3">
         <div className="flex justify-between items-center mb-3 flex-wrap gap-2">
           <div className="flex items-center gap-2">
             <h1 className="text-xl font-bold text-gray-900 dark:text-white">Планер</h1>
@@ -392,8 +392,8 @@ export function Planner() {
         )}
       </div>
 
-      {/* Scrollable Content */}
-      <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-4 pb-28 md:pb-8">
+      {/* Content */}
+      <div className="flex-1 px-4 sm:px-6 py-4 space-y-4 pb-6 md:pb-8">
 
         {/* ── DAY VIEW */}
         {viewMode === 'day' && (
@@ -977,16 +977,17 @@ export function Planner() {
         isOpen={eventModal}
         onClose={() => { setEventModal(false); setEditingEventId(null); }}
         title={editingEventId !== null ? 'Редагувати подію' : 'Нова подія або регулярний розклад'}
+        size="lg"
       >
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-2.5 items-center">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
             <label className="text-xs font-bold text-gray-500">
               Дата старту
               <input
                 type="date"
                 value={newEvent.date}
                 onChange={e => setNewEvent(c => ({ ...c, date: e.target.value }))}
-                className="mt-1 w-full rounded-xl bg-gray-50 p-2.5 text-xs font-bold text-gray-900 dark:bg-gray-800 dark:text-white"
+                className="mt-1 w-full min-w-0 rounded-xl bg-gray-50 p-2.5 text-xs font-bold text-gray-900 dark:bg-gray-800 dark:text-white"
               />
             </label>
             <button
@@ -1203,7 +1204,7 @@ export function Planner() {
       </Modal>
 
       {/* AI Daily Planning Modal */}
-      <Modal isOpen={aiPlanOpen} onClose={() => setAiPlanOpen(false)} title={`ШІ-планування на ${todayStr}`}>
+      <Modal isOpen={aiPlanOpen} onClose={() => setAiPlanOpen(false)} title={`ШІ-планування на ${todayStr}`} size="lg">
         {aiPlanLoading ? (
           <div className="flex flex-col items-center justify-center py-8 text-center">
             <Loader2 size={28} className="animate-spin text-indigo-600" />
