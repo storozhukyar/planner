@@ -39,6 +39,7 @@ import { Watermark } from '../components/Watermark';
 import { HelpTip } from '../components/HelpTip';
 import {
   DEFAULT_ANALYTICS_CONFIG,
+  isInternalTransfer,
   useAppContext,
   type AnalyticsWidgetId,
 } from '../context/AppContext';
@@ -110,9 +111,13 @@ export function Analytics() {
   const [aiAuditError, setAiAuditError] = useState('');
   const [docxExporting, setDocxExporting] = useState(false);
 
-  // Сценарне моделювання — працюючий фінансовий симулятор
-  const incomeTotal = transactions.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
-  const expenseTotal = transactions.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+  // Сценарне моделювання — працюючий фінансовий симулятор (лише операційні UAH без внутрішніх переказів)
+  const operatingUah = useMemo(
+    () => transactions.filter(t => (t.currency || 'UAH') === 'UAH' && !isInternalTransfer(t)),
+    [transactions]
+  );
+  const incomeTotal = operatingUah.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+  const expenseTotal = operatingUah.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
   const totalReserves = savingsGoals.reduce((s, g) => s + g.current, 0);
   const defaultBaseIncome = userProfile.monthlyIncome > 0 ? userProfile.monthlyIncome : Math.max(incomeTotal, 25000);
   const defaultBaseExpense = userProfile.monthlyExpenseLimit > 0 ? userProfile.monthlyExpenseLimit : Math.max(expenseTotal, 15000);
@@ -940,6 +945,9 @@ export function Analytics() {
                       strategicGoals,
                       calendarEvents,
                       riskScore,
+                      dayNotes,
+                      pomodoroLogs,
+                      financeAccounts,
                       todayStr,
                     },
                     aiAudit
@@ -1063,6 +1071,58 @@ export function Analytics() {
                     <p key={i} className="rounded-xl bg-gray-50 px-3 py-2 text-xs text-gray-700 dark:bg-gray-900/40 dark:text-gray-300">
                       <b>{i + 1}.</b> {step}
                     </p>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {aiAudit.historicalAnalysis && aiAudit.historicalAnalysis.length > 0 && (
+              <div>
+                <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-gray-500">Аналітика минулих періодів</p>
+                <div className="space-y-1.5">
+                  {aiAudit.historicalAnalysis.map((line, i) => (
+                    <p key={i} className="rounded-xl bg-blue-50/70 px-3 py-2 text-xs text-blue-950 dark:bg-blue-900/20 dark:text-blue-200">
+                      • {line}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {aiAudit.systemProposals && aiAudit.systemProposals.length > 0 && (
+              <div>
+                <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-gray-500">Пропозиції покращення системи</p>
+                <div className="space-y-1.5">
+                  {aiAudit.systemProposals.map((line, i) => (
+                    <p key={i} className="rounded-xl bg-emerald-50/70 px-3 py-2 text-xs text-emerald-950 dark:bg-emerald-900/20 dark:text-emerald-200">
+                      • {line}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {aiAudit.strategicDirections && aiAudit.strategicDirections.length > 0 && (
+              <div>
+                <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-gray-500">Поради та стратегічні напрямки</p>
+                <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                  {aiAudit.strategicDirections.map((dir, i) => (
+                    <div key={i} className="rounded-2xl border border-indigo-100 bg-indigo-50/40 p-3 dark:border-indigo-900/30 dark:bg-indigo-900/10">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-bold text-gray-900 dark:text-white">{dir.title}</p>
+                        <span className="rounded-md bg-white px-2 py-0.5 text-[10px] font-bold text-indigo-600 dark:bg-gray-800 dark:text-indigo-300">
+                          {dir.horizon}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-gray-600 dark:text-gray-300">{dir.rationale}</p>
+                      {dir.actions?.length > 0 && (
+                        <ul className="mt-1.5 space-y-0.5 text-[11px] text-gray-700 dark:text-gray-200">
+                          {dir.actions.map((a, idx) => (
+                            <li key={idx}>→ {a}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
                   ))}
                 </div>
               </div>

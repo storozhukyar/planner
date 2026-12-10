@@ -11,18 +11,31 @@ import {
   Clock,
   Compass,
   Download,
+  Globe,
+  LayoutGrid,
   LogOut,
   Moon,
+  Palette,
+  RotateCcw,
+  Snowflake,
   Trash2,
   User,
 } from 'lucide-react';
-import { useAppContext, type NotificationPreferences } from '../context/AppContext';
+import {
+  useAppContext,
+  type DesignTheme,
+  type LayoutFormat,
+  type NotificationPreferences,
+} from '../context/AppContext';
+import { useLanguage } from '../i18n/LanguageContext';
+import { LANGUAGES, type Language } from '../i18n/translations';
 import { useAuth } from '../auth/AuthContext';
 import { isLocalMode } from '../firebase';
 import { Modal } from '../components/Modal';
 import { Watermark } from '../components/Watermark';
 import { NexosLogo } from '../components/NexosLogo';
 import { HelpTip } from '../components/HelpTip';
+import { SystemGuideModal } from '../components/SystemGuideModal';
 
 type Section = 'main' | 'profile' | 'notifications';
 
@@ -125,12 +138,15 @@ export function Settings() {
     toggleDarkMode,
     userProfile,
     updateUserProfile,
+    uiPreferences,
+    updateUIPreferences,
     reopenOnboarding,
     notificationPreferences,
     updateNotificationPreferences,
     logActivity,
     clearData,
   } = useAppContext();
+  const { language, setLanguage, t } = useLanguage();
   const { user, signOut } = useAuth();
 
   const [section, setSection] = useState<Section>('main');
@@ -141,6 +157,7 @@ export function Settings() {
   const [expandedNotifCat, setExpandedNotifCat] = useState<CategoryKey | null>('finance');
   const [logoutModal, setLogoutModal] = useState(false);
   const [clearModal, setClearModal] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [clearItems, setClearItems] = useState({ tasks: false, habits: false, transactions: false, goals: false, all: false });
   const [cleared, setCleared] = useState(false);
 
@@ -279,29 +296,190 @@ export function Settings() {
             <Moon size={18} />
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold text-gray-800 dark:text-gray-200">{isDarkMode ? 'Темна тема' : 'Світла тема'}</p>
-            <p className="text-[11px] text-gray-400">Стандартний інтерфейс · Українська мова</p>
+            <p className="text-sm font-semibold text-gray-800 dark:text-gray-200">{isDarkMode ? t('settings.dark') : t('settings.light')}</p>
+            <p className="text-[11px] text-gray-400">
+              {LANGUAGES[language]?.flag} {LANGUAGES[language]?.nativeName}
+            </p>
           </div>
           <div className={`relative h-6 w-10 rounded-full transition-colors ${isDarkMode ? 'bg-blue-600' : 'bg-gray-300'}`}>
             <div className={`absolute top-1 h-4 w-4 rounded-full bg-white transition-all ${isDarkMode ? 'left-5' : 'left-1'}`} />
           </div>
         </button>
 
+        {/* Language selector */}
+        <div className="border-t border-gray-50 px-4 py-3.5 dark:border-gray-700/30">
+          <div className="mb-2.5 flex items-center gap-2">
+            <Globe size={16} className="text-blue-600 dark:text-blue-400" />
+            <span className="text-sm font-semibold text-gray-800 dark:text-gray-200">{t('settings.language')}</span>
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {(Object.keys(LANGUAGES) as Language[]).map(langCode => {
+              const item = LANGUAGES[langCode];
+              const active = language === langCode;
+              return (
+                <button
+                  key={langCode}
+                  type="button"
+                  onClick={() => {
+                    setLanguage(langCode);
+                    updateUIPreferences({ language: langCode });
+                  }}
+                  className={`flex min-h-[40px] items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs font-bold transition-all ${
+                    active
+                      ? 'border-blue-500 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-900/30 dark:text-blue-300'
+                      : 'border-gray-100 bg-gray-50/70 text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300'
+                  }`}
+                >
+                  <span>{item.flag}</span>
+                  <span className="truncate">{item.nativeName}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Design themes, layout formats & festive mode */}
+        <div className="space-y-3 border-t border-gray-50 px-4 py-3.5 dark:border-gray-700/30">
+          <div>
+            <div className="mb-2 flex items-center gap-2">
+              <Palette size={16} className="text-purple-600 dark:text-purple-400" />
+              <span className="text-sm font-semibold text-gray-800 dark:text-gray-200">{t('settings.design_theme')}</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {([
+                { key: 'classic', label: 'Класичний', hint: 'Чіткий інтерфейс' },
+                { key: 'minimal', label: 'Мінімалізм', hint: 'Стримані форми' },
+                { key: 'editorial', label: 'Журнальний', hint: 'Теплі тони' },
+                { key: 'festive', label: 'Новорічний ❄️', hint: 'Зимовий настрій' },
+              ] as { key: DesignTheme; label: string; hint: string }[]).map(opt => {
+                const active = (uiPreferences.designTheme || 'classic') === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() =>
+                      updateUIPreferences({
+                        designTheme: opt.key,
+                        festiveMode: opt.key === 'festive' ? true : uiPreferences.festiveMode,
+                      })
+                    }
+                    className={`rounded-xl border p-2.5 text-left transition-all ${
+                      active
+                        ? 'border-blue-500 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-900/30 dark:text-blue-300'
+                        : 'border-gray-100 bg-gray-50/70 text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300'
+                    }`}
+                  >
+                    <p className="text-xs font-bold">{opt.label}</p>
+                    <p className="text-[10px] opacity-70">{opt.hint}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <div className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-gray-600 dark:text-gray-300">
+                <LayoutGrid size={14} /> {t('settings.layout_format')}
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {([
+                  { key: 'standard', label: 'Стандарт' },
+                  { key: 'compact', label: 'Компакт' },
+                  { key: 'executive', label: 'Фокус' },
+                ] as { key: LayoutFormat; label: string }[]).map(fmt => (
+                  <button
+                    key={fmt.key}
+                    type="button"
+                    onClick={() => updateUIPreferences({ layoutFormat: fmt.key })}
+                    className={`min-h-[38px] rounded-xl border px-2 py-1.5 text-xs font-bold ${
+                      (uiPreferences.layoutFormat || 'standard') === fmt.key
+                        ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
+                        : 'border-gray-100 bg-gray-50 text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300'
+                    }`}
+                  >
+                    {fmt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1.5 text-xs font-bold text-gray-600 dark:text-gray-300">{t('settings.density')}</div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {([
+                  { key: 'compact', label: t('settings.compact') },
+                  { key: 'comfortable', label: t('settings.comfortable') },
+                  { key: 'spacious', label: t('settings.spacious') },
+                ] as const).map(d => (
+                  <button
+                    key={d.key}
+                    type="button"
+                    onClick={() => updateUIPreferences({ density: d.key })}
+                    className={`min-h-[38px] rounded-xl border px-2 py-1.5 text-xs font-bold ${
+                      uiPreferences.density === d.key
+                        ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
+                        : 'border-gray-100 bg-gray-50 text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300'
+                    }`}
+                  >
+                    {d.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => updateUIPreferences({ festiveMode: !uiPreferences.festiveMode })}
+            className="flex w-full items-center justify-between rounded-2xl bg-sky-50/70 px-3.5 py-3 text-left dark:bg-sky-900/15"
+          >
+            <div className="flex items-center gap-2.5">
+              <Snowflake size={18} className="text-sky-500" />
+              <div>
+                <p className="text-xs font-bold text-gray-800 dark:text-gray-100">{t('settings.festive_mode')}</p>
+                <p className="text-[10px] text-gray-500 dark:text-gray-400">Легкий зимовий сніг та святковий акцент</p>
+              </div>
+            </div>
+            <div className={`relative h-6 w-10 rounded-full transition-colors ${uiPreferences.festiveMode ? 'bg-sky-500' : 'bg-gray-300 dark:bg-gray-600'}`}>
+              <div className={`absolute top-1 h-4 w-4 rounded-full bg-white transition-all ${uiPreferences.festiveMode ? 'left-5' : 'left-1'}`} />
+            </div>
+          </button>
+        </div>
+
+        {/* In-system Interactive Guide */}
         <button
-          onClick={() => {
-            reopenOnboarding();
-            navigate('/onboarding');
-          }}
+          type="button"
+          onClick={() => setGuideOpen(true)}
           className="flex w-full items-center gap-3 border-t border-gray-50 px-4 py-3.5 text-left transition-colors hover:bg-gray-50 dark:border-gray-700/30 dark:hover:bg-gray-700/30"
         >
           <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-400">
             <Compass size={18} />
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold text-gray-800 dark:text-gray-200">Пройти гайд по системі</p>
-            <p className="text-[11px] text-gray-400">Інтерактивний огляд модулів і налаштування профілю</p>
+            <p className="text-sm font-semibold text-gray-800 dark:text-gray-200">{t('settings.guide_open')}</p>
+            <p className="text-[11px] text-gray-400">Інтерактивний огляд модулів усередині системи без скидання старту</p>
           </div>
           <ChevronRight size={16} className="text-gray-400" />
+        </button>
+
+        {/* Optional onboarding wizard relaunch */}
+        <button
+          type="button"
+          onClick={() => {
+            reopenOnboarding();
+            navigate('/onboarding');
+          }}
+          className="flex w-full items-center gap-3 border-t border-gray-50 px-4 py-3 text-left transition-colors hover:bg-gray-50 dark:border-gray-700/30 dark:hover:bg-gray-700/30"
+        >
+          <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-xl bg-gray-50 text-gray-500 dark:bg-gray-700/50 dark:text-gray-300">
+            <RotateCcw size={16} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold text-gray-600 dark:text-gray-300">{t('settings.guide_wizard')}</p>
+            <p className="text-[10px] text-gray-400">Повернутися до стартового 5-крокового налаштування</p>
+          </div>
+          <ChevronRight size={15} className="text-gray-400" />
         </button>
       </div>
 
@@ -783,6 +961,8 @@ export function Settings() {
           </div>
         </div>
       </Modal>
+
+      <SystemGuideModal isOpen={guideOpen} onClose={() => setGuideOpen(false)} />
     </div>
   );
 }

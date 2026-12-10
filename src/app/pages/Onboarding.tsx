@@ -2,9 +2,11 @@ import { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 import {
   ArrowRight, ArrowLeft, Wallet, Brain, Heart, Zap, Check, Plus, X,
-  LayoutDashboard, CalendarDays, Crosshair, LineChart, SlidersHorizontal, Sparkles
+  LayoutDashboard, CalendarDays, Crosshair, LineChart, Sparkles
 } from 'lucide-react';
 import { useAppContext } from '../context/AppContext';
+import { useLanguage } from '../i18n/LanguageContext';
+import { LANGUAGES, type Language } from '../i18n/translations';
 import { NexosLogo } from '../components/NexosLogo';
 import { Watermark } from '../components/Watermark';
 import { toDateStr } from '../utils/date';
@@ -54,17 +56,18 @@ const SYSTEM_TOUR_ITEMS = [
   },
   {
     id: 'widget',
-    icon: SlidersHorizontal,
-    title: 'Віджет «Пульт»',
-    summary: 'Швидке керування з телефону або ПК: миттєві задачі, звички та фінансові операції в один дотик.',
-    tip: 'Кнопка «Пульт» завжди доступна в нижньому правому куті екрана.',
+    icon: Plus,
+    title: 'Єдине меню «+»',
+    summary: 'Швидке створення, керування днем, ШІ-асистент, а також коментарі, пропозиції та зауваження в одному місці.',
+    tip: 'Кнопка «+» завжди доступна на екрані та об’єднує створення, швидкі дії й зворотний зв’язок.',
     color: 'text-amber-300 bg-amber-500/20',
   },
 ];
 
 export function Onboarding() {
   const navigate = useNavigate();
-  const { completeOnboarding, addTask, addStrategicGoal, userProfile } = useAppContext();
+  const { completeOnboarding, addTask, addStrategicGoal, userProfile, updateUIPreferences } = useAppContext();
+  const { language, setLanguage, t } = useLanguage();
   const [step, setStep] = useState<Step>(1);
   const [activeTourId, setActiveTourId] = useState<string>('dashboard');
 
@@ -251,6 +254,34 @@ export function Onboarding() {
                     placeholder="Необов’язково"
                     className="w-full px-4 py-3.5 bg-white/10 text-white placeholder:text-white/40 border border-white/20 rounded-2xl outline-none focus:ring-2 focus:ring-blue-500/50 focus:bg-white/15 font-medium"
                   />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-blue-200">{t('onboarding.language')}</label>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {(Object.keys(LANGUAGES) as Language[]).map(langCode => {
+                    const item = LANGUAGES[langCode];
+                    const active = language === langCode;
+                    return (
+                      <button
+                        key={langCode}
+                        type="button"
+                        onClick={() => {
+                          setLanguage(langCode);
+                          updateUIPreferences({ language: langCode });
+                        }}
+                        className={`flex min-h-[40px] items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs font-bold transition-all ${
+                          active
+                            ? 'border-blue-400 bg-blue-600/40 text-white'
+                            : 'border-white/15 bg-white/8 text-white/80 hover:bg-white/15'
+                        }`}
+                      >
+                        <span>{item.flag}</span>
+                        <span className="truncate">{item.nativeName}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -539,7 +570,7 @@ export function Onboarding() {
                 </label>
               </div>
               <div className="rounded-2xl bg-emerald-500/15 p-4 text-sm text-emerald-100 leading-relaxed">
-                Готово! Після старту натискайте <b>«?»</b> біля будь-якого розділу, щоб побачити підказку, використовуйте кнопку <b>«+»</b> для швидкого створення та віджет <b>«Пульт»</b> для миттєвих змін.
+                Готово! Після старту натискайте <b>«?»</b> біля будь-якого розділу, щоб побачити підказку, та використовуйте єдине меню <b>«+»</b> для швидкого створення, керування днем, ШІ-асистента й відгуків.
               </div>
             </div>
           )}

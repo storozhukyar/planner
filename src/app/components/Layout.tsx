@@ -1,20 +1,33 @@
 import { Outlet, NavLink, useNavigate, Navigate } from 'react-router';
 import {
   LayoutDashboard, CalendarDays, Crosshair, Wallet, LineChart, Bell, Plus,
-  ArrowLeft, CheckSquare, Repeat2, ReceiptText, Target, Settings as SettingsIcon, History as HistoryIcon, Trash2, Sparkles, Receipt, NotebookPen
+  ArrowLeft, CheckSquare, Repeat2, ReceiptText, Target, Settings as SettingsIcon,
+  History as HistoryIcon, Trash2, Sparkles, SlidersHorizontal, MessageSquarePlus,
+  Compass, CheckCircle2, Circle, Flame, ArrowDownRight, ArrowUpRight, Copy, Check,
+  Download, Snowflake, Bug, Lightbulb, MessageCircle
 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Modal } from './Modal';
-import { AIAssistantModal, type AIAssistantTab } from './AIAssistantModal';
+import { AIAssistantModal } from './AIAssistantModal';
 import { NexosLogo } from './NexosLogo';
-import { QuickControlWidget } from './QuickControlWidget';
+import { FestiveOverlay } from './FestiveOverlay';
+import { SystemGuideModal } from './SystemGuideModal';
 import { HelpTip } from './HelpTip';
-import { CURRENCY_META, newId, useAppContext, type CurrencyCode } from '../context/AppContext';
+import {
+  CURRENCY_META,
+  formatMoney,
+  isInternalTransfer,
+  newId,
+  useAppContext,
+  type CurrencyCode,
+  type FeedbackEntry,
+} from '../context/AppContext';
 import { useLanguage } from '../i18n/LanguageContext';
 import { EmojiPicker } from './EmojiPicker';
 import { toDateStr } from '../utils/date';
 
 type CreateAction = 'task' | 'habit' | 'transaction' | 'goal' | null;
+type CommandTab = 'create' | 'control' | 'feedback';
 
 interface DraftStep {
   title: string;
@@ -28,18 +41,47 @@ interface DraftGoalTask {
   time: string;
 }
 
+const FEEDBACK_AREAS = [
+  'Головна',
+  'Планер',
+  'Стратегія',
+  'Фінанси',
+  'Аналітика',
+  'Дизайн і мова',
+  'Загальне',
+];
+
 export function Layout() {
   const {
-    unreadCount, userProfile, addTask, addHabit, addTransaction,
-    addStrategicGoal, budgetCategories, financeAccounts,
+    unreadCount,
+    userProfile,
+    uiPreferences,
+    tasks,
+    habits,
+    transactions,
+    toggleTask,
+    toggleHabit,
+    addTask,
+    addHabit,
+    addTransaction,
+    addStrategicGoal,
+    budgetCategories,
+    financeAccounts,
+    feedbackEntries,
+    addFeedback,
+    toggleFeedbackResolved,
+    removeFeedback,
   } = useAppContext();
   const { t } = useLanguage();
   const navigate = useNavigate();
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [commandTab, setCommandTab] = useState<CommandTab>('create');
   const [createAction, setCreateAction] = useState<CreateAction>(null);
   const [aiOpen, setAiOpen] = useState(false);
-  const [aiTab, setAiTab] = useState<AIAssistantTab>('agent');
+  const [guideOpen, setGuideOpen] = useState(false);
+
+  // Quick create form state
   const [task, setTask] = useState({ title: '', priority: 'Medium' as 'High' | 'Medium' | 'Low', time: '09:00', deadline: toDateStr(), deadlineTime: '', desc: '' });
   const [habit, setHabit] = useState({ name: '', icon: '⭐' });
   const [transaction, setTransaction] = useState({ title: '', amount: '', type: 'expense' as 'income' | 'expense', category: '', currency: 'UAH' as CurrencyCode, accountId: '' });
@@ -47,18 +89,57 @@ export function Layout() {
   const [goalSteps, setGoalSteps] = useState<DraftStep[]>([{ title: '', deadline: '', comment: '' }]);
   const [goalTasks, setGoalTasks] = useState<DraftGoalTask[]>([{ title: '', deadline: toDateStr(), time: '09:00' }]);
 
+  // Quick control inline tx state
+  const [fastTxTitle, setFastTxTitle] = useState('');
+  const [fastTxAmount, setFastTxAmount] = useState('');
+  const [fastTxType, setFastTxType] = useState<'expense' | 'income'>('expense');
+  const [fastTxAccountId, setFastTxAccountId] = useState('');
+  const [fastTxCurrency, setFastTxCurrency] = useState<CurrencyCode>('UAH');
+
+  // Feedback state
+  const [fbKind, setFbKind] = useState<FeedbackEntry['kind']>('suggestion');
+  const [fbArea, setFbArea] = useState<string>('Загальне');
+  const [fbTitle, setFbTitle] = useState('');
+  const [fbMessage, setFbMessage] = useState('');
+  const [fbFilter, setFbFilter] = useState<'all' | 'open' | 'resolved'>('all');
+  const [fbCopied, setFbCopied] = useState(false);
+  const [fbJustSaved, setFbJustSaved] = useState(false);
+
+  const today = toDateStr();
+  const todayTasks = useMemo(() => tasks.filter(item => !item.date || item.date === today), [tasks, today]);
+  const pendingTasksCount = useMemo(() => todayTasks.filter(item => !item.completed).length, [todayTasks]);
+
+  const operatingUahNet = useMemo(() => {
+    const uahTx = transactions.filter(tx => (tx.currency || 'UAH') === 'UAH' && !isInternalTransfer(tx));
+    const inc = uahTx.filter(tx => tx.type === 'income').reduce((s, tx) => s + tx.amount, 0);
+    const exp = uahTx.filter(tx => tx.type === 'expense').reduce((s, tx) => s + tx.amount, 0);
+    return inc - exp;
+  }, [transactions]);
+
+  const openFeedbackCount = useMemo(
+    () => feedbackEntries.filter(entry => !entry.resolved).length,
+    [feedbackEntries]
+  );
+
+  const filteredFeedback = useMemo(() => {
+    if (fbFilter === 'open') return feedbackEntries.filter(e => !e.resolved);
+    if (fbFilter === 'resolved') return feedbackEntries.filter(e => e.resolved);
+    return feedbackEntries;
+  }, [feedbackEntries, fbFilter]);
+
   const closeCreate = () => {
     setCreateOpen(false);
     setCreateAction(null);
   };
 
-  const openQuickCreate = (action: CreateAction = null) => {
+  const openQuickCreate = (action: CreateAction = null, tab: CommandTab = 'create') => {
+    setCommandTab(tab);
     setCreateAction(action);
     setCreateOpen(true);
   };
 
   const saveQuickAction = () => {
-    const today = toDateStr();
+    const todayDate = toDateStr();
 
     if (createAction === 'task' && task.title.trim()) {
       addTask({
@@ -68,11 +149,11 @@ export function Layout() {
         progress: 0,
         desc: task.desc.trim(),
         time: task.time || undefined,
-        date: task.deadline || today,
-        deadline: task.deadline || today,
+        date: task.deadline || todayDate,
+        deadline: task.deadline || todayDate,
         deadlineTime: task.deadlineTime || undefined,
       });
-      setTask({ title: '', priority: 'Medium', time: '09:00', deadline: today, deadlineTime: '', desc: '' });
+      setTask({ title: '', priority: 'Medium', time: '09:00', deadline: todayDate, deadlineTime: '', desc: '' });
     } else if (createAction === 'habit' && habit.name.trim()) {
       addHabit(habit.name.trim(), habit.icon || '⭐');
       setHabit({ name: '', icon: '⭐' });
@@ -83,7 +164,7 @@ export function Layout() {
         amount: Number(transaction.amount),
         type: transaction.type,
         category: transaction.category || (transaction.type === 'income' ? 'Інший дохід' : 'Без категорії'),
-        date: today,
+        date: todayDate,
         currency: transaction.currency || acc?.currency || 'UAH',
         accountId: acc?.id,
       });
@@ -114,18 +195,66 @@ export function Layout() {
             priority: 'Medium',
             goalId: created.id,
             time: gt.time || undefined,
-            date: gt.deadline || today,
-            deadline: gt.deadline || today,
+            date: gt.deadline || todayDate,
+            deadline: gt.deadline || todayDate,
           });
         });
       setGoal({ title: '', deadline: '' });
       setGoalSteps([{ title: '', deadline: '', comment: '' }]);
-      setGoalTasks([{ title: '', deadline: today, time: '09:00' }]);
+      setGoalTasks([{ title: '', deadline: todayDate, time: '09:00' }]);
     } else {
       return;
     }
 
     closeCreate();
+  };
+
+  const handleFastTx = () => {
+    const amount = Number(fastTxAmount);
+    if (!fastTxTitle.trim() || !amount || amount <= 0) return;
+    const acc = fastTxAccountId ? financeAccounts.find(a => String(a.id) === fastTxAccountId) : undefined;
+    const defaultCat = budgetCategories.find(c => (c.type || 'expense') === fastTxType)?.name || (fastTxType === 'income' ? 'Інший дохід' : 'Без категорії');
+    addTransaction({
+      title: fastTxTitle.trim(),
+      amount,
+      type: fastTxType,
+      category: defaultCat,
+      date: today,
+      currency: fastTxCurrency || acc?.currency || 'UAH',
+      accountId: acc?.id,
+    });
+    setFastTxTitle('');
+    setFastTxAmount('');
+  };
+
+  const handleSubmitFeedback = () => {
+    if (!fbTitle.trim() && !fbMessage.trim()) return;
+    addFeedback({
+      kind: fbKind,
+      area: fbArea,
+      title: fbTitle.trim() || fbMessage.trim().slice(0, 60),
+      message: fbMessage.trim() || fbTitle.trim(),
+    });
+    setFbTitle('');
+    setFbMessage('');
+    setFbJustSaved(true);
+    setTimeout(() => setFbJustSaved(false), 2200);
+  };
+
+  const handleCopyFeedbackReport = async () => {
+    const lines = feedbackEntries.map(e => {
+      const kindLabel = e.kind === 'bug' ? 'Недолік' : e.kind === 'suggestion' ? 'Пропозиція' : 'Коментар';
+      const statusLabel = e.resolved ? 'Вирішено' : 'Актуально';
+      return `[${kindLabel} | ${e.area} | ${statusLabel}] ${e.title}: ${e.message}`;
+    });
+    const text = lines.length > 0 ? lines.join('\n') : 'Список відгуків NEXOS порожній.';
+    try {
+      await navigator.clipboard.writeText(text);
+      setFbCopied(true);
+      setTimeout(() => setFbCopied(false), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
   };
 
   if (!userProfile.onboardingCompleted) {
@@ -140,58 +269,83 @@ export function Layout() {
     { to: '/analytics', icon: <LineChart size={20} strokeWidth={2.2} />, label: t('nav.analytics') },
   ];
 
+  const isFestiveActive = Boolean(uiPreferences.festiveMode || uiPreferences.designTheme === 'festive');
+  const designTheme = uiPreferences.designTheme || 'classic';
+  const layoutFormat = uiPreferences.layoutFormat || 'standard';
+
+  const shellBgClass =
+    designTheme === 'classic'
+      ? 'bg-[#f8fafc] text-gray-900 dark:bg-[#121212] dark:text-gray-100'
+      : 'bg-background text-foreground';
+
+  const sidebarBgClass =
+    designTheme === 'classic'
+      ? 'md:bg-white dark:md:bg-[#18181b]'
+      : 'md:bg-card';
+
+  const maxContainerWidth =
+    layoutFormat === 'compact'
+      ? 'max-w-4xl'
+      : layoutFormat === 'executive'
+        ? 'max-w-7xl'
+        : 'max-w-6xl';
+
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-[#f8fafc] text-gray-900 dark:bg-[#121212] dark:text-gray-100">
-      {/* Desktop Sidebar (ПК версія) */}
-      <aside className="hidden md:flex md:w-64 lg:w-72 md:flex-col md:border-r md:border-gray-200/70 dark:md:border-gray-800 md:bg-white dark:md:bg-[#18181b] md:p-5 shrink-0">
-        <div className="mb-6 flex items-center justify-between">
+    <div className={`flex h-screen w-full overflow-hidden ${shellBgClass}`}>
+      <FestiveOverlay />
+
+      {/* Desktop Sidebar */}
+      <aside className={`hidden md:flex md:w-64 lg:w-72 md:flex-col md:border-r md:border-gray-200/70 dark:md:border-gray-800 md:p-5 shrink-0 ${sidebarBgClass}`}>
+        <div className="mb-5 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <NexosLogo size={36} />
             <div>
-              <h2 className="text-lg font-black tracking-widest text-gray-900 dark:text-white leading-none">NEXOS</h2>
-              <p className="text-[11px] text-gray-400 mt-0.5">Персональна система</p>
+              <div className="flex items-center gap-1.5">
+                <h2 className="text-lg font-black tracking-widest text-gray-900 dark:text-white leading-none">NEXOS</h2>
+                {isFestiveActive && (
+                  <span title="Новорічна атмосфера" className="text-sky-500">
+                    <Snowflake size={14} />
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-gray-400 mt-0.5">
+                {isFestiveActive ? '❄️ Святковий режим' : 'Персональна система'}
+              </p>
             </div>
           </div>
           <HelpTip
             title="Навігація NEXOS"
-            description="Бічна панель дозволяє швидко перемикатися між модулями системи на комп’ютері."
-            tips={['Використовуйте «Швидке створення» для додавання задач, звичок, фінансів та цілей з кроками.']}
+            description="Бічна панель дозволяє перемикатися між модулями системи, запускати єдиного ШІ-асистента, командне меню «+» та інтерактивний гайд."
+            tips={['Використовуйте «Меню +» для створення елементів, швидкого керування днем або надсилання ідей і зауважень.']}
           />
         </div>
 
+        {/* Unified + Menu trigger */}
         <button
-          onClick={() => openQuickCreate(null)}
-          className="mb-2.5 flex w-full items-center justify-center gap-2 rounded-2xl bg-blue-600 py-3 text-sm font-bold text-white shadow-lg shadow-blue-600/25 transition-all hover:bg-blue-700 active:scale-[0.98]"
+          type="button"
+          onClick={() => openQuickCreate(null, 'create')}
+          className="mb-2.5 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-blue-600 py-2.5 text-sm font-bold text-white shadow-lg shadow-blue-600/25 transition-all hover:bg-blue-700 active:scale-[0.98]"
         >
           <Plus size={18} />
-          Швидке створення
+          <span>{t('quick.menu')}</span>
+          {pendingTasksCount > 0 && (
+            <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-black">
+              {pendingTasksCount}
+            </span>
+          )}
         </button>
 
-        <div className="mb-5 grid grid-cols-3 gap-1.5">
-          <button
-            type="button"
-            onClick={() => { setAiTab('agent'); setAiOpen(true); }}
-            className="flex items-center justify-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 py-2 text-[11px] font-bold text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-900/40 dark:bg-indigo-900/20 dark:text-indigo-300"
-          >
-            <Sparkles size={13} /> ШІ
-          </button>
-          <button
-            type="button"
-            onClick={() => { setAiTab('receipt'); setAiOpen(true); }}
-            className="flex items-center justify-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 py-2 text-[11px] font-bold text-emerald-700 transition-colors hover:bg-emerald-100 dark:border-emerald-900/40 dark:bg-emerald-900/20 dark:text-emerald-300"
-          >
-            <Receipt size={13} /> Чек
-          </button>
-          <button
-            type="button"
-            onClick={() => { setAiTab('note-photo'); setAiOpen(true); }}
-            className="flex items-center justify-center gap-1 rounded-xl border border-purple-200 bg-purple-50 py-2 text-[11px] font-bold text-purple-700 transition-colors hover:bg-purple-100 dark:border-purple-900/40 dark:bg-purple-900/20 dark:text-purple-300"
-          >
-            <NotebookPen size={13} /> Нотатка
-          </button>
-        </div>
+        {/* Unified AI Assistant entry */}
+        <button
+          type="button"
+          onClick={() => setAiOpen(true)}
+          className="mb-5 flex min-h-[42px] w-full items-center justify-center gap-2 rounded-2xl border border-indigo-200 bg-gradient-to-r from-indigo-50 via-blue-50 to-purple-50 py-2 text-xs font-bold text-indigo-700 transition-colors hover:from-indigo-100 hover:to-purple-100 dark:border-indigo-900/50 dark:from-indigo-900/25 dark:via-blue-900/20 dark:to-purple-900/25 dark:text-indigo-300"
+        >
+          <Sparkles size={15} />
+          <span>{t('nav.ai')}</span>
+        </button>
 
-        <nav className="flex-1 space-y-1.5">
+        <nav className="flex-1 space-y-1.5 overflow-y-auto">
           {navItems.map(item => (
             <NavLink
               key={item.to}
@@ -211,27 +365,38 @@ export function Layout() {
           ))}
         </nav>
 
-        <div className="mt-auto space-y-2 border-t border-gray-100 pt-4 dark:border-gray-800">
+        <div className="mt-auto space-y-1.5 border-t border-gray-100 pt-3.5 dark:border-gray-800">
           <button
-            onClick={() => navigate('/notifications')}
-            className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-semibold text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-800/60"
+            type="button"
+            onClick={() => setGuideOpen(true)}
+            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-semibold text-blue-600 hover:bg-blue-50/70 dark:text-blue-400 dark:hover:bg-blue-900/20"
           >
-            <span className="flex items-center gap-2.5"><Bell size={18} /> Сповіщення</span>
+            <Compass size={18} />
+            <span>{t('nav.guide')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/notifications')}
+            className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-800/60"
+          >
+            <span className="flex items-center gap-2.5"><Bell size={18} /> {t('notif.title')}</span>
             {unreadCount > 0 && (
               <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-black text-white">{unreadCount}</span>
             )}
           </button>
           <button
+            type="button"
             onClick={() => navigate('/history')}
-            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-800/60"
+            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-800/60"
           >
-            <HistoryIcon size={18} /> Журнал дій
+            <HistoryIcon size={18} /> {t('history.title')}
           </button>
           <button
+            type="button"
             onClick={() => navigate('/settings')}
             className="flex w-full items-center gap-3 rounded-2xl bg-gray-50 p-2.5 text-left transition-colors hover:bg-gray-100 dark:bg-gray-800/60 dark:hover:bg-gray-800"
           >
-            <div className="h-9 w-9 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white font-bold text-sm">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 text-sm font-bold text-white">
               {userProfile.avatar ? (
                 <img src={userProfile.avatar} alt="Аватар" className="h-full w-full object-cover" />
               ) : (
@@ -240,7 +405,7 @@ export function Layout() {
             </div>
             <div className="min-w-0 flex-1">
               <p className="truncate text-xs font-bold text-gray-900 dark:text-white">{userProfile.firstName} {userProfile.lastName}</p>
-              <p className="truncate text-[10px] text-gray-400">Налаштування</p>
+              <p className="truncate text-[10px] text-gray-400">{t('nav.settings')}</p>
             </div>
             <SettingsIcon size={15} className="text-gray-400" />
           </button>
@@ -249,7 +414,7 @@ export function Layout() {
 
       {/* Main Content */}
       <main className="flex-1 overflow-y-auto overflow-x-hidden pb-[96px] md:pb-8">
-        <div className="mx-auto min-h-full w-full max-w-6xl bg-[#f8fafc] dark:bg-[#121212]">
+        <div className={`mx-auto min-h-full w-full ${maxContainerWidth}`}>
           <Outlet />
         </div>
       </main>
@@ -266,7 +431,7 @@ export function Layout() {
             <button
               onClick={() => navigate('/notifications')}
               className="absolute -top-5 right-3 flex h-10 w-10 items-center justify-center rounded-full bg-rose-500 text-white shadow-lg shadow-rose-500/40"
-              aria-label="Сповіщення"
+              aria-label={t('notif.title')}
             >
               <Bell size={18} />
               <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full border-2 border-rose-500 bg-white text-[9px] font-black text-rose-600">
@@ -277,67 +442,510 @@ export function Layout() {
         </div>
       </nav>
 
-      {/* Mobile Floating + Button */}
+      {/* Mobile Unified + Command Button (replaces both + and Пульт) */}
       <button
-        onClick={() => openQuickCreate(null)}
-        aria-label="Додати"
-        className="fixed bottom-[90px] left-1/2 z-50 flex h-14 w-14 -translate-x-1/2 items-center justify-center rounded-full bg-blue-600 text-white shadow-xl shadow-blue-600/30 transition-transform active:scale-95 md:hidden"
+        type="button"
+        onClick={() => openQuickCreate(null, 'create')}
+        aria-label={t('quick.menu')}
+        className="fixed bottom-[90px] left-1/2 z-50 flex h-14 w-14 -translate-x-1/2 items-center justify-center rounded-full bg-blue-600 text-white shadow-xl shadow-blue-600/35 transition-transform active:scale-95 md:hidden"
       >
         <Plus size={26} />
+        {pendingTasksCount > 0 && (
+          <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-white bg-amber-500 px-1 text-[10px] font-black text-white dark:border-gray-900">
+            {pendingTasksCount > 9 ? '9+' : pendingTasksCount}
+          </span>
+        )}
       </button>
 
-      {/* Mobile & Quick Control Widget */}
-      <QuickControlWidget
-        onQuickCreate={(action?: 'task' | 'habit' | 'transaction' | 'goal') => openQuickCreate(action ?? null)}
-        onOpenAI={tab => { setAiTab(tab); setAiOpen(true); }}
-      />
-
-      {/* Quick Create Modal */}
-      <Modal isOpen={createOpen} onClose={closeCreate} title={createAction ? 'Швидке створення' : 'Що бажаєте додати?'}>
+      {/* Unified Command Menu Modal (+ / Керування / Відгуки) */}
+      <Modal
+        isOpen={createOpen}
+        onClose={closeCreate}
+        title={createAction ? t('quick.create') : t('quick.menu')}
+      >
         {!createAction ? (
-          <div className="space-y-3">
-            <div className="grid grid-cols-3 gap-2">
+          <div className="space-y-4">
+            {/* 3-Tab Switcher */}
+            <div className="grid grid-cols-3 gap-1 rounded-2xl bg-gray-100 p-1 dark:bg-gray-800">
               <button
                 type="button"
-                onClick={() => { closeCreate(); setAiTab('agent'); setAiOpen(true); }}
-                className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-indigo-200 bg-indigo-50 p-2.5 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900/40 dark:bg-indigo-900/20 dark:text-indigo-300"
+                onClick={() => setCommandTab('create')}
+                className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-bold transition-all ${
+                  commandTab === 'create'
+                    ? 'bg-white text-blue-600 shadow-xs dark:bg-gray-700 dark:text-blue-400'
+                    : 'text-gray-500 hover:text-gray-800 dark:text-gray-400'
+                }`}
               >
-                <Sparkles size={15} /> ШІ-текст
+                <Plus size={14} />
+                <span className="truncate">{t('quick.create')}</span>
               </button>
               <button
                 type="button"
-                onClick={() => { closeCreate(); setAiTab('receipt'); setAiOpen(true); }}
-                className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-emerald-200 bg-emerald-50 p-2.5 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900/40 dark:bg-emerald-900/20 dark:text-emerald-300"
+                onClick={() => setCommandTab('control')}
+                className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-bold transition-all ${
+                  commandTab === 'control'
+                    ? 'bg-white text-blue-600 shadow-xs dark:bg-gray-700 dark:text-blue-400'
+                    : 'text-gray-500 hover:text-gray-800 dark:text-gray-400'
+                }`}
               >
-                <Receipt size={15} /> Фото чеку
+                <SlidersHorizontal size={14} />
+                <span className="truncate">{t('quick.control')}</span>
+                {pendingTasksCount > 0 && (
+                  <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9px] font-black text-white">
+                    {pendingTasksCount}
+                  </span>
+                )}
               </button>
               <button
                 type="button"
-                onClick={() => { closeCreate(); setAiTab('note-photo'); setAiOpen(true); }}
-                className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-purple-200 bg-purple-50 p-2.5 text-[11px] font-bold text-purple-700 hover:bg-purple-100 dark:border-purple-900/40 dark:bg-purple-900/20 dark:text-purple-300"
+                onClick={() => setCommandTab('feedback')}
+                className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-bold transition-all ${
+                  commandTab === 'feedback'
+                    ? 'bg-white text-blue-600 shadow-xs dark:bg-gray-700 dark:text-blue-400'
+                    : 'text-gray-500 hover:text-gray-800 dark:text-gray-400'
+                }`}
               >
-                <NotebookPen size={15} /> Фото нотатки
+                <MessageSquarePlus size={14} />
+                <span className="truncate">{t('quick.feedback')}</span>
+                {openFeedbackCount > 0 && (
+                  <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[9px] font-black text-white">
+                    {openFeedbackCount}
+                  </span>
+                )}
               </button>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              {[
-                { key: 'task' as const, title: 'Задачу', description: 'Додати до плану', icon: <CheckSquare size={21} />, color: 'bg-blue-50 text-blue-600 dark:bg-blue-900/20' },
-                { key: 'habit' as const, title: 'Звичку', description: 'Щоденне відстеження', icon: <Repeat2 size={21} />, color: 'bg-amber-50 text-amber-600 dark:bg-amber-900/20' },
-                { key: 'transaction' as const, title: 'Операцію', description: 'Дохід або витрату', icon: <ReceiptText size={21} />, color: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20' },
-                { key: 'goal' as const, title: 'Ціль', description: 'Елементи і завдання', icon: <Target size={21} />, color: 'bg-purple-50 text-purple-600 dark:bg-purple-900/20' },
-              ].map(item => (
-                <button key={item.key} onClick={() => setCreateAction(item.key)} className="rounded-2xl border border-gray-100 p-4 text-left transition-colors hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800">
-                  <span className={`mb-3 flex h-10 w-10 items-center justify-center rounded-xl ${item.color}`}>{item.icon}</span>
-                  <p className="text-sm font-bold text-gray-900 dark:text-white">{item.title}</p>
-                  <p className="mt-1 text-[11px] text-gray-400">{item.description}</p>
+
+            {/* TAB 1: Unified Create & AI */}
+            {commandTab === 'create' && (
+              <div className="space-y-3">
+                {/* Single unified AI Assistant entry */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeCreate();
+                    setAiOpen(true);
+                  }}
+                  className="flex w-full items-center gap-3 rounded-2xl border border-indigo-200 bg-gradient-to-r from-indigo-50 via-blue-50 to-purple-50 p-3.5 text-left transition-all hover:from-indigo-100 hover:to-purple-100 dark:border-indigo-900/50 dark:from-indigo-900/25 dark:via-blue-900/20 dark:to-purple-900/25"
+                >
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">
+                    <Sparkles size={20} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold text-indigo-900 dark:text-indigo-200">{t('nav.ai')}</p>
+                    <p className="text-[11px] text-indigo-700/80 dark:text-indigo-300/80">
+                      Текст / голос, фото чеку (з обрізкою) та нотатки з блокнота в одному місці
+                    </p>
+                  </div>
                 </button>
-              ))}
-            </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  {[
+                    { key: 'task' as const, title: 'Задачу', description: 'Додати до плану', icon: <CheckSquare size={21} />, color: 'bg-blue-50 text-blue-600 dark:bg-blue-900/20' },
+                    { key: 'habit' as const, title: 'Звичку', description: 'Щоденне відстеження', icon: <Repeat2 size={21} />, color: 'bg-amber-50 text-amber-600 dark:bg-amber-900/20' },
+                    { key: 'transaction' as const, title: 'Операцію', description: 'Дохід або витрату', icon: <ReceiptText size={21} />, color: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20' },
+                    { key: 'goal' as const, title: 'Ціль', description: 'Елементи і завдання', icon: <Target size={21} />, color: 'bg-purple-50 text-purple-600 dark:bg-purple-900/20' },
+                  ].map(item => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => setCreateAction(item.key)}
+                      className="rounded-2xl border border-gray-100 p-4 text-left transition-colors hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800"
+                    >
+                      <span className={`mb-3 flex h-10 w-10 items-center justify-center rounded-xl ${item.color}`}>{item.icon}</span>
+                      <p className="text-sm font-bold text-gray-900 dark:text-white">{item.title}</p>
+                      <p className="mt-1 text-[11px] text-gray-400">{item.description}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* TAB 2: Quick Control (migrated from QuickControlWidget) */}
+            {commandTab === 'control' && (
+              <div className="space-y-4">
+                {/* Quick Navigation & System Guide */}
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => { closeCreate(); navigate('/planner'); }}
+                    className="flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-2xl bg-purple-50 p-2.5 text-purple-700 dark:bg-purple-900/20 dark:text-purple-300"
+                  >
+                    <CalendarDays size={16} />
+                    <span className="text-[11px] font-bold">{t('nav.planner')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { closeCreate(); navigate('/finance'); }}
+                    className="flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-2xl bg-emerald-50 p-2.5 text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-300"
+                  >
+                    <Wallet size={16} />
+                    <span className="text-[11px] font-bold">{t('nav.finance')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { closeCreate(); navigate('/analytics'); }}
+                    className="flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-2xl bg-rose-50 p-2.5 text-rose-700 dark:bg-rose-900/20 dark:text-rose-300"
+                  >
+                    <LineChart size={16} />
+                    <span className="text-[11px] font-bold">{t('nav.analytics')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { closeCreate(); setGuideOpen(true); }}
+                    className="flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-2xl bg-blue-50 p-2.5 text-blue-700 dark:bg-blue-900/20 dark:text-blue-300"
+                  >
+                    <Compass size={16} />
+                    <span className="text-[11px] font-bold">{t('nav.guide')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { closeCreate(); navigate('/export'); }}
+                    className="flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-2xl bg-indigo-50 p-2.5 text-indigo-700 dark:bg-indigo-900/20 dark:text-indigo-300"
+                  >
+                    <Download size={16} />
+                    <span className="text-[11px] font-bold">.docx</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { closeCreate(); navigate('/settings'); }}
+                    className="flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-2xl bg-gray-100 p-2.5 text-gray-700 dark:bg-gray-800 dark:text-gray-200"
+                  >
+                    <SettingsIcon size={16} />
+                    <span className="text-[11px] font-bold">{t('nav.settings')}</span>
+                  </button>
+                </div>
+
+                {/* Fast Inline Transaction */}
+                <div className="rounded-2xl border border-gray-100 bg-gray-50 p-3 dark:border-gray-800 dark:bg-gray-800/50">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Швидка операція</span>
+                    <span className="text-[11px] font-bold tabular-nums text-gray-700 dark:text-gray-300">
+                      Опер. UAH: {formatMoney(operatingUahNet, 'UAH')}
+                    </span>
+                  </div>
+                  <div className="mb-2 flex gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setFastTxType('expense')}
+                      className={`flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-xl py-1.5 text-xs font-bold ${fastTxType === 'expense' ? 'bg-rose-500 text-white' : 'bg-white text-gray-500 dark:bg-gray-800'}`}
+                    >
+                      <ArrowUpRight size={13} /> Витрата
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFastTxType('income')}
+                      className={`flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-xl py-1.5 text-xs font-bold ${fastTxType === 'income' ? 'bg-emerald-500 text-white' : 'bg-white text-gray-500 dark:bg-gray-800'}`}
+                    >
+                      <ArrowDownRight size={13} /> Дохід
+                    </button>
+                  </div>
+                  {financeAccounts.length > 0 && (
+                    <div className="mb-2 flex gap-2">
+                      <select
+                        value={fastTxAccountId}
+                        onChange={e => {
+                          const val = e.target.value;
+                          setFastTxAccountId(val);
+                          const acc = financeAccounts.find(a => String(a.id) === val);
+                          if (acc) setFastTxCurrency(acc.currency);
+                        }}
+                        className="min-w-0 flex-1 rounded-xl bg-white px-2.5 py-2 text-xs outline-none dark:bg-gray-900 dark:text-white"
+                      >
+                        <option value="">Без рахунку</option>
+                        {financeAccounts.map(a => (
+                          <option key={a.id} value={String(a.id)}>{a.icon || '💳'} {a.name} ({a.currency})</option>
+                        ))}
+                      </select>
+                      <select
+                        value={fastTxCurrency}
+                        onChange={e => setFastTxCurrency(e.target.value as CurrencyCode)}
+                        className="rounded-xl bg-white px-2 py-2 text-xs font-bold outline-none dark:bg-gray-900 dark:text-white"
+                      >
+                        {(['UAH', 'USD', 'EUR', 'PLN', 'GBP'] as CurrencyCode[]).map(cur => (
+                          <option key={cur} value={cur}>{cur}</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  <div className="flex gap-2">
+                    <input
+                      value={fastTxTitle}
+                      onChange={e => setFastTxTitle(e.target.value)}
+                      placeholder="Опис"
+                      className="min-w-0 flex-1 rounded-xl bg-white px-3 py-2 text-xs outline-none dark:bg-gray-900 dark:text-white"
+                    />
+                    <input
+                      type="number"
+                      min="0"
+                      value={fastTxAmount}
+                      onChange={e => setFastTxAmount(e.target.value)}
+                      placeholder={CURRENCY_META[fastTxCurrency].symbol}
+                      className="w-20 rounded-xl bg-white px-2.5 py-2 text-xs outline-none dark:bg-gray-900 dark:text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleFastTx}
+                      className="min-h-[40px] rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-700"
+                    >
+                      OK
+                    </button>
+                  </div>
+                </div>
+
+                {/* Today's Tasks Quick Toggle */}
+                <div>
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                      Задачі сьогодні ({todayTasks.filter(item => item.completed).length}/{todayTasks.length})
+                    </span>
+                  </div>
+                  {todayTasks.length === 0 ? (
+                    <p className="rounded-xl bg-gray-50 p-3 text-center text-xs text-gray-400 dark:bg-gray-800/50">
+                      Немає задач на сьогодні
+                    </p>
+                  ) : (
+                    <div className="max-h-36 space-y-1.5 overflow-y-auto">
+                      {todayTasks.slice(0, 6).map(item => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => toggleTask(item.id)}
+                          className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl bg-gray-50 px-3 py-2 text-left dark:bg-gray-800/50"
+                        >
+                          {item.completed ? (
+                            <CheckCircle2 size={17} className="shrink-0 text-emerald-500" />
+                          ) : (
+                            <Circle size={17} className="shrink-0 text-gray-300" />
+                          )}
+                          <span className={`flex-1 truncate text-xs font-medium ${item.completed ? 'line-through text-gray-400' : 'text-gray-800 dark:text-gray-200'}`}>
+                            {item.title}
+                          </span>
+                          {item.time && <span className="text-[10px] text-gray-400">{item.time}</span>}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Today's Habits Quick Toggle */}
+                <div>
+                  <span className="mb-2 block text-[11px] font-bold uppercase tracking-wider text-gray-500">Звички сьогодні</span>
+                  {habits.length === 0 ? (
+                    <p className="rounded-xl bg-gray-50 p-3 text-center text-xs text-gray-400 dark:bg-gray-800/50">Звичок ще немає</p>
+                  ) : (
+                    <div className="grid grid-cols-3 gap-2">
+                      {habits.map(h => (
+                        <button
+                          key={h.id}
+                          type="button"
+                          onClick={() => toggleHabit(h.id)}
+                          className={`flex min-h-[44px] items-center gap-1.5 rounded-xl border p-2 text-left transition-all ${
+                            h.completedToday
+                              ? 'border-blue-400 bg-blue-50 dark:border-blue-700 dark:bg-blue-900/30'
+                              : 'border-gray-100 bg-gray-50 dark:border-gray-800 dark:bg-gray-800/40'
+                          }`}
+                        >
+                          <span className="text-base">{h.icon}</span>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-[11px] font-bold text-gray-800 dark:text-gray-200">{h.name}</p>
+                            <p className="flex items-center gap-0.5 text-[9px] font-bold text-amber-500">
+                              <Flame size={9} />{h.streak}д
+                            </p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* TAB 3: Feedback (Comments, Suggestions, Issues/Bugs) */}
+            {commandTab === 'feedback' && (
+              <div className="space-y-4">
+                <div className="space-y-3 rounded-2xl border border-gray-100 bg-gray-50/80 p-3.5 dark:border-gray-800 dark:bg-gray-800/50">
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {([
+                      { key: 'comment', label: 'Коментар', icon: MessageCircle },
+                      { key: 'suggestion', label: 'Пропозиція', icon: Lightbulb },
+                      { key: 'bug', label: 'Недолік', icon: Bug },
+                    ] as const).map(item => {
+                      const KindIcon = item.icon;
+                      const active = fbKind === item.key;
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          onClick={() => setFbKind(item.key)}
+                          className={`flex min-h-[40px] items-center justify-center gap-1 rounded-xl py-2 text-xs font-bold transition-all ${
+                            active
+                              ? item.key === 'bug'
+                                ? 'bg-rose-600 text-white'
+                                : item.key === 'suggestion'
+                                  ? 'bg-amber-500 text-white'
+                                  : 'bg-blue-600 text-white'
+                              : 'bg-white text-gray-600 dark:bg-gray-900 dark:text-gray-300'
+                          }`}
+                        >
+                          <KindIcon size={13} />
+                          <span>{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <select
+                      value={fbArea}
+                      onChange={e => setFbArea(e.target.value)}
+                      className="rounded-xl bg-white px-3 py-2.5 text-xs font-semibold outline-none dark:bg-gray-900 dark:text-white"
+                    >
+                      {FEEDBACK_AREAS.map(area => (
+                        <option key={area} value={area}>Розділ: {area}</option>
+                      ))}
+                    </select>
+                    <input
+                      value={fbTitle}
+                      onChange={e => setFbTitle(e.target.value)}
+                      placeholder="Коротка тема..."
+                      className="rounded-xl bg-white px-3 py-2.5 text-xs outline-none dark:bg-gray-900 dark:text-white"
+                    />
+                  </div>
+
+                  <textarea
+                    value={fbMessage}
+                    onChange={e => setFbMessage(e.target.value)}
+                    placeholder="Опишіть враження, ідею покращення або виявлений недолік..."
+                    className="min-h-20 w-full resize-none rounded-xl bg-white p-3 text-xs outline-none focus:ring-2 focus:ring-blue-500/20 dark:bg-gray-900 dark:text-white"
+                  />
+
+                  <div className="flex items-center justify-between gap-2">
+                    {fbJustSaved ? (
+                      <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">✓ Зафіксовано в журналі</span>
+                    ) : (
+                      <span className="text-[11px] text-gray-400">Зберігається у вашому профілі</span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleSubmitFeedback}
+                      disabled={!fbTitle.trim() && !fbMessage.trim()}
+                      className="min-h-[40px] rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-blue-700 disabled:opacity-40"
+                    >
+                      Надіслати запис
+                    </button>
+                  </div>
+                </div>
+
+                {/* Feedback history & export */}
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex gap-1">
+                      {([
+                        ['all', 'Всі'],
+                        ['open', 'Відкриті'],
+                        ['resolved', 'Вирішені'],
+                      ] as const).map(([key, label]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => setFbFilter(key)}
+                          className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                            fbFilter === key
+                              ? 'bg-blue-600 text-white'
+                              : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {feedbackEntries.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleCopyFeedbackReport}
+                        className="flex items-center gap-1 rounded-lg bg-gray-100 px-2.5 py-1 text-[11px] font-bold text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200"
+                      >
+                        {fbCopied ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
+                        <span>{fbCopied ? 'Скопійовано' : 'Скопіювати звіт'}</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {filteredFeedback.length === 0 ? (
+                    <p className="rounded-xl bg-gray-50 p-4 text-center text-xs text-gray-400 dark:bg-gray-800/40">
+                      Поки немає зафіксованих коментарів чи зауважень.
+                    </p>
+                  ) : (
+                    <div className="max-h-52 space-y-2 overflow-y-auto">
+                      {filteredFeedback.map(entry => (
+                        <div
+                          key={entry.id}
+                          className={`rounded-xl border p-3 transition-opacity ${
+                            entry.resolved
+                              ? 'border-gray-100 bg-gray-50/50 opacity-65 dark:border-gray-800 dark:bg-gray-800/30'
+                              : 'border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800/70'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                                <span
+                                  className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                                    entry.kind === 'bug'
+                                      ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300'
+                                      : entry.kind === 'suggestion'
+                                        ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'
+                                        : 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
+                                  }`}
+                                >
+                                  {entry.kind === 'bug' ? 'Недолік' : entry.kind === 'suggestion' ? 'Пропозиція' : 'Коментар'}
+                                </span>
+                                <span className="rounded-md bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-600 dark:bg-gray-700 dark:text-gray-300">
+                                  {entry.area}
+                                </span>
+                              </div>
+                              <p className={`text-xs font-bold text-gray-900 dark:text-white ${entry.resolved ? 'line-through' : ''}`}>
+                                {entry.title}
+                              </p>
+                              {entry.message && entry.message !== entry.title && (
+                                <p className="mt-0.5 text-[11px] leading-relaxed text-gray-500 dark:text-gray-400">
+                                  {entry.message}
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => toggleFeedbackResolved(entry.id)}
+                                title={entry.resolved ? 'Повернути в роботу' : 'Позначити вирішеним'}
+                                className="rounded-lg p-1.5 text-gray-400 hover:bg-emerald-50 hover:text-emerald-600 dark:hover:bg-emerald-900/20"
+                              >
+                                <CheckCircle2 size={15} className={entry.resolved ? 'text-emerald-500' : ''} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => removeFeedback(entry.id)}
+                                title="Видалити"
+                                className="rounded-lg p-1.5 text-gray-400 hover:bg-rose-50 hover:text-rose-500 dark:hover:bg-rose-900/20"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <div className="space-y-4">
             <button onClick={() => setCreateAction(null)} className="flex items-center gap-1 text-xs font-bold text-blue-600">
-              <ArrowLeft size={14} /> Назад до списку
+              <ArrowLeft size={14} /> Назад до меню
             </button>
 
             {createAction === 'task' && <>
@@ -422,7 +1030,6 @@ export function Layout() {
                 <input type="month" value={goal.deadline} onChange={event => setGoal(current => ({ ...current, deadline: event.target.value }))} className="w-full rounded-xl bg-gray-50 p-3 dark:bg-gray-800" />
               </div>
 
-              {/* Елементи / кроки досягнення цілі */}
               <div className="space-y-2 rounded-2xl border border-gray-100 bg-gray-50/70 p-3 dark:border-gray-800 dark:bg-gray-800/40">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold uppercase tracking-wider text-gray-500">Елементи / кроки цілі</span>
@@ -473,7 +1080,6 @@ export function Layout() {
                 </div>
               </div>
 
-              {/* Завдання, які потрібно виконати для досягнення цілі */}
               <div className="space-y-2 rounded-2xl border border-blue-100 bg-blue-50/50 p-3 dark:border-blue-900/30 dark:bg-blue-900/10">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">Завдання для досягнення</span>
@@ -532,7 +1138,8 @@ export function Layout() {
         )}
       </Modal>
 
-      <AIAssistantModal isOpen={aiOpen} onClose={() => setAiOpen(false)} initialTab={aiTab} />
+      <AIAssistantModal isOpen={aiOpen} onClose={() => setAiOpen(false)} initialTab="agent" />
+      <SystemGuideModal isOpen={guideOpen} onClose={() => setGuideOpen(false)} />
     </div>
   );
 }

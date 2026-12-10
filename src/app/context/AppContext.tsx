@@ -3,6 +3,8 @@ import { Backend, useSyncedState } from '../data/sync';
 import { Splash } from '../auth/AuthGate';
 import type { AppUser } from '../auth/AuthContext';
 import { toDateStr } from '../utils/date';
+import { useLanguage } from '../i18n/LanguageContext';
+import { LANGUAGES, type Language } from '../i18n/translations';
 
 // Унікальні числові ID: кілька записів, створених в одну мілісекунду, не збігаються
 let lastId = 0;
@@ -77,6 +79,12 @@ export interface Transaction {
   merchant?: string;
   items?: TransactionItem[];
   note?: string;
+  isTransfer?: boolean;
+  externalId?: string;
+}
+
+export function isInternalTransfer(tx: Pick<Transaction, 'category' | 'isTransfer'>): boolean {
+  return Boolean(tx.isTransfer) || tx.category === 'Переказ між рахунками' || tx.category === 'Перенаправлення';
 }
 
 export interface FinanceAccount {
@@ -89,6 +97,8 @@ export interface FinanceAccount {
   icon?: string;
 }
 
+export type EventRecurrence = 'none' | 'daily' | 'every_n_days' | 'weekly_days' | 'monthly' | 'yearly';
+
 export interface CalendarEvent {
   id: number;
   title: string;
@@ -99,7 +109,10 @@ export interface CalendarEvent {
   color: 'blue' | 'emerald' | 'amber' | 'purple' | 'rose';
   completed?: boolean;
   completedDates?: string[];
-  recurrence?: 'none' | 'yearly' | 'monthly';
+  recurrence?: EventRecurrence;
+  repeatIntervalDays?: number;
+  repeatDaysOfWeek?: number[];
+  repeatUntil?: string;
   isHoliday?: boolean;
 }
 
@@ -280,13 +293,29 @@ export interface RiskScore {
   indicators: RiskIndicator[];
 }
 
+export type DesignTheme = 'classic' | 'minimal' | 'editorial' | 'festive';
+export type LayoutFormat = 'standard' | 'compact' | 'executive';
+
 export interface UIPreferences {
   density: 'compact' | 'comfortable' | 'spacious';
   complexity: 'beginner' | 'intermediate' | 'advanced';
-  language: 'uk';
+  language: Language;
   notificationFrequency: 'minimal' | 'normal' | 'all';
   recommendationType: 'conservative' | 'balanced' | 'aggressive';
   automationLevel: 'manual' | 'assisted' | 'auto';
+  designTheme?: DesignTheme;
+  layoutFormat?: LayoutFormat;
+  festiveMode?: boolean;
+}
+
+export interface FeedbackEntry {
+  id: number;
+  kind: 'comment' | 'suggestion' | 'bug';
+  title: string;
+  message: string;
+  area: string;
+  resolved: boolean;
+  createdAt: string;
 }
 
 export interface UserProfile {
@@ -350,6 +379,7 @@ interface AppContextType {
   // Finance
   transactions: Transaction[];
   addTransaction: (t: Omit<Transaction, 'id'>) => void;
+  updateTransaction: (t: Transaction) => void;
   removeTransaction: (id: number) => void;
   financeAccounts: FinanceAccount[];
   addFinanceAccount: (acc: Omit<FinanceAccount, 'id'>) => FinanceAccount;
@@ -396,6 +426,12 @@ interface AppContextType {
   updateDayNote: (note: DayNote) => void;
   removeDayNote: (id: number) => void;
   upsertDailySummaryNote: (dateStr: string, note: Omit<DayNote, 'id' | 'date' | 'createdAt'>) => DayNote;
+
+  // Feedback
+  feedbackEntries: FeedbackEntry[];
+  addFeedback: (entry: Omit<FeedbackEntry, 'id' | 'resolved' | 'createdAt'>) => FeedbackEntry;
+  toggleFeedbackResolved: (id: number) => void;
+  removeFeedback: (id: number) => void;
 
   // Data
   clearData: (items: { tasks?: boolean; habits?: boolean; transactions?: boolean; goals?: boolean; all?: boolean }) => void;
@@ -464,6 +500,9 @@ const DEFAULT_UI: UIPreferences = {
   notificationFrequency: 'normal',
   recommendationType: 'balanced',
   automationLevel: 'assisted',
+  designTheme: 'classic',
+  layoutFormat: 'standard',
+  festiveMode: false,
 };
 
 export const DEFAULT_ANALYTICS_CONFIG: AnalyticsConfig = {
@@ -547,8 +586,9 @@ function generateRecommendations(
 
   const incompleteTasks = tasks.filter(t => !t.completed);
   const highPri = incompleteTasks.filter(t => t.priority === 'High');
-  const totalIncome = transactions.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
-  const totalExpenses = transactions.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+  const operatingUah = transactions.filter(t => (t.currency || 'UAH') === 'UAH' && !isInternalTransfer(t));
+  const totalIncome = operatingUah.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+  const totalExpenses = operatingUah.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
   const savingsRate = totalIncome > 0 ? ((totalIncome - totalExpenses) / totalIncome) * 100 : 0;
   const streakAtRisk = habits.filter(h => h.streak > 3 && !h.completedToday);
 
@@ -621,8 +661,9 @@ function calculateRiskScore(tasks: Task[], habits: Habit[], transactions: Transa
   const indicators: RiskIndicator[] = [];
   let total = 0;
 
-  const income = transactions.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
-  const expenses = transactions.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+  const operatingUah = transactions.filter(t => (t.currency || 'UAH') === 'UAH' && !isInternalTransfer(t));
+  const income = operatingUah.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+  const expenses = operatingUah.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
   const savingsRate = income > 0 ? ((income - expenses) / income) * 100 : 0;
   const finRisk = Math.max(0, Math.min(100, 100 - savingsRate * 2));
   indicators.push({
@@ -668,14 +709,52 @@ function calculateRiskScore(tasks: Task[], habits: Habit[], transactions: Transa
 
 // ─── Helper for recurring calendar events ─────────────────────────────────────
 
+function parseUtcDateMs(dateStr: string): number {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  if (!y || !m || !d) return NaN;
+  return Date.UTC(y, m - 1, d);
+}
+
+function getUtcDayOfWeek(dateStr: string): number {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  if (!y || !m || !d) return -1;
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+}
+
 export function eventMatchesDate(event: CalendarEvent, dateStr: string): boolean {
+  if (!event.date || !dateStr) return false;
   if (event.date === dateStr) return true;
-  if (event.recurrence === 'yearly') {
-    return event.date.slice(5) === dateStr.slice(5) && dateStr >= event.date;
+  const recurrence = event.recurrence || 'none';
+  if (recurrence === 'none') return false;
+  if (dateStr < event.date) return false;
+  if (event.repeatUntil && dateStr > event.repeatUntil) return false;
+
+  if (recurrence === 'daily') return true;
+
+  if (recurrence === 'every_n_days') {
+    const startMs = parseUtcDateMs(event.date);
+    const targetMs = parseUtcDateMs(dateStr);
+    if (Number.isNaN(startMs) || Number.isNaN(targetMs)) return false;
+    const diffDays = Math.round((targetMs - startMs) / 86400000);
+    const interval = Math.max(1, Number(event.repeatIntervalDays) || 2);
+    return diffDays >= 0 && diffDays % interval === 0;
   }
-  if (event.recurrence === 'monthly') {
-    return event.date.slice(8) === dateStr.slice(8) && dateStr >= event.date;
+
+  if (recurrence === 'weekly_days') {
+    const days = event.repeatDaysOfWeek && event.repeatDaysOfWeek.length > 0
+      ? event.repeatDaysOfWeek
+      : [getUtcDayOfWeek(event.date)];
+    return days.includes(getUtcDayOfWeek(dateStr));
   }
+
+  if (recurrence === 'yearly') {
+    return event.date.slice(5) === dateStr.slice(5);
+  }
+
+  if (recurrence === 'monthly') {
+    return event.date.slice(8) === dateStr.slice(8);
+  }
+
   return false;
 }
 
@@ -708,8 +787,10 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
   const [notificationPreferences, setNotificationPreferences, l13] = useSyncedState<NotificationPreferences>(backend, 'notif-prefs', () => DEFAULT_NOTIFICATION_PREFS);
   const [financeAccounts, setFinanceAccounts, l14] = useSyncedState<FinanceAccount[]>(backend, 'accounts', () => []);
   const [pomodoroSettings, setPomodoroSettings, l15] = useSyncedState<PomodoroSettings>(backend, 'pomodoro-settings', () => DEFAULT_POMODORO);
+  const { setLanguage } = useLanguage();
   const [pomodoroLogs, setPomodoroLogs, l16] = useSyncedState<PomodoroSessionLog[]>(backend, 'pomodoro-logs', () => []);
   const [dayNotes, setDayNotes, l17] = useSyncedState<DayNote[]>(backend, 'day-notes', () => []);
+  const [feedbackEntries, setFeedbackEntries, l18] = useSyncedState<FeedbackEntry[]>(backend, 'feedback', () => []);
 
   const transactionsRef = useRef(transactions);
   transactionsRef.current = transactions;
@@ -721,8 +802,9 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
   accountsRef.current = financeAccounts;
   const dayNotesRef = useRef(dayNotes);
   dayNotesRef.current = dayNotes;
+  const langInitializedRef = useRef(false);
 
-  const dataLoaded = l1 && l2 && l3 && l4 && l5 && l6 && l7 && l8 && l9 && l10 && l11 && l12 && l13 && l14 && l15 && l16 && l17;
+  const dataLoaded = l1 && l2 && l3 && l4 && l5 && l6 && l7 && l8 && l9 && l10 && l11 && l12 && l13 && l14 && l15 && l16 && l17 && l18;
 
   // ── Side effects ─────────────────────────────────────────────────────────────
 
@@ -730,6 +812,34 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
     document.documentElement.classList.toggle('dark', isDarkMode);
     localStorage.setItem('psos_dark', String(isDarkMode));
   }, [isDarkMode]);
+
+  useEffect(() => {
+    const theme = uiPreferences.designTheme || (uiPreferences.festiveMode ? 'festive' : 'classic');
+    const format = uiPreferences.layoutFormat || 'standard';
+    const density = uiPreferences.density || 'comfortable';
+    document.documentElement.setAttribute('data-design', theme);
+    document.documentElement.setAttribute('data-format', format);
+    document.documentElement.setAttribute('data-density', density);
+    document.documentElement.setAttribute('data-festive', String(Boolean(uiPreferences.festiveMode || theme === 'festive')));
+  }, [uiPreferences.designTheme, uiPreferences.layoutFormat, uiPreferences.density, uiPreferences.festiveMode]);
+
+  useEffect(() => {
+    if (!l2 || langInitializedRef.current) return;
+    langInitializedRef.current = true;
+    let storedLang: string | null = null;
+    try {
+      storedLang = localStorage.getItem('nexos_lang');
+    } catch {
+      storedLang = null;
+    }
+    if (storedLang && storedLang in LANGUAGES) {
+      if (uiPreferences.language !== storedLang) {
+        setUIPreferences(p => ({ ...p, language: storedLang as Language }));
+      }
+    } else if (uiPreferences.language && uiPreferences.language in LANGUAGES) {
+      setLanguage(uiPreferences.language);
+    }
+  }, [l2, uiPreferences.language, setLanguage]);
 
   useEffect(() => {
     if (!l8) return;
@@ -779,8 +889,13 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
   );
 
   const updateUIPreferences = useCallback(
-    (updates: Partial<UIPreferences>) => setUIPreferences(p => ({ ...p, ...updates, language: 'uk' })),
-    []
+    (updates: Partial<UIPreferences>) => {
+      if (updates.language && updates.language in LANGUAGES) {
+        setLanguage(updates.language);
+      }
+      setUIPreferences(p => ({ ...p, ...updates }));
+    },
+    [setLanguage]
   );
 
   const updateAnalyticsConfig = useCallback(
@@ -957,17 +1072,25 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
     setTransactions(next);
 
     const finPrefs = notifPrefsRef.current.categories.finance;
-    if (currency === 'UAH' && t.type === 'expense' && finPrefs.enabled && finPrefs.sub.budgetLimit) {
+    const monthPrefix = (t.date || toDateStr()).slice(0, 7);
+    if (currency === 'UAH' && t.type === 'expense' && !isInternalTransfer(newTx) && finPrefs.enabled && finPrefs.sub.budgetLimit) {
       const category = categoriesRef.current.find(c => c.name === t.category && (c.type || 'expense') === 'expense');
       if (category && category.limit > 0) {
         const catTotal = next
-          .filter(tx => (tx.currency || 'UAH') === 'UAH' && tx.type === 'expense' && tx.category === t.category)
+          .filter(
+            tx =>
+              (tx.currency || 'UAH') === 'UAH' &&
+              tx.type === 'expense' &&
+              !isInternalTransfer(tx) &&
+              tx.category === t.category &&
+              (tx.date || '').startsWith(monthPrefix)
+          )
           .reduce((sum, tx) => sum + tx.amount, 0);
         if (catTotal > category.limit) {
           addInternalNotification({
             type: 'critical',
             title: 'Бюджет перевищено',
-            message: `"${t.category}": ₴${catTotal.toLocaleString('uk')} з ₴${category.limit.toLocaleString('uk')}. Ліміт перевищено!`,
+            message: `"${t.category}" (${monthPrefix}): ₴${catTotal.toLocaleString('uk')} з ₴${category.limit.toLocaleString('uk')}. Ліміт перевищено!`,
             module: 'finance',
             action: { label: 'Переглянути', path: '/finance' },
           });
@@ -983,6 +1106,14 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
       params: { amount: t.amount, type: t.type, category: t.category, currency },
     });
   }, [logActivity, addInternalNotification]);
+
+  const updateTransaction = useCallback((updated: Transaction) => {
+    setTransactions(prev => {
+      const next = prev.map(tx => (tx.id === updated.id ? updated : tx));
+      transactionsRef.current = next;
+      return next;
+    });
+  }, []);
 
   const removeTransaction = useCallback((id: number) => {
     setTransactions(prev => {
@@ -1042,6 +1173,7 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
         currency: fromAcc.currency,
         accountId: fromAcc.id,
         note: `На рахунок ${toAcc.name}`,
+        isTransfer: true,
       });
       addTransaction({
         title: label,
@@ -1052,6 +1184,7 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
         currency: toAcc.currency,
         accountId: toAcc.id,
         note: `З рахунку ${fromAcc.name}`,
+        isTransfer: true,
       });
     },
     [addTransaction]
@@ -1117,6 +1250,7 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
         type: 'expense',
         category: 'Перенаправлення',
         date: toDateStr(),
+        isTransfer: true,
       });
     } else if (toId === 'balance' && fromId !== 'balance') {
       addTransaction({
@@ -1125,6 +1259,7 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
         type: 'income',
         category: 'Перенаправлення',
         date: toDateStr(),
+        isTransfer: true,
       });
     }
 
@@ -1332,6 +1467,35 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
     []
   );
 
+  const addFeedback = useCallback(
+    (entry: Omit<FeedbackEntry, 'id' | 'resolved' | 'createdAt'>): FeedbackEntry => {
+      const created: FeedbackEntry = {
+        ...entry,
+        id: newId(),
+        resolved: false,
+        createdAt: new Date().toISOString(),
+      };
+      setFeedbackEntries(prev => [created, ...prev]);
+      logActivity({
+        type: 'system',
+        title: `Відгук (${entry.kind === 'bug' ? 'Недолік' : entry.kind === 'suggestion' ? 'Пропозиція' : 'Коментар'}): ${entry.title}`,
+        description: entry.area,
+        module: 'system',
+        status: 'info',
+      });
+      return created;
+    },
+    [logActivity]
+  );
+
+  const toggleFeedbackResolved = useCallback((id: number) => {
+    setFeedbackEntries(prev => prev.map(item => (item.id === id ? { ...item, resolved: !item.resolved } : item)));
+  }, []);
+
+  const removeFeedback = useCallback((id: number) => {
+    setFeedbackEntries(prev => prev.filter(item => item.id !== id));
+  }, []);
+
   const clearData = useCallback((items: { tasks?: boolean; habits?: boolean; transactions?: boolean; goals?: boolean; all?: boolean }) => {
     if (items.all || items.tasks) { setTasks([]); setCalendarEvents([]); }
     if (items.all || items.habits) setHabits([]);
@@ -1343,6 +1507,7 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
       setBudgetCategories(DEFAULT_BUDGET_CATEGORIES);
       setDayNotes([]);
       setPomodoroLogs([]);
+      setFeedbackEntries([]);
     }
   }, []);
 
@@ -1357,7 +1522,7 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
       notificationPreferences, updateNotificationPreferences,
       tasks, toggleTask, completeTaskWithTime, addTask, updateTask, removeTask,
       habits, toggleHabit, addHabit, removeHabit,
-      transactions, addTransaction, removeTransaction,
+      transactions, addTransaction, updateTransaction, removeTransaction,
       financeAccounts, addFinanceAccount, updateFinanceAccount, removeFinanceAccount, transferBetweenAccounts, getAccountBalance,
       savingsGoals, addSavingsGoal, updateSavingsGoal, removeSavingsGoal, transferSavingsFunds,
       strategicGoals, addStrategicGoal, updateStrategicGoal, removeStrategicGoal,
@@ -1365,6 +1530,7 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
       calendarEvents, addCalendarEvent, updateCalendarEvent, toggleCalendarEvent, removeCalendarEvent,
       pomodoroSettings, updatePomodoroSettings, pomodoroLogs, recordPomodoroSession,
       dayNotes, addDayNote, updateDayNote, removeDayNote, upsertDailySummaryNote,
+      feedbackEntries, addFeedback, toggleFeedbackResolved, removeFeedback,
       clearData,
       activityLog, logActivity,
       notifications, markNotificationRead, markAllRead, dismissNotification, unreadCount,

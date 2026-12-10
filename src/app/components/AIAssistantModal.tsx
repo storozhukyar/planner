@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Camera,
   Check,
+  Crop,
   Loader2,
   Mic,
   MicOff,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Modal } from './Modal';
+import { ImageCropper } from './ImageCropper';
 import {
   CURRENCY_META,
   formatMoney,
@@ -121,7 +123,9 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
   const [agentAccountId, setAgentAccountId] = useState<string>('');
 
   // Receipt state
+  const [receiptOriginalUrl, setReceiptOriginalUrl] = useState('');
   const [receiptFilePreview, setReceiptFilePreview] = useState('');
+  const [receiptCropping, setReceiptCropping] = useState(false);
   const [receiptBase64, setReceiptBase64] = useState<{ base64: string; mimeType: string } | null>(null);
   const [receiptLoading, setReceiptLoading] = useState(false);
   const [receiptError, setReceiptError] = useState('');
@@ -130,7 +134,9 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Note photo state
+  const [noteOriginalUrl, setNoteOriginalUrl] = useState('');
   const [noteFilePreview, setNoteFilePreview] = useState('');
+  const [noteCropping, setNoteCropping] = useState(false);
   const [noteBase64, setNoteBase64] = useState<{ base64: string; mimeType: string } | null>(null);
   const [noteLoading, setNoteLoading] = useState(false);
   const [noteError, setNoteError] = useState('');
@@ -307,8 +313,10 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
     if (!file) return;
     setReceiptError('');
     setReceiptDraft(null);
+    setReceiptCropping(false);
     try {
       const processed = await fileToBase64Resized(file);
+      setReceiptOriginalUrl(processed.previewUrl);
       setReceiptFilePreview(processed.previewUrl);
       setReceiptBase64({ base64: processed.base64, mimeType: processed.mimeType });
     } catch (err) {
@@ -372,6 +380,8 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
     setReceiptDraft(null);
     setReceiptBase64(null);
     setReceiptFilePreview('');
+    setReceiptOriginalUrl('');
+    setReceiptCropping(false);
     onClose();
   };
 
@@ -380,8 +390,10 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
     if (!file) return;
     setNoteError('');
     setNoteDraft(null);
+    setNoteCropping(false);
     try {
       const processed = await fileToBase64Resized(file);
+      setNoteOriginalUrl(processed.previewUrl);
       setNoteFilePreview(processed.previewUrl);
       setNoteBase64({ base64: processed.base64, mimeType: processed.mimeType });
     } catch (err) {
@@ -510,6 +522,8 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
     setNoteDraft(null);
     setNoteBase64(null);
     setNoteFilePreview('');
+    setNoteOriginalUrl('');
+    setNoteCropping(false);
     onClose();
   };
 
@@ -793,8 +807,32 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
             </button>
 
             {receiptFilePreview && (
-              <div className="overflow-hidden rounded-2xl border border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-800">
-                <img src={receiptFilePreview} alt="Чек" className="max-h-44 w-full object-contain" />
+              <div className="space-y-2">
+                {receiptCropping && receiptOriginalUrl ? (
+                  <ImageCropper
+                    src={receiptOriginalUrl}
+                    onApply={cropped => {
+                      setReceiptFilePreview(cropped.previewUrl);
+                      setReceiptBase64({ base64: cropped.base64, mimeType: cropped.mimeType });
+                      setReceiptCropping(false);
+                      toast.success('Фрагмент чеку застосовано');
+                    }}
+                    onCancel={() => setReceiptCropping(false)}
+                  />
+                ) : (
+                  <div className="overflow-hidden rounded-2xl border border-gray-200 bg-gray-50 p-2 dark:border-gray-700 dark:bg-gray-800">
+                    <img src={receiptFilePreview} alt="Чек" className="max-h-48 w-full object-contain" />
+                    <div className="mt-2 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setReceiptCropping(true)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-blue-600 shadow-sm hover:bg-blue-50 dark:bg-gray-700 dark:text-blue-300"
+                      >
+                        <Crop size={13} /> Обрати частину фото
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1087,8 +1125,32 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
             </button>
 
             {noteFilePreview && (
-              <div className="overflow-hidden rounded-2xl border border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-800">
-                <img src={noteFilePreview} alt="Нотатка" className="max-h-44 w-full object-contain" />
+              <div className="space-y-2">
+                {noteCropping && noteOriginalUrl ? (
+                  <ImageCropper
+                    src={noteOriginalUrl}
+                    onApply={cropped => {
+                      setNoteFilePreview(cropped.previewUrl);
+                      setNoteBase64({ base64: cropped.base64, mimeType: cropped.mimeType });
+                      setNoteCropping(false);
+                      toast.success('Фрагмент нотатки застосовано');
+                    }}
+                    onCancel={() => setNoteCropping(false)}
+                  />
+                ) : (
+                  <div className="overflow-hidden rounded-2xl border border-gray-200 bg-gray-50 p-2 dark:border-gray-700 dark:bg-gray-800">
+                    <img src={noteFilePreview} alt="Нотатка" className="max-h-48 w-full object-contain" />
+                    <div className="mt-2 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setNoteCropping(true)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-purple-600 shadow-sm hover:bg-purple-50 dark:bg-gray-700 dark:text-purple-300"
+                      >
+                        <Crop size={13} /> Обрати частину фото
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 

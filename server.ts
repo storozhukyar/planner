@@ -485,8 +485,8 @@ async function createApp() {
         config: {
           systemInstruction:
             'Ти — старший аналітик персональної ефективності та фінансів у системі NEXOS. ' +
-            'Проаналізуй реальні метрики користувача, зокрема нотатки результатів дня, нотатки з блокнота, сесії Pomodoro, рахунки в різних валютах та стратегічні цілі. ' +
-            'Вияви критичні точки, перевитрати, прогалини у плануванні, ризики вигорання або застій у стратегічних цілях. ' +
+            'Проаналізуй реальні метрики користувача, зокрема порівняння з минулим періодом (historicalComparison), нотатки результатів дня, нотатки з блокнота, сесії Pomodoro, рахунки в різних валютах та стратегічні цілі. ' +
+            'Надай: (1) індекс та резюме стану, (2) критичні точки, (3) оптимізацію бюджету, (4) покращення планування, (5) 7-денний план дій, (6) глибоку аналітику минулого періоду (historicalAnalysis — що змінилось у доходах, витратах, звичках і задачах порівняно з минулим місяцем/тижнем), (7) конкретні пропозиції покращення системи (systemProposals), (8) стратегічні напрямки розвитку з порадами та кроками (strategicDirections). ' +
             'Спирайся виключно на передані дані, не вигадуй неіснуючих цифр. Уся відповідь українською мовою.',
           responseMimeType: 'application/json',
           responseSchema: {
@@ -540,6 +540,32 @@ async function createApp() {
                 type: Type.ARRAY,
                 items: { type: Type.STRING },
               },
+              historicalAnalysis: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: '3-5 висновків про динаміку порівняно з минулим періодом (фінанси, звички, задачі)',
+              },
+              systemProposals: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: '3-5 практичних пропозицій щодо перебудови процесів, категорій чи звичок',
+              },
+              strategicDirections: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    horizon: { type: Type.STRING, description: 'Наприклад: 1 місяць, Квартал, Пів року' },
+                    rationale: { type: Type.STRING },
+                    actions: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                    },
+                  },
+                  required: ['title', 'horizon', 'rationale', 'actions'],
+                },
+              },
               recommendations: {
                 type: Type.ARRAY,
                 items: {
@@ -562,6 +588,9 @@ async function createApp() {
               'budgetOptimizations',
               'planningImprovements',
               'actionPlan7Days',
+              'historicalAnalysis',
+              'systemProposals',
+              'strategicDirections',
               'recommendations',
             ],
           },

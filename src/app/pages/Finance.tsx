@@ -19,16 +19,19 @@ import {
   Sparkles,
   Loader2,
   Check,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Modal } from '../components/Modal';
 import { AIAssistantModal } from '../components/AIAssistantModal';
+import { StatementImportModal } from '../components/StatementImportModal';
 import { EmojiPicker } from '../components/EmojiPicker';
 import { Watermark } from '../components/Watermark';
 import { HelpTip } from '../components/HelpTip';
 import {
   CURRENCY_META,
   formatMoney,
+  isInternalTransfer,
   useAppContext,
   type BudgetCategory,
   type CurrencyCode,
@@ -47,6 +50,7 @@ export function Finance() {
   const {
     transactions,
     addTransaction,
+    updateTransaction,
     removeTransaction,
     financeAccounts,
     addFinanceAccount,
@@ -69,6 +73,8 @@ export function Finance() {
   } = useAppContext();
 
   const [txOpen, setTxOpen] = useState(false);
+  const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const [goalOpen, setGoalOpen] = useState(false);
   const [editingSavingsGoal, setEditingSavingsGoal] = useState<SavingsGoal | null>(null);
   const [categoryOpen, setCategoryOpen] = useState(false);
@@ -132,6 +138,7 @@ export function Finance() {
     category: '',
     currency: 'UAH' as CurrencyCode,
     accountId: '',
+    date: toDateStr(),
     note: '',
   });
   const [newTxItems, setNewTxItems] = useState<TransactionItem[]>([]);
@@ -158,17 +165,23 @@ export function Finance() {
     strategicLink: '',
   });
 
-  // UAH headline stats + per-currency totals across accounts & unassigned transactions
+  const currentMonthPrefix = toDateStr().slice(0, 7);
+
+  // Operating UAH stats exclude internal account transfers & reserve redirects
   const uahTransactions = useMemo(
     () => transactions.filter(item => (item.currency || 'UAH') === 'UAH'),
     [transactions]
   );
-  const income = uahTransactions.filter(item => item.type === 'income').reduce((sum, item) => sum + item.amount, 0);
-  const expenses = uahTransactions.filter(item => item.type === 'expense').reduce((sum, item) => sum + item.amount, 0);
-  const balance = income - expenses;
+  const operatingUahTransactions = useMemo(
+    () => uahTransactions.filter(item => !isInternalTransfer(item)),
+    [uahTransactions]
+  );
+  const income = operatingUahTransactions.filter(item => item.type === 'income').reduce((sum, item) => sum + item.amount, 0);
+  const expenses = operatingUahTransactions.filter(item => item.type === 'expense').reduce((sum, item) => sum + item.amount, 0);
+  const operatingNet = income - expenses;
   const totalReserves = savingsGoals.reduce((sum, g) => sum + g.current, 0);
   const totalTargetReserves = savingsGoals.reduce((sum, g) => sum + g.target, 0);
-  const savingsRate = income > 0 ? Math.round((balance / income) * 100) : 0;
+  const savingsRate = income > 0 ? Math.round((operatingNet / income) * 100) : 0;
 
   const currencyBalances = useMemo(() => {
     const map: Record<CurrencyCode, number> = { UAH: 0, USD: 0, EUR: 0, PLN: 0, GBP: 0 };
@@ -220,23 +233,67 @@ export function Finance() {
 
   const splitStats = useMemo(() => {
     const cur = txCurrencyFilter === 'all' ? 'UAH' : txCurrencyFilter;
-    const relevant = filteredTransactions.filter(tx => (tx.currency || 'UAH') === cur);
-    const inc = relevant.filter(tx => tx.type === 'income').reduce((s, t) => s + t.amount, 0);
-    const exp = relevant.filter(tx => tx.type === 'expense').reduce((s, t) => s + t.amount, 0);
+    const operatingRelevant = filteredTransactions.filter(
+      tx => (tx.currency || 'UAH') === cur && !isInternalTransfer(tx)
+    );
+    const inc = operatingRelevant.filter(tx => tx.type === 'income').reduce((s, t) => s + t.amount, 0);
+    const exp = operatingRelevant.filter(tx => tx.type === 'expense').reduce((s, t) => s + t.amount, 0);
+    const transferCount = filteredTransactions.filter(tx => isInternalTransfer(tx)).length;
     return {
       currency: cur,
       incomeTotal: inc,
       expenseTotal: exp,
       incomeCount: filteredTransactions.filter(t => t.type === 'income').length,
       expenseCount: filteredTransactions.filter(t => t.type === 'expense').length,
+      transferCount,
     };
   }, [filteredTransactions, txCurrencyFilter]);
 
   const spentFor = (name: string, type: 'income' | 'expense' = 'expense') =>
-    uahTransactions.filter(item => item.type === type && item.category === name).reduce((sum, item) => sum + item.amount, 0);
+    operatingUahTransactions
+      .filter(
+        item =>
+          item.type === type &&
+          item.category === name &&
+          (item.date || '').startsWith(currentMonthPrefix)
+      )
+      .reduce((sum, item) => sum + item.amount, 0);
 
   const categoriesForType = (type: 'income' | 'expense') =>
     budgetCategories.filter(category => (category.type || 'expense') === type);
+
+  const openCreateTx = () => {
+    setEditingTx(null);
+    setNewTx({
+      title: '',
+      amount: '',
+      type: 'expense',
+      category: '',
+      currency: 'UAH',
+      accountId: '',
+      date: toDateStr(),
+      note: '',
+    });
+    setNewTxItems([]);
+    setTxOpen(true);
+  };
+
+  const openEditTx = (tx: Transaction) => {
+    setEditingTx(tx);
+    setNewTx({
+      title: tx.title,
+      amount: String(tx.amount),
+      type: tx.type,
+      category: tx.category,
+      currency: tx.currency || 'UAH',
+      accountId: tx.accountId ? String(tx.accountId) : '',
+      date: tx.date || toDateStr(),
+      note: tx.note || '',
+    });
+    setNewTxItems(tx.items ? [...tx.items] : []);
+    setSelectedTx(null);
+    setTxOpen(true);
+  };
 
   const saveTransaction = () => {
     const cleanItems = newTxItems.filter(it => it.name.trim() && it.price >= 0);
@@ -244,18 +301,26 @@ export function Finance() {
     const amount = Number(newTx.amount) || itemsSum;
     if (!newTx.title.trim() || !amount || amount <= 0) return;
     const acc = newTx.accountId ? financeAccounts.find(a => String(a.id) === newTx.accountId) : undefined;
-    addTransaction({
+    const payload = {
       title: newTx.title.trim(),
-      amount,
+      amount: Math.round(amount * 100) / 100,
       type: newTx.type,
       category: newTx.category || (newTx.type === 'income' ? 'Інший дохід' : 'Без категорії'),
-      date: toDateStr(),
-      currency: newTx.currency || acc?.currency || 'UAH',
+      date: newTx.date || toDateStr(),
+      currency: acc ? acc.currency : newTx.currency || 'UAH',
       accountId: acc?.id,
       items: cleanItems.length > 0 ? cleanItems : undefined,
       note: newTx.note.trim() || undefined,
-    });
-    setNewTx({ title: '', amount: '', type: 'expense', category: '', currency: 'UAH', accountId: '', note: '' });
+    };
+    if (editingTx) {
+      updateTransaction({ ...editingTx, ...payload });
+      toast.success('Операцію оновлено');
+    } else {
+      addTransaction(payload);
+      toast.success('Операцію збережено');
+    }
+    setEditingTx(null);
+    setNewTx({ title: '', amount: '', type: 'expense', category: '', currency: 'UAH', accountId: '', date: toDateStr(), note: '' });
     setNewTxItems([]);
     setTxOpen(false);
   };
@@ -476,45 +541,51 @@ export function Finance() {
   const allCategoryNames = Array.from(new Set(transactions.map(t => t.category))).filter(Boolean);
 
   return (
-    <div className="min-h-full bg-[#f8fafc] pb-28 dark:bg-[#121212] lg:pb-12">
+    <div className="min-h-full pb-28 lg:pb-12">
       <div className="mx-auto max-w-6xl p-5 lg:p-8">
         <header className="mb-5 mt-2 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-gray-900 dark:text-white lg:text-3xl">Фінанси</h1>
-              <p className="text-sm text-gray-500">Рахунки (картки, готівка, валюти), бюджет, резерви та деталізація чеків</p>
+              <p className="text-sm text-gray-500">Рахунки (картки, готівка, валюти), бюджет, резерви та імпорт виписок</p>
             </div>
             <HelpTip
               title="Модуль фінансів"
-              description="Керуйте окремими картками, готівкою та валютами (UAH, USD, EUR, PLN, GBP без автоконвертації), аналізуйте деталізовані чеки та фільтруйте операції."
+              description="Керуйте окремими картками, готівкою та валютами (UAH, USD, EUR, PLN, GBP без автоконвертації), імпортуйте виписки з Excel/CSV та аналізуйте деталізовані чеки."
               tips={[
                 'Створіть окремі рахунки за картками, готівкою й валютами у блоці «Рахунки та валюти».',
-                'Натисніть на будь-яку операцію, щоб побачити деталізацію товарів із чеку.',
+                'Використовуйте «Імпорт» для завантаження банківської виписки Excel/CSV із звіркою залишку.',
               ]}
             />
           </div>
           <div className="flex flex-wrap gap-2">
             <button
+              onClick={() => setImportOpen(true)}
+              className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 text-xs font-bold text-indigo-700 shadow-sm hover:bg-indigo-100 dark:border-indigo-900/40 dark:bg-indigo-900/25 dark:text-indigo-300"
+            >
+              <FileSpreadsheet size={14} /> Імпорт
+            </button>
+            <button
               onClick={() => setReceiptOpen(true)}
-              className="flex h-10 items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-emerald-700 shadow-sm hover:bg-emerald-100 dark:border-emerald-900/40 dark:bg-emerald-900/25 dark:text-emerald-300"
+              className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-emerald-700 shadow-sm hover:bg-emerald-100 dark:border-emerald-900/40 dark:bg-emerald-900/25 dark:text-emerald-300"
             >
               <Receipt size={14} /> Скан чеку
             </button>
             <button
               onClick={() => openTransferModal()}
-              className="flex h-10 items-center gap-1.5 rounded-xl bg-emerald-50 px-3 text-xs font-bold text-emerald-700 shadow-sm hover:bg-emerald-100 dark:bg-emerald-900/25 dark:text-emerald-300"
+              className="flex min-h-[40px] items-center gap-1.5 rounded-xl bg-emerald-50 px-3 text-xs font-bold text-emerald-700 shadow-sm hover:bg-emerald-100 dark:bg-emerald-900/25 dark:text-emerald-300"
             >
               <ArrowLeftRight size={14} /> У резерв
             </button>
             <button
               onClick={openCreateAccount}
-              className="flex h-10 items-center gap-1.5 rounded-xl bg-white px-3 text-xs font-bold text-indigo-600 shadow-sm hover:bg-indigo-50 dark:bg-gray-800 dark:text-indigo-400"
+              className="flex min-h-[40px] items-center gap-1.5 rounded-xl bg-white px-3 text-xs font-bold text-indigo-600 shadow-sm hover:bg-indigo-50 dark:bg-gray-800 dark:text-indigo-400"
             >
               <CreditCard size={14} /> + Рахунок
             </button>
             <button
-              onClick={() => setTxOpen(true)}
-              className="flex h-10 items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 text-xs font-bold text-white shadow-sm hover:bg-blue-700"
+              onClick={openCreateTx}
+              className="flex min-h-[40px] items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 text-xs font-bold text-white shadow-sm hover:bg-blue-700"
             >
               <Plus size={15} /> Операція
             </button>
@@ -534,7 +605,7 @@ export function Finance() {
               </button>
               <p className="mb-1 text-[11px] font-bold uppercase tracking-wider text-gray-400">Доступний баланс (UAH)</p>
               <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-                <h2 className="text-3xl font-bold sm:text-4xl">{formatMoney(currencyBalances.UAH || balance, 'UAH')}</h2>
+                <h2 className="text-3xl font-bold sm:text-4xl">{formatMoney(currencyBalances.UAH, 'UAH')}</h2>
                 <span className="rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-bold text-blue-300">
                   У резервах: ₴{totalReserves.toLocaleString('uk')}
                 </span>
@@ -730,10 +801,12 @@ export function Finance() {
             <section>
               <div className="mb-3 flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-bold text-gray-900 dark:text-white">Категорії витрат</h3>
+                  <h3 className="text-sm font-bold text-gray-900 dark:text-white">
+                    Категорії витрат <span className="text-[11px] font-normal text-gray-400">({currentMonthPrefix})</span>
+                  </h3>
                   <HelpTip
                     title="Категорії витрат"
-                    description="Додавайте власні категорії або дозвольте ШІ створювати нові автоматично під час розбору чеків та нотаток."
+                    description="Показує операційні витрати за поточний місяць (без внутрішніх переказів). ШІ може створювати нові категорії автоматично."
                   />
                 </div>
                 <div className="flex items-center gap-2.5">
@@ -836,7 +909,9 @@ export function Finance() {
             <section>
               <div className="mb-3 flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-bold text-gray-900 dark:text-white">Категорії доходів</h3>
+                  <h3 className="text-sm font-bold text-gray-900 dark:text-white">
+                    Категорії доходів <span className="text-[11px] font-normal text-gray-400">({currentMonthPrefix})</span>
+                  </h3>
                 </div>
                 <button onClick={() => openCategoryCreate('income')} className="text-xs font-bold text-emerald-600 hover:underline">
                   + Додати
@@ -896,7 +971,7 @@ export function Finance() {
             <section>
               <div className="mb-3 flex items-center justify-between">
                 <h3 className="text-sm font-bold text-gray-900 dark:text-white">Операції ({filteredTransactions.length})</h3>
-                <button onClick={() => setTxOpen(true)} className="text-xs font-bold text-blue-600">
+                <button onClick={openCreateTx} className="text-xs font-bold text-blue-600">
                   + Додати
                 </button>
               </div>
@@ -936,7 +1011,7 @@ export function Finance() {
               <div className="mb-3 grid grid-cols-2 gap-2">
                 <div className="rounded-xl border border-emerald-100 bg-emerald-50/70 px-3 py-2 dark:border-emerald-900/30 dark:bg-emerald-900/15">
                   <p className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-400">
-                    Дохідні ({splitStats.currency})
+                    Операційні доходи ({splitStats.currency})
                   </p>
                   <p className="text-sm font-black text-emerald-700 dark:text-emerald-300">
                     +{formatMoney(splitStats.incomeTotal, splitStats.currency)}
@@ -944,13 +1019,18 @@ export function Finance() {
                 </div>
                 <div className="rounded-xl border border-rose-100 bg-rose-50/70 px-3 py-2 dark:border-rose-900/30 dark:bg-rose-900/15">
                   <p className="text-[10px] font-bold uppercase text-rose-700 dark:text-rose-400">
-                    Витратні ({splitStats.currency})
+                    Операційні витрати ({splitStats.currency})
                   </p>
                   <p className="text-sm font-black text-rose-700 dark:text-rose-300">
                     -{formatMoney(splitStats.expenseTotal, splitStats.currency)}
                   </p>
                 </div>
               </div>
+              {splitStats.transferCount > 0 && (
+                <p className="mb-2 text-[10px] text-gray-400">
+                  Внутрішніх переказів ({splitStats.transferCount}) виключено з операційних сум доходів та витрат.
+                </p>
+              )}
 
               {/* Search & filters */}
               <div className="mb-3 space-y-2 rounded-2xl border border-gray-100 bg-white p-3 dark:border-gray-700/50 dark:bg-gray-800">
@@ -1020,6 +1100,11 @@ export function Finance() {
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
                             <p className="truncate text-sm font-bold text-gray-900 dark:text-white">{item.title}</p>
+                            {isInternalTransfer(item) && (
+                              <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-700 dark:text-slate-300">
+                                Переказ
+                              </span>
+                            )}
                             {item.items && item.items.length > 0 && (
                               <span className="shrink-0 rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">
                                 🧾 {item.items.length} поз.
@@ -1112,28 +1197,45 @@ export function Finance() {
               </p>
             )}
 
-            <button
-              type="button"
-              onClick={() => {
-                removeTransaction(selectedTx.id);
-                setSelectedTx(null);
-                toast.success('Операцію видалено');
-              }}
-              className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-rose-50 py-3 text-xs font-bold text-rose-600 hover:bg-rose-100 dark:bg-rose-900/20"
-            >
-              <Trash2 size={14} /> Видалити операцію
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => openEditTx(selectedTx)}
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-blue-50 py-3 text-xs font-bold text-blue-600 hover:bg-blue-100 dark:bg-blue-900/20 dark:text-blue-300"
+              >
+                <Pencil size={14} /> Редагувати
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  removeTransaction(selectedTx.id);
+                  setSelectedTx(null);
+                  toast.success('Операцію видалено');
+                }}
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-rose-50 py-3 text-xs font-bold text-rose-600 hover:bg-rose-100 dark:bg-rose-900/20"
+              >
+                <Trash2 size={14} /> Видалити
+              </button>
+            </div>
           </div>
         )}
       </Modal>
 
-      {/* New Transaction Modal */}
-      <Modal isOpen={txOpen} onClose={() => setTxOpen(false)} title="Нова операція">
+      {/* New / Edit Transaction Modal */}
+      <Modal
+        isOpen={txOpen}
+        onClose={() => {
+          setTxOpen(false);
+          setEditingTx(null);
+        }}
+        title={editingTx ? 'Редагувати операцію' : 'Нова операція'}
+      >
         <div className="space-y-4">
           <div className="flex rounded-xl bg-gray-100 p-1 dark:bg-gray-700">
             {([['expense', 'Витрата'], ['income', 'Дохід']] as const).map(([key, label]) => (
               <button
                 key={key}
+                type="button"
                 onClick={() => setNewTx(current => ({ ...current, type: key, category: '' }))}
                 className={`flex-1 rounded-lg py-2 text-sm font-bold ${newTx.type === key ? 'bg-white shadow-sm dark:bg-gray-600' : 'text-gray-500'}`}
               >
@@ -1160,13 +1262,21 @@ export function Finance() {
             <select
               value={newTx.currency}
               onChange={event => setNewTx(current => ({ ...current, currency: event.target.value as CurrencyCode }))}
-              className="rounded-xl bg-gray-50 p-3 text-xs font-bold text-gray-900 dark:bg-gray-800 dark:text-white"
+              disabled={Boolean(newTx.accountId)}
+              className="rounded-xl bg-gray-50 p-3 text-xs font-bold text-gray-900 disabled:opacity-60 dark:bg-gray-800 dark:text-white"
             >
               {CURRENCIES.map(cur => (
                 <option key={cur} value={cur}>{CURRENCY_META[cur].symbol} {cur}</option>
               ))}
             </select>
           </div>
+
+          <input
+            type="date"
+            value={newTx.date}
+            onChange={event => setNewTx(current => ({ ...current, date: event.target.value }))}
+            className="w-full rounded-xl bg-gray-50 p-3 text-sm text-gray-900 dark:bg-gray-800 dark:text-white"
+          />
 
           {financeAccounts.length > 0 && (
             <select
@@ -1653,7 +1763,7 @@ export function Finance() {
               onChange={e => setTransferForm(f => ({ ...f, fromId: e.target.value }))}
               className="mt-1.5 w-full rounded-xl bg-gray-50 p-3 text-sm font-normal text-gray-900 dark:bg-gray-800 dark:text-white"
             >
-              <option value="balance">💳 Вільний баланс (₴{balance.toLocaleString('uk')})</option>
+              <option value="balance">💳 Вільний баланс ({formatMoney(currencyBalances.UAH, 'UAH')})</option>
               {savingsGoals.map(g => (
                 <option key={g.id} value={g.id}>
                   {g.icon} {g.title} (₴{g.current.toLocaleString('uk')})
@@ -1669,7 +1779,7 @@ export function Finance() {
               onChange={e => setTransferForm(f => ({ ...f, toId: e.target.value }))}
               className="mt-1.5 w-full rounded-xl bg-gray-50 p-3 text-sm font-normal text-gray-900 dark:bg-gray-800 dark:text-white"
             >
-              <option value="balance">💳 Вільний баланс (₴{balance.toLocaleString('uk')})</option>
+              <option value="balance">💳 Вільний баланс ({formatMoney(currencyBalances.UAH, 'UAH')})</option>
               {savingsGoals.map(g => (
                 <option key={g.id} value={g.id}>
                   {g.icon} {g.title} (₴{g.current.toLocaleString('uk')} / ₴{g.target.toLocaleString('uk')})
@@ -1708,6 +1818,7 @@ export function Finance() {
       </Modal>
 
       <AIAssistantModal isOpen={receiptOpen} onClose={() => setReceiptOpen(false)} initialTab="receipt" />
+      <StatementImportModal isOpen={importOpen} onClose={() => setImportOpen(false)} />
 
       <Modal isOpen={aiFinOpen} onClose={() => setAiFinOpen(false)} title="ШІ-оптимізація бюджету">
         {aiFinLoading ? (

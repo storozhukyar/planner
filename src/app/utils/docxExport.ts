@@ -12,6 +12,8 @@ import {
   TextRun,
   WidthType,
 } from 'docx';
+import { subMonths } from 'date-fns';
+import { CURRENCY_META, isInternalTransfer, type CurrencyCode } from '../context/AppContext';
 import type { AIAnalyticsAudit, SystemSnapshotInput } from '../ai/nexosAi';
 import { habitAnalytics, monthlyStats, weeklyStats } from './stats';
 
@@ -109,12 +111,32 @@ export async function generateAnalyticsDocxBlob(
   const month = monthlyStats(tasks);
   const hStats = habitAnalytics(habits);
 
-  const income = transactions.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
-  const expenses = transactions.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+  const uahOperating = transactions.filter(t => (t.currency || 'UAH') === 'UAH' && !isInternalTransfer(t));
+  const income = uahOperating.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+  const expenses = uahOperating.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
   const balance = income - expenses;
   const totalReserves = savingsGoals.reduce((s, g) => s + g.current, 0);
 
   const currentMonth = todayStr.slice(0, 7);
+  const prevDate = subMonths(new Date(`${todayStr}T12:00:00`), 1);
+  const prevMonth = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}`;
+
+  const curMonthInc = uahOperating.filter(t => t.type === 'income' && t.date?.startsWith(currentMonth)).reduce((s, t) => s + t.amount, 0);
+  const prevMonthInc = uahOperating.filter(t => t.type === 'income' && t.date?.startsWith(prevMonth)).reduce((s, t) => s + t.amount, 0);
+  const curMonthExp = uahOperating.filter(t => t.type === 'expense' && t.date?.startsWith(currentMonth)).reduce((s, t) => s + t.amount, 0);
+  const prevMonthExp = uahOperating.filter(t => t.type === 'expense' && t.date?.startsWith(prevMonth)).reduce((s, t) => s + t.amount, 0);
+  const curTasksDone = tasks.filter(t => t.completed && (t.date || '').startsWith(currentMonth)).length;
+  const prevTasksDone = tasks.filter(t => t.completed && (t.date || '').startsWith(prevMonth)).length;
+
+  const foreignTotals = (['USD', 'EUR', 'PLN', 'GBP'] as CurrencyCode[])
+    .map(cur => {
+      const list = transactions.filter(t => (t.currency || 'UAH') === cur && !isInternalTransfer(t));
+      const inc = list.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+      const exp = list.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+      return { cur, inc, exp, net: inc - exp };
+    })
+    .filter(row => row.inc > 0 || row.exp > 0);
+
   const expenseCategories = budgetCategories.filter(c => (c.type || 'expense') === 'expense');
 
   const severityLabel: Record<string, string> = {
@@ -155,6 +177,13 @@ export async function generateAnalyticsDocxBlob(
     children.push(bodyParagraph(`${aiAudit.healthScore}/100`, 'Оцінка стану системи (ШІ): '));
     children.push(bodyParagraph(aiAudit.executiveSummary));
 
+    if (aiAudit.historicalAnalysis && aiAudit.historicalAnalysis.length > 0) {
+      children.push(heading('Аналітика минулих періодів (ШІ)', HeadingLevel.HEADING_2));
+      aiAudit.historicalAnalysis.forEach(item => {
+        children.push(bulletParagraph(item));
+      });
+    }
+
     if (aiAudit.criticalPoints.length > 0) {
       children.push(heading('Критичні точки та недоліки', HeadingLevel.HEADING_2));
       aiAudit.criticalPoints.forEach(cp => {
@@ -164,6 +193,20 @@ export async function generateAnalyticsDocxBlob(
             `[${severityLabel[cp.severity] || cp.severity}] ${cp.title}: `
           )
         );
+      });
+    }
+
+    if (aiAudit.systemProposals && aiAudit.systemProposals.length > 0) {
+      children.push(heading('Пропозиції ШІ для розвитку системи', HeadingLevel.HEADING_2));
+      aiAudit.systemProposals.forEach(prop => {
+        children.push(bulletParagraph(prop));
+      });
+    }
+
+    if (aiAudit.strategicDirections && aiAudit.strategicDirections.length > 0) {
+      children.push(heading('Стратегічні напрямки та поради', HeadingLevel.HEADING_2));
+      aiAudit.strategicDirections.forEach(dir => {
+        children.push(bulletParagraph(`${dir.rationale}${dir.actions?.length ? ` Кроки: ${dir.actions.join('; ')}` : ''}`, `${dir.title} (${dir.horizon}): `));
       });
     }
 
@@ -206,6 +249,40 @@ export async function generateAnalyticsDocxBlob(
       children.push(bulletParagraph(`${ind.value}% (${ind.description})`, `${ind.label}: `));
     });
   }
+
+  // ── 1Б. Порівняння з минулим періодом ──
+  children.push(heading('Порівняння поточного та минулого місяця', HeadingLevel.HEADING_2));
+  children.push(
+    makeTable(
+      ['Показник', `Минулий (${prevMonth})`, `Поточний (${currentMonth})`, 'Зміна'],
+      [
+        [
+          'Операційні доходи (UAH)',
+          `₴${prevMonthInc.toLocaleString('uk')}`,
+          `₴${curMonthInc.toLocaleString('uk')}`,
+          `${curMonthInc - prevMonthInc >= 0 ? '+' : ''}₴${(curMonthInc - prevMonthInc).toLocaleString('uk')}`,
+        ],
+        [
+          'Операційні витрати (UAH)',
+          `₴${prevMonthExp.toLocaleString('uk')}`,
+          `₴${curMonthExp.toLocaleString('uk')}`,
+          `${curMonthExp - prevMonthExp >= 0 ? '+' : ''}₴${(curMonthExp - prevMonthExp).toLocaleString('uk')}`,
+        ],
+        [
+          'Виконано задач',
+          String(prevTasksDone),
+          String(curTasksDone),
+          `${curTasksDone - prevTasksDone >= 0 ? '+' : ''}${curTasksDone - prevTasksDone}`,
+        ],
+        [
+          'Дисципліна звичок (7 дн.)',
+          `${hStats.prevRate7d}%`,
+          `${hStats.overallRate7d}%`,
+          `${hStats.deltaPercent >= 0 ? '+' : ''}${hStats.deltaPercent}%`,
+        ],
+      ]
+    )
+  );
 
   // ── 2. Продуктивність задач ──
   children.push(heading('2. Продуктивність задач та фокус', HeadingLevel.HEADING_1));
@@ -256,19 +333,37 @@ export async function generateAnalyticsDocxBlob(
   }
 
   // ── 4. Фінанси ──
-  children.push(heading('4. Фінанси, категорії витрат та резерви', HeadingLevel.HEADING_1));
+  children.push(heading('4. Фінанси, категорії витрат та резерви (UAH, без внутрішніх переказів)', HeadingLevel.HEADING_1));
   children.push(
     bodyParagraph(
-      `Доходи: ₴${income.toLocaleString('uk')} · Витрати: ₴${expenses.toLocaleString('uk')} · Баланс: ₴${balance.toLocaleString('uk')} · Резерви: ₴${totalReserves.toLocaleString('uk')}`
+      `Операційні доходи: ₴${income.toLocaleString('uk')} · Операційні витрати: ₴${expenses.toLocaleString('uk')} · Чистий потік: ₴${balance.toLocaleString('uk')} · Резерви: ₴${totalReserves.toLocaleString('uk')}`
     )
   );
+
+  if (foreignTotals.length > 0) {
+    children.push(heading('Операції в іноземних валютах (без конвертації)', HeadingLevel.HEADING_2));
+    children.push(
+      makeTable(
+        ['Валюта', 'Доходи', 'Витрати', 'Чистий результат'],
+        foreignTotals.map(f => {
+          const sym = CURRENCY_META[f.cur].symbol;
+          return [
+            f.cur,
+            `${sym}${f.inc.toLocaleString('uk')}`,
+            `${sym}${f.exp.toLocaleString('uk')}`,
+            `${sym}${f.net.toLocaleString('uk')}`,
+          ];
+        })
+      )
+    );
+  }
 
   if (expenseCategories.length > 0) {
     children.push(
       makeTable(
         ['Категорія витрат', 'Витрачено цього місяця', 'Місячний ліміт', 'Стан'],
         expenseCategories.map(cat => {
-          const spentMonth = transactions
+          const spentMonth = uahOperating
             .filter(t => t.type === 'expense' && t.category === cat.name && t.date?.startsWith(currentMonth))
             .reduce((s, t) => s + t.amount, 0);
           const status =

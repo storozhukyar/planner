@@ -7,19 +7,20 @@ import {
   SkipForward, Sparkles, NotebookPen, Loader2
 } from 'lucide-react';
 import { addDays, format } from 'date-fns';
-import { uk } from 'date-fns/locale';
 import { toast } from 'sonner';
 import { Modal } from '../components/Modal';
 import { EmojiPicker } from '../components/EmojiPicker';
 import { HelpTip } from '../components/HelpTip';
 import {
   DEFAULT_POMODORO,
+  isInternalTransfer,
   useAppContext,
   type PomodoroSettings,
   type Recommendation,
   type RiskLevel,
   type Task,
 } from '../context/AppContext';
+import { useLanguage } from '../i18n/LanguageContext';
 import { useNavigate } from 'react-router';
 import { Watermark } from '../components/Watermark';
 import { toDateStr } from '../utils/date';
@@ -58,6 +59,7 @@ function playPomodoroChime() {
 
 function FocusTimer() {
   const { pomodoroSettings, updatePomodoroSettings, pomodoroLogs, recordPomodoroSession } = useAppContext();
+  const { t } = useLanguage();
   const settings = pomodoroSettings || DEFAULT_POMODORO;
 
   const [phase, setPhase] = useState<PomodoroPhase>('focus');
@@ -147,7 +149,33 @@ function FocusTimer() {
 
   return (
     <div className="bg-white dark:bg-gray-800 rounded-[24px] p-4 shadow-sm border border-gray-100 dark:border-gray-700/50">
-      <div className="flex items-center gap-3">
+      {/* Top Bar — always readable and >=44px touch target on mobile */}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Brain size={16} className="text-blue-600" />
+          <h3 className="text-sm font-bold text-gray-900 dark:text-white">Помодоро-таймер</h3>
+          <HelpTip
+            title="Таймер Помодоро"
+            description="Налаштовуйте тривалість фокус-сесій, короткої та довгої перерви під ваш ритм роботи."
+            tips={[
+              'Оберіть пресет (25/5, 50/10, 15/3) або вкажіть власний час у налаштуваннях.',
+              'Після заданої кількості циклів автоматично вмикається довга перерва.',
+            ]}
+          />
+        </div>
+        <button
+          type="button"
+          onClick={() => { setDraft(settings); setSettingsOpen(true); }}
+          className="flex min-h-[44px] sm:min-h-[34px] items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-900/50 dark:bg-blue-900/30 dark:text-blue-300"
+          title="Налаштування Помодоро"
+          aria-label="Налаштування Помодоро"
+        >
+          <SlidersHorizontal size={14} />
+          <span>{t('pomodoro.settings')}</span>
+        </button>
+      </div>
+
+      <div className="flex items-center gap-3.5">
         <div className="relative w-[88px] h-[88px] flex-shrink-0">
           <svg className="w-full h-full -rotate-90" viewBox="0 0 88 88">
             <circle cx="44" cy="44" r={R} fill="none" stroke="#f1f5f9" strokeWidth="6" className="dark:stroke-gray-700" />
@@ -155,36 +183,11 @@ function FocusTimer() {
               strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C - (pct / 100) * C} className="transition-all duration-1000" />
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <span className="text-[13px] font-bold text-gray-900 dark:text-white leading-none">{fmt(seconds)}</span>
+            <span className="text-[13px] font-bold tabular-nums text-gray-900 dark:text-white leading-none">{fmt(seconds)}</span>
             <span className="text-[9px] text-gray-400 font-bold uppercase tracking-wide mt-0.5">{phaseLabel}</span>
           </div>
         </div>
         <div className="flex-1 min-w-0">
-          <div className="flex items-center justify-between gap-2 mb-1">
-            <div className="flex items-center gap-2">
-              <Brain size={14} className="text-blue-600" />
-              <h3 className="text-sm font-bold text-gray-900 dark:text-white">Помодоро-таймер</h3>
-            </div>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => { setDraft(settings); setSettingsOpen(true); }}
-                className="flex h-7 w-7 items-center justify-center rounded-lg bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300"
-                title="Налаштування Помодоро"
-                aria-label="Налаштування Помодоро"
-              >
-                <SlidersHorizontal size={13} />
-              </button>
-              <HelpTip
-                title="Таймер Помодоро"
-                description="Налаштовуйте тривалість фокус-сесій, короткої та довгої перерви під ваш ритм роботи."
-                tips={[
-                  'Оберіть пресет (25/5, 50/10, 15/3) або вкажіть власний час у налаштуваннях.',
-                  'Після заданої кількості циклів автоматично вмикається довга перерва.',
-                ]}
-              />
-            </div>
-          </div>
           <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-2">
             {phase === 'focus'
               ? `Сесій сьогодні: ${todayLog?.completedSessions || 0} (${todayLog?.focusMinutes || 0} хв)`
@@ -201,7 +204,7 @@ function FocusTimer() {
                   key={p.label}
                   type="button"
                   onClick={() => applyPreset(p.focus, p.short, p.long)}
-                  className={`rounded-lg px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                  className={`min-h-[36px] sm:min-h-[28px] rounded-xl px-2.5 py-1 text-[11px] font-bold transition-colors ${
                     active
                       ? 'bg-blue-50 text-blue-700 ring-1 ring-blue-300 dark:bg-blue-900/30 dark:text-blue-300'
                       : 'bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300'
@@ -213,25 +216,28 @@ function FocusTimer() {
             })}
           </div>
 
-          <div className="flex gap-2 items-center">
-            <button onClick={() => setRunning(r => !r)} className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white rounded-xl text-xs font-bold hover:bg-blue-700 transition-colors">
-              {running ? <Pause size={12} /> : <Play size={12} />} {running ? 'Пауза' : 'Старт'}
+          <div className="flex gap-2 items-center flex-wrap">
+            <button
+              onClick={() => setRunning(r => !r)}
+              className="flex min-h-[40px] sm:min-h-[34px] items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 text-white rounded-xl text-xs font-bold hover:bg-blue-700 transition-colors"
+            >
+              {running ? <Pause size={13} /> : <Play size={13} />} {running ? 'Пауза' : 'Старт'}
             </button>
             <button
               onClick={() => { setRunning(false); setPhase('focus'); setSeconds(settings.focusMinutes * 60); }}
-              className="w-7 h-7 rounded-xl bg-gray-100 dark:bg-gray-700 text-gray-500 flex items-center justify-center hover:bg-gray-200 transition-colors"
+              className="w-10 h-10 sm:w-8 sm:h-8 rounded-xl bg-gray-100 dark:bg-gray-700 text-gray-500 flex items-center justify-center hover:bg-gray-200 transition-colors"
               aria-label="Скинути таймер"
               title="Скинути"
             >
-              <RotateCcw size={13} />
+              <RotateCcw size={14} />
             </button>
             <button
               onClick={() => { setRunning(false); advancePhase(false); }}
-              className="w-7 h-7 rounded-xl bg-gray-100 dark:bg-gray-700 text-gray-500 flex items-center justify-center hover:bg-gray-200 transition-colors"
+              className="w-10 h-10 sm:w-8 sm:h-8 rounded-xl bg-gray-100 dark:bg-gray-700 text-gray-500 flex items-center justify-center hover:bg-gray-200 transition-colors"
               aria-label="Наступна фаза"
               title="Перемкнути фазу"
             >
-              <SkipForward size={13} />
+              <SkipForward size={14} />
             </button>
             <div className="flex items-center gap-1 ml-auto" title={`Цикл ${cycleCount % settings.cyclesBeforeLongBreak} з ${settings.cyclesBeforeLongBreak}`}>
               {Array.from({ length: Math.max(1, settings.cyclesBeforeLongBreak) }).map((_, i) => (
@@ -257,7 +263,7 @@ function FocusTimer() {
                 key={p.label}
                 type="button"
                 onClick={() => setDraft(d => ({ ...d, focusMinutes: p.focus, shortBreakMinutes: p.short, longBreakMinutes: p.long }))}
-                className="rounded-xl border border-gray-200 bg-gray-50 p-2 text-center text-[11px] font-bold hover:border-blue-400 dark:border-gray-700 dark:bg-gray-800"
+                className="min-h-[44px] rounded-xl border border-gray-200 bg-gray-50 p-2 text-center text-[11px] font-bold hover:border-blue-400 dark:border-gray-700 dark:bg-gray-800"
               >
                 {p.label}
               </button>
@@ -366,8 +372,9 @@ export function Dashboard() {
     pomodoroLogs, dayNotes, addDayNote, removeDayNote, upsertDailySummaryNote,
   } = useAppContext();
 
+  const { dateLocale } = useLanguage();
   const navigate = useNavigate();
-  const today = format(new Date(), 'EEEE, d MMMM', { locale: uk });
+  const today = format(new Date(), 'EEEE, d MMMM', { locale: dateLocale });
 
   const [kpiModal, setKpiModal] = useState<{ open: boolean; title: string; content: string }>({ open: false, title: '', content: '' });
   const [taskModal, setTaskModal] = useState<{ open: boolean; task: Task | null }>({ open: false, task: null });
@@ -400,14 +407,14 @@ export function Dashboard() {
   const maxStreak = Math.max(0, ...habits.map(h => h.streak));
   const deepWorkToday = Math.round(todayTasks.reduce((sum, t) => sum + deepWorkMinutes(t), 0) / 6) / 10;
 
-  const uahTransactions = transactions.filter(t => (t.currency || 'UAH') === 'UAH');
+  const uahTransactions = transactions.filter(t => (t.currency || 'UAH') === 'UAH' && !isInternalTransfer(t));
   const totalIncome   = uahTransactions.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
   const totalExpenses = uahTransactions.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
   const cushionGoal   = savingsGoals.find(g => g.kind === 'cushion' || g.title.toLowerCase().includes('подушка'));
   const cushionMonths = totalExpenses > 0 && cushionGoal
     ? (cushionGoal.current / totalExpenses).toFixed(1)
     : '0';
-  const formatK = (n: number) => n >= 1000 ? `₴${(n / 1000).toFixed(1).replace(/\.0$/, '')}к` : `₴${n}`;
+  const formatK = (n: number) => n >= 1000 ? `₴${(n / 1000).toFixed(1).replace(/\.0$/, '')}к` : `₴${Math.round(n)}`;
 
   const todayAiSummary = dayNotes.find(n => n.date === todayStr && n.source === 'ai-summary');
   const recentNotes = dayNotes.filter(n => !(n.date === todayStr && n.source === 'ai-summary')).slice(0, 4);
@@ -549,7 +556,7 @@ export function Dashboard() {
   };
 
   return (
-    <div className="flex flex-col gap-5 p-4 sm:p-6 pb-28 md:pb-8 min-h-full bg-[#f8fafc] dark:bg-[#121212]">
+    <div className="flex flex-col gap-5 p-4 sm:p-6 pb-28 md:pb-8 min-h-full">
 
       {/* Header */}
       <header className="flex justify-between items-center mt-1">
@@ -561,10 +568,10 @@ export function Dashboard() {
             </h1>
             <HelpTip
               title="Головний Дашборд"
-              description="Ваш операційний пульт дня: тут зібрані сьогоднішні задачі, звички, фокус-таймер, рівень ризику та фінансовий зріз."
+              description="Ваш операційний центр дня: тут зібрані сьогоднішні задачі, звички, Помодоро-таймер, рівень ризику та фінансовий зріз."
               tips={[
                 'Натискайте «?» біля будь-якого блоку для швидкої довідки.',
-                'Кнопка «Пульт» внизу праворуч відкриває швидке керування без переходів.',
+                'Кнопка «+» відкриває швидке створення, керування днем, ШІ-асистента та розділ відгуків і пропозицій.',
               ]}
             />
           </div>

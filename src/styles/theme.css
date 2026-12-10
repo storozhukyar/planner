@@ -181,3 +181,90 @@
     line-height: 1.5;
   }
 }
+
+/* ─── Multi-Design Themes & Layout Formats ──────────────────────────────────── */
+
+:root[data-design="minimal"] {
+  --background: #f8fafc;
+  --card: #ffffff;
+  --muted: #f1f5f9;
+  --radius: 0.375rem;
+}
+
+:root.dark[data-design="minimal"] {
+  --background: #0b0f17;
+  --card: #111827;
+  --muted: #1f2937;
+}
+
+:root[data-design="editorial"] {
+  --background: #fbf8f3;
+  --card: #fffdf9;
+  --muted: #f3ede2;
+  --border: rgba(120, 90, 50, 0.14);
+  --radius: 0.875rem;
+}
+
+:root.dark[data-design="editorial"] {
+  --background: #171411;
+  --card: #1f1b16;
+  --muted: #2a241d;
+  --border: rgba(245, 222, 179, 0.12);
+}
+
+:root[data-design="festive"] {
+  --background: #f3f7fc;
+  --card: #ffffff;
+  --muted: #e8f0fa;
+  --border: rgba(37, 99, 235, 0.14);
+  --radius: 0.875rem;
+}
+
+:root.dark[data-design="festive"] {
+  --background: #0c1322;
+  --card: #121c30;
+  --muted: #1b2842;
+  --border: rgba(147, 197, 253, 0.16);
+}
+
+:root[data-density="compact"] {
+  --font-size: 15px;
+}
+
+:root[data-density="spacious"] {
+  --font-size: 16.5px;
+}
+
+:root[data-format="executive"] {
+  --radius: 0.5rem;
+}
+
+@keyframes nexos-snowfall {
+  0% {
+    transform: translate3d(0, -8vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.72;
+  }
+  88% {
+    opacity: 0.72;
+  }
+  100% {
+    transform: translate3d(18px, 105vh, 0) rotate(180deg);
+    opacity: 0;
+  }
+}
+
+.nexos-snowflake {
+  animation: nexos-snowfall linear infinite;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nexos-snowflake {
+    animation: none;
+    opacity: 0.25;
+  }
+}
+

@@ -1,5 +1,5 @@
 import { addDays, endOfMonth, startOfMonth, startOfWeek, subMonths } from 'date-fns';
-import type { Habit, SavingsGoal, Task, Transaction } from '../context/AppContext';
+import { isInternalTransfer, type Habit, type SavingsGoal, type Task, type Transaction } from '../context/AppContext';
 import { toDateStr } from './date';
 
 export interface StatPoint {
@@ -297,9 +297,10 @@ export function financialChartData(
   const raw = months.map(m => {
     const key = `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, '0')}`;
     const label = MONTHS_SHORT[m.getMonth()];
-    const monthTx = transactions.filter(t => t.date?.startsWith(key));
-    const income = monthTx.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
-    const expenses = monthTx.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+    const monthTx = transactions.filter(t => t.date?.startsWith(key) && (t.currency || 'UAH') === 'UAH');
+    const operatingTx = monthTx.filter(t => !isInternalTransfer(t));
+    const income = operatingTx.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+    const expenses = operatingTx.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
     const reserveTransfers = monthTx
       .filter(t => t.category === 'Перенаправлення')
       .reduce((s, t) => s + (t.type === 'expense' ? t.amount : -t.amount), 0);

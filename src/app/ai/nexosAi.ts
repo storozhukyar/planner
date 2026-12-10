@@ -1,18 +1,20 @@
-import type {
-  BudgetCategory,
-  CalendarEvent,
-  CurrencyCode,
-  DayNote,
-  FinanceAccount,
-  Habit,
-  PomodoroSessionLog,
-  RiskScore,
-  SavingsGoal,
-  StrategicGoal,
-  Task,
-  Transaction,
-  TransactionItem,
-  UserProfile,
+import { subMonths } from 'date-fns';
+import {
+  isInternalTransfer,
+  type BudgetCategory,
+  type CalendarEvent,
+  type CurrencyCode,
+  type DayNote,
+  type FinanceAccount,
+  type Habit,
+  type PomodoroSessionLog,
+  type RiskScore,
+  type SavingsGoal,
+  type StrategicGoal,
+  type Task,
+  type Transaction,
+  type TransactionItem,
+  type UserProfile,
 } from '../context/AppContext';
 import { habitAnalytics, weeklyStats, monthlyStats } from '../utils/stats';
 
@@ -243,6 +245,14 @@ export interface AIAnalyticsAudit {
     expectedImpact: string;
   }[];
   actionPlan7Days: string[];
+  historicalAnalysis?: string[];
+  systemProposals?: string[];
+  strategicDirections?: {
+    title: string;
+    horizon: string;
+    rationale: string;
+    actions: string[];
+  }[];
   recommendations: {
     title: string;
     description: string;
@@ -276,18 +286,37 @@ export function buildCompactSystemSummary(input: SystemSnapshotInput) {
   } = input;
 
   const currentMonthPrefix = todayStr.slice(0, 7);
-  const uahTx = transactions.filter(t => (t.currency || 'UAH') === 'UAH');
-  const monthTx = uahTx.filter(t => t.date?.startsWith(currentMonthPrefix));
-  const totalIncome = uahTx.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
-  const totalExpenses = uahTx.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+  const prevMonthDate = subMonths(new Date(`${todayStr}T12:00:00`), 1);
+  const prevMonthPrefix = `${prevMonthDate.getFullYear()}-${String(prevMonthDate.getMonth() + 1).padStart(2, '0')}`;
+
+  const uahOperating = transactions.filter(t => (t.currency || 'UAH') === 'UAH' && !isInternalTransfer(t));
+  const monthTx = uahOperating.filter(t => t.date?.startsWith(currentMonthPrefix));
+  const prevMonthTx = uahOperating.filter(t => t.date?.startsWith(prevMonthPrefix));
+
+  const totalIncome = uahOperating.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+  const totalExpenses = uahOperating.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
   const monthIncome = monthTx.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
   const monthExpenses = monthTx.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+  const prevMonthIncome = prevMonthTx.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+  const prevMonthExpenses = prevMonthTx.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+
+  const foreignCurrencies = (['USD', 'EUR', 'PLN', 'GBP'] as CurrencyCode[])
+    .map(cur => {
+      const curOps = transactions.filter(t => (t.currency || 'UAH') === cur && !isInternalTransfer(t));
+      const inc = curOps.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+      const exp = curOps.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+      return { currency: cur, income: inc, expenses: exp, net: inc - exp };
+    })
+    .filter(c => c.income > 0 || c.expenses > 0);
 
   const categoryBreakdown = budgetCategories.map(cat => {
-    const spentAll = uahTx
+    const spentAll = uahOperating
       .filter(t => t.type === (cat.type || 'expense') && t.category === cat.name)
       .reduce((s, t) => s + t.amount, 0);
     const spentMonth = monthTx
+      .filter(t => t.type === (cat.type || 'expense') && t.category === cat.name)
+      .reduce((s, t) => s + t.amount, 0);
+    const spentPrevMonth = prevMonthTx
       .filter(t => t.type === (cat.type || 'expense') && t.category === cat.name)
       .reduce((s, t) => s + t.amount, 0);
     return {
@@ -296,12 +325,15 @@ export function buildCompactSystemSummary(input: SystemSnapshotInput) {
       type: cat.type || 'expense',
       limit: cat.limit,
       spentMonth,
+      spentPrevMonth,
       spentAll,
     };
   });
 
   const overdueTasks = tasks.filter(t => !t.completed && t.deadline && t.deadline < todayStr);
   const completedTasks = tasks.filter(t => t.completed);
+  const currentMonthTasksDone = tasks.filter(t => t.completed && (t.date || '').startsWith(currentMonthPrefix)).length;
+  const prevMonthTasksDone = tasks.filter(t => t.completed && (t.date || '').startsWith(prevMonthPrefix)).length;
   const hSummary = habitAnalytics(habits);
   const weekSummary = weeklyStats(tasks);
   const monthSummary = monthlyStats(tasks);
@@ -317,6 +349,19 @@ export function buildCompactSystemSummary(input: SystemSnapshotInput) {
       monthlySavingsTarget: userProfile.monthlySavingsTarget,
       vision: userProfile.vision || '',
     },
+    historicalComparison: {
+      currentMonthPrefix,
+      prevMonthPrefix,
+      monthIncome,
+      prevMonthIncome,
+      monthExpenses,
+      prevMonthExpenses,
+      currentMonthTasksDone,
+      prevMonthTasksDone,
+      habits7dRate: hSummary.overallRate7d,
+      habitsPrev7dRate: hSummary.prevRate7d,
+      habitsDeltaPercent: hSummary.deltaPercent,
+    },
     tasks: {
       total: tasks.length,
       completed: completedTasks.length,
@@ -328,7 +373,7 @@ export function buildCompactSystemSummary(input: SystemSnapshotInput) {
       monthlyStats: monthSummary,
     },
     pomodoro: {
-      recentDays: pomodoroLogs.slice(0, 7),
+      recentDays: pomodoroLogs.slice(0, 14),
     },
     calendarEventsCount: calendarEvents.length,
     habits: {
@@ -343,6 +388,7 @@ export function buildCompactSystemSummary(input: SystemSnapshotInput) {
       balance: totalIncome - totalExpenses,
       monthIncome,
       monthExpenses,
+      foreignCurrencies,
       accounts: financeAccounts.map(a => ({ name: a.name, kind: a.kind, currency: a.currency })),
       categories: categoryBreakdown,
       savingsGoals: savingsGoals.map(g => ({

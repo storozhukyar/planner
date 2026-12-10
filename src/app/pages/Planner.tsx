@@ -1,16 +1,17 @@
 import { useState, useMemo } from "react";
 import { format, addDays, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, startOfWeek, endOfWeek, getQuarter } from "date-fns";
-import { uk } from "date-fns/locale";
+import type { Locale } from "date-fns";
 import {
   Clock, FileText, CheckCircle2, Circle, Flame, ChevronLeft, ChevronRight,
-  Trash2, Sun, Sunset, Moon, Sunrise, CalendarPlus, Plus, PartyPopper, Repeat, Sparkles, Loader2, Check
+  Trash2, Sun, Sunset, Moon, Sunrise, CalendarPlus, Plus, PartyPopper, Repeat, Sparkles, Loader2, Check, Pencil
 } from "lucide-react";
 import { toast } from "sonner";
 import { Modal } from "../components/Modal";
 import { HelpTip } from "../components/HelpTip";
 import {
-  useAppContext, eventMatchesDate, isEventCompletedOnDate, type Task, type CalendarEvent
+  useAppContext, eventMatchesDate, isEventCompletedOnDate, type Task, type CalendarEvent, type EventRecurrence
 } from "../context/AppContext";
+import { useLanguage } from "../i18n/LanguageContext";
 import { Watermark } from "../components/Watermark";
 import { toDateStr } from '../utils/date';
 import { generateDaySummaryNote, generatePlannerOptimization, type PlannerOptimizationResult } from '../ai/nexosAi';
@@ -64,13 +65,42 @@ function timeToMinutes(t: string) {
   return h * 60 + m;
 }
 
+const WEEKDAY_OPTIONS: { day: number; label: string }[] = [
+  { day: 1, label: 'Пн' },
+  { day: 2, label: 'Вт' },
+  { day: 3, label: 'Ср' },
+  { day: 4, label: 'Чт' },
+  { day: 5, label: 'Пт' },
+  { day: 6, label: 'Сб' },
+  { day: 0, label: 'Нд' },
+];
+
+function formatRecurrenceLabel(ev: Pick<CalendarEvent, 'recurrence' | 'repeatIntervalDays' | 'repeatDaysOfWeek' | 'isHoliday'>): string {
+  const rec = ev.recurrence || 'none';
+  if (rec === 'daily') return 'Щодня';
+  if (rec === 'every_n_days') {
+    const n = Math.max(2, Math.round(ev.repeatIntervalDays || 2));
+    return n === 2 ? 'Через 1 день (кожні 2 дні)' : `Кожні ${n} дн.`;
+  }
+  if (rec === 'weekly_days') {
+    const days = ev.repeatDaysOfWeek || [];
+    if (days.length === 0) return 'Щотижня';
+    const labels = WEEKDAY_OPTIONS.filter(w => days.includes(w.day)).map(w => w.label);
+    return `Щотижня (${labels.join(', ')})`;
+  }
+  if (rec === 'monthly') return 'Щомісяця';
+  if (rec === 'yearly') return ev.isHoliday ? 'Постійне свято (щороку)' : 'Щороку';
+  return 'Одноразова';
+}
+
 export function Planner() {
   const {
     tasks, toggleTask, completeTaskWithTime, addTask, removeTask, habits,
-    calendarEvents, addCalendarEvent, toggleCalendarEvent, removeCalendarEvent,
+    calendarEvents, addCalendarEvent, updateCalendarEvent, toggleCalendarEvent, removeCalendarEvent,
     strategicGoals, transactions, pomodoroLogs,
     dayNotes, addDayNote, removeDayNote, upsertDailySummaryNote,
   } = useAppContext();
+  const { dateLocale } = useLanguage();
 
   const [viewMode, setViewMode] = useState<ViewMode>('day');
   const [activeDate, setActiveDate] = useState(new Date());
@@ -89,14 +119,19 @@ export function Planner() {
 
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [eventModal, setEventModal] = useState(false);
+  const [editingEventId, setEditingEventId] = useState<number | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
   const [newEvent, setNewEvent] = useState({
     title: "",
+    date: toDateStr(),
     time: "10:00",
     endTime: "11:00",
     description: "",
     color: "blue" as 'blue' | 'emerald' | 'amber' | 'purple' | 'rose',
-    recurrence: 'none' as 'none' | 'yearly' | 'monthly',
+    recurrence: 'none' as EventRecurrence,
+    repeatIntervalDays: 2,
+    repeatDaysOfWeek: [1, 3, 5] as number[],
+    repeatUntil: "",
     isHoliday: false,
   });
   const [newTask, setNewTask] = useState({
@@ -121,6 +156,43 @@ export function Planner() {
   const currentPhaseId  = getCurrentPhase();
   const currentTimeMins = getCurrentTimeMinutes();
 
+  const openNewEventModal = () => {
+    setEditingEventId(null);
+    setNewEvent({
+      title: "",
+      date: todayStr,
+      time: "10:00",
+      endTime: "11:00",
+      description: "",
+      color: "blue",
+      recurrence: 'none',
+      repeatIntervalDays: 2,
+      repeatDaysOfWeek: [activeDate.getDay()],
+      repeatUntil: "",
+      isHoliday: false,
+    });
+    setEventModal(true);
+  };
+
+  const openEditEventModal = (ev: CalendarEvent) => {
+    setEditingEventId(ev.id);
+    setNewEvent({
+      title: ev.title,
+      date: ev.date,
+      time: ev.time || "10:00",
+      endTime: ev.endTime || "11:00",
+      description: ev.description || "",
+      color: ev.color || "blue",
+      recurrence: ev.recurrence || 'none',
+      repeatIntervalDays: ev.repeatIntervalDays || 2,
+      repeatDaysOfWeek: ev.repeatDaysOfWeek && ev.repeatDaysOfWeek.length > 0 ? ev.repeatDaysOfWeek : [1, 3, 5],
+      repeatUntil: ev.repeatUntil || "",
+      isHoliday: Boolean(ev.isHoliday),
+    });
+    setSelectedEvent(null);
+    setEventModal(true);
+  };
+
   const handleAddTask = () => {
     if (!newTask.title.trim()) return;
     addTask({ ...newTask, completed: false, progress: 0, date: todayStr, deadline: todayStr });
@@ -128,23 +200,45 @@ export function Planner() {
     setAddModal(false);
   };
 
-  const handleAddEvent = () => {
+  const handleSaveEvent = () => {
     if (!newEvent.title.trim()) return;
-    addCalendarEvent({
+    const effectiveRecurrence: EventRecurrence =
+      newEvent.isHoliday && newEvent.recurrence === 'none' ? 'yearly' : newEvent.recurrence;
+
+    const payload = {
       title: newEvent.title.trim(),
       time: newEvent.isHoliday ? '00:00' : newEvent.time,
       endTime: newEvent.isHoliday ? '' : newEvent.endTime,
       description: newEvent.description.trim(),
-      color: newEvent.isHoliday ? 'rose' : newEvent.color,
-      recurrence: newEvent.isHoliday && newEvent.recurrence === 'none' ? 'yearly' : newEvent.recurrence,
+      color: newEvent.isHoliday ? 'rose' as const : newEvent.color,
+      recurrence: effectiveRecurrence,
+      repeatIntervalDays: effectiveRecurrence === 'every_n_days' ? Math.max(2, newEvent.repeatIntervalDays || 2) : undefined,
+      repeatDaysOfWeek: effectiveRecurrence === 'weekly_days'
+        ? (newEvent.repeatDaysOfWeek.length > 0 ? newEvent.repeatDaysOfWeek : [activeDate.getDay()])
+        : undefined,
+      repeatUntil: effectiveRecurrence !== 'none' && newEvent.repeatUntil ? newEvent.repeatUntil : undefined,
       isHoliday: newEvent.isHoliday,
-      date: todayStr,
-      completed: false,
-    });
-    setNewEvent({
-      title: "", time: "10:00", endTime: "11:00", description: "",
-      color: "blue", recurrence: 'none', isHoliday: false,
-    });
+      date: newEvent.date || todayStr,
+    };
+
+    if (editingEventId !== null) {
+      const existing = calendarEvents.find(ev => ev.id === editingEventId);
+      if (existing) {
+        updateCalendarEvent({
+          ...existing,
+          ...payload,
+        });
+        toast.success('Подію оновлено');
+      }
+    } else {
+      addCalendarEvent({
+        ...payload,
+        completed: false,
+      });
+      toast.success(payload.recurrence !== 'none' ? 'Періодичну подію додано' : 'Подію додано');
+    }
+
+    setEditingEventId(null);
     setEventModal(false);
   };
 
@@ -191,19 +285,19 @@ export function Planner() {
   }, [dayTasks]);
 
   return (
-    <div className="flex flex-col h-full bg-[#f8fafc] dark:bg-[#121212]">
+    <div className="flex flex-col h-full">
       {/* Sticky Header */}
       <div className="sticky top-0 z-20 bg-white/95 dark:bg-[#121212]/95 backdrop-blur-xl border-b border-gray-200/50 dark:border-gray-800 px-4 sm:px-6 pt-4 pb-3">
-        <div className="flex justify-between items-center mb-3">
+        <div className="flex justify-between items-center mb-3 flex-wrap gap-2">
           <div className="flex items-center gap-2">
             <h1 className="text-xl font-bold text-gray-900 dark:text-white">Планер</h1>
             <HelpTip
               title="Планер дня, тижня та року"
-              description="Плануйте задачі по часових слотах, додавайте події дня та щорічні повторювані свята (наприклад, дні народження)."
+              description="Плануйте задачі по часових слотах, додавайте події дня, регулярні повторювані події (наприклад, тренування 3 рази на тиждень або через 1 день) та свята."
               tips={[
                 'Натисніть на порожній часовий слот, щоб запланувати задачу на конкретну годину.',
-                'При підтвердженні виконання задачі система запитає фактичний час виконання.',
-                'У «Подіях дня» можна відмічати виконання або додавати щорічні свята.',
+                'При створенні події оберіть періодичність: вибрані дні тижня, інтервал через N днів або щомісяця.',
+                'У «Подіях дня» можна відмічати виконання та редагувати серію повторень.',
               ]}
             />
           </div>
@@ -231,11 +325,11 @@ export function Planner() {
                   setAiPlanLoading(false);
                 }
               }}
-              className="flex h-8 items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900/40 dark:bg-indigo-900/20 dark:text-indigo-300"
+              className="flex h-9 items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900/40 dark:bg-indigo-900/20 dark:text-indigo-300"
             >
               <Sparkles size={13} /> ШІ-план
             </button>
-            <button onClick={() => setEventModal(true)} className="flex h-8 items-center gap-1.5 rounded-xl bg-blue-600 px-3 text-[11px] font-bold text-white hover:bg-blue-700">
+            <button onClick={openNewEventModal} className="flex h-9 items-center gap-1.5 rounded-xl bg-blue-600 px-3 text-[11px] font-bold text-white hover:bg-blue-700">
               <CalendarPlus size={14} /> Подія / Свято
             </button>
             <div className="flex items-center gap-1.5 bg-blue-50 dark:bg-blue-900/20 px-3 py-1 rounded-full">
@@ -253,7 +347,7 @@ export function Planner() {
           ))}
         </div>
 
-        {/* Day Picker — Fixed 7-col grid without horizontal scroll roller */}
+        {/* Day Picker */}
         {viewMode === 'day' && (
           <div className="grid grid-cols-7 gap-1 sm:gap-2 pb-1">
             {days.map((date, i) => {
@@ -262,17 +356,19 @@ export function Planner() {
               const dateStr  = toDateStr(date);
               const hasTasks = tasks.some(t => t.date === dateStr);
               const hasHoliday = calendarEvents.some(ev => ev.isHoliday && eventMatchesDate(ev, dateStr));
+              const hasRecurring = calendarEvents.some(ev => !ev.isHoliday && ev.recurrence && ev.recurrence !== 'none' && eventMatchesDate(ev, dateStr));
               return (
                 <button key={i} onClick={() => setActiveDate(date)}
                   className={`flex flex-col items-center justify-center h-[58px] rounded-2xl border transition-all ${
                     isActive ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900 border-transparent shadow-lg' : 'bg-white dark:bg-gray-800 text-gray-500 border-gray-100 dark:border-gray-700'
                   }`}>
-                  <span className="text-[9px] uppercase font-bold opacity-60">{format(date, 'eee', { locale: uk })}</span>
+                  <span className="text-[9px] uppercase font-bold opacity-60">{format(date, 'eee', { locale: dateLocale })}</span>
                   <span className="text-base sm:text-lg font-bold">{format(date, 'd')}</span>
                   <div className="flex items-center gap-0.5 mt-0.5">
                     {hasTasks && <div className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-blue-400' : 'bg-blue-500'}`} />}
+                    {hasRecurring && <div className="w-1.5 h-1.5 rounded-full bg-purple-500" />}
                     {hasHoliday && <div className="w-1.5 h-1.5 rounded-full bg-rose-500" />}
-                    {isToday && !hasTasks && !hasHoliday && <div className="w-1 h-1 rounded-full bg-blue-300" />}
+                    {isToday && !hasTasks && !hasHoliday && !hasRecurring && <div className="w-1 h-1 rounded-full bg-blue-300" />}
                   </div>
                 </button>
               );
@@ -287,7 +383,7 @@ export function Planner() {
               <ChevronLeft size={20} className="text-gray-500" />
             </button>
             <span className="text-sm font-bold text-gray-900 dark:text-white capitalize">
-              {format(currentMonth, "LLLL yyyy", { locale: uk })}
+              {format(currentMonth, "LLLL yyyy", { locale: dateLocale })}
             </span>
             <button onClick={() => setCurrentMonth(m => addDays(endOfMonth(m), 1))} className="p-1">
               <ChevronRight size={20} className="text-gray-500" />
@@ -319,7 +415,7 @@ export function Planner() {
                 </div>
                 <div>
                   <p className="text-xs font-bold text-blue-900 dark:text-blue-200 uppercase tracking-wider">
-                    Завантаженість {format(activeDate, 'd MMM', { locale: uk })}
+                    Завантаженість {format(activeDate, 'd MMM', { locale: dateLocale })}
                   </p>
                   <p className="text-sm text-blue-700 dark:text-blue-400">
                     {dayTasks.length === 0 ? "День вільний — додайте задачі!" : dayTasks.length > 5 ? "Висока інтенсивність. Плануйте перерви." : "Оптимальне навантаження."}
@@ -434,18 +530,19 @@ export function Planner() {
                       ]}
                     />
                   </div>
-                  <button onClick={() => setEventModal(true)} className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-purple-600 shadow-sm dark:bg-gray-800" aria-label="Додати подію">
+                  <button onClick={openNewEventModal} className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-purple-600 shadow-sm dark:bg-gray-800" aria-label="Додати подію">
                     <Plus size={16} />
                   </button>
                 </div>
                 {dayEvents.length === 0 ? (
-                  <button onClick={() => setEventModal(true)} className="w-full rounded-xl border border-dashed border-purple-200 py-4 text-xs font-bold text-purple-600 dark:border-purple-800">
-                    + Додати зустріч, подію або постійне свято
+                  <button onClick={openNewEventModal} className="w-full rounded-xl border border-dashed border-purple-200 py-4 text-xs font-bold text-purple-600 dark:border-purple-800">
+                    + Додати зустріч, регулярну подію або свято
                   </button>
                 ) : (
                   <div className="space-y-2">
                     {dayEvents.map(event => {
                       const done = isEventCompletedOnDate(event, todayStr);
+                      const isRecurring = event.recurrence && event.recurrence !== 'none';
                       return (
                         <div key={event.id} className="flex w-full items-center gap-2.5 rounded-xl bg-white p-3 dark:bg-gray-800 shadow-xs">
                           <button
@@ -468,13 +565,14 @@ export function Planner() {
                                 {event.title}
                               </p>
                             </div>
-                            <p className="text-[10px] text-gray-400 flex items-center gap-1.5 mt-0.5">
-                              {event.isHoliday ? (
-                                <span className="inline-flex items-center gap-1 text-rose-500 font-semibold">
-                                  <Repeat size={10} /> Постійне свято ({event.recurrence === 'monthly' ? 'щомісяця' : 'щороку'})
-                                </span>
-                              ) : (
+                            <p className="text-[10px] text-gray-400 flex flex-wrap items-center gap-1.5 mt-0.5">
+                              {!event.isHoliday && (
                                 <span>{event.time}{event.endTime ? `–${event.endTime}` : ''}</span>
+                              )}
+                              {isRecurring && (
+                                <span className={`inline-flex items-center gap-1 font-semibold ${event.isHoliday ? 'text-rose-500' : 'text-purple-600 dark:text-purple-400'}`}>
+                                  <Repeat size={10} /> {formatRecurrenceLabel(event)}
+                                </span>
                               )}
                             </p>
                           </button>
@@ -645,7 +743,7 @@ export function Planner() {
         {viewMode === 'week' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <div className="lg:col-span-7">
-              <WeekView tasks={tasks} events={calendarEvents} onSelectDay={(d) => { setActiveDate(d); setViewMode('day'); }} />
+              <WeekView tasks={tasks} events={calendarEvents} dateLocale={dateLocale} onSelectDay={(d) => { setActiveDate(d); setViewMode('day'); }} />
             </div>
             <section className="lg:col-span-5">
               <h3 className="text-sm font-bold text-gray-900 dark:text-white mb-3 uppercase tracking-wider">Звички цього тижня</h3>
@@ -874,70 +972,188 @@ export function Planner() {
         )}
       </Modal>
 
-      {/* New Event / Recurring Holiday Modal */}
-      <Modal isOpen={eventModal} onClose={() => setEventModal(false)} title="Нова подія або свято">
+      {/* New / Edit Event & Recurring Schedule Modal */}
+      <Modal
+        isOpen={eventModal}
+        onClose={() => { setEventModal(false); setEditingEventId(null); }}
+        title={editingEventId !== null ? 'Редагувати подію' : 'Нова подія або регулярний розклад'}
+      >
         <div className="space-y-4">
-          <p className="rounded-xl bg-blue-50 p-3 text-xs text-blue-700 dark:bg-blue-900/20 dark:text-blue-300">
-            Дата: <b>{format(activeDate, 'd MMMM yyyy', { locale: uk })}</b>
-          </p>
-
-          <button
-            type="button"
-            onClick={() => setNewEvent(c => ({ ...c, isHoliday: !c.isHoliday, recurrence: !c.isHoliday ? 'yearly' : 'none' }))}
-            className={`flex w-full items-center justify-between rounded-2xl border p-3.5 text-left transition-all ${
-              newEvent.isHoliday
-                ? 'border-rose-300 bg-rose-50 dark:border-rose-800 dark:bg-rose-900/20'
-                : 'border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-800'
-            }`}
-          >
-            <div className="flex items-center gap-2.5">
-              <PartyPopper size={18} className={newEvent.isHoliday ? 'text-rose-500' : 'text-gray-400'} />
-              <div>
-                <p className="text-xs font-bold text-gray-900 dark:text-white">Постійне свято (напр. День народження)</p>
-                <p className="text-[10px] text-gray-500">Автоматично повторюватиметься щороку у календарі</p>
-              </div>
-            </div>
-            <div className={`h-5 w-9 rounded-full relative transition-colors ${newEvent.isHoliday ? 'bg-rose-500' : 'bg-gray-300 dark:bg-gray-600'}`}>
-              <div className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all ${newEvent.isHoliday ? 'left-4' : 'left-0.5'}`} />
-            </div>
-          </button>
+          <div className="grid grid-cols-2 gap-2.5 items-center">
+            <label className="text-xs font-bold text-gray-500">
+              Дата старту
+              <input
+                type="date"
+                value={newEvent.date}
+                onChange={e => setNewEvent(c => ({ ...c, date: e.target.value }))}
+                className="mt-1 w-full rounded-xl bg-gray-50 p-2.5 text-xs font-bold text-gray-900 dark:bg-gray-800 dark:text-white"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => setNewEvent(c => ({ ...c, isHoliday: !c.isHoliday, recurrence: !c.isHoliday ? 'yearly' : 'none' }))}
+              className={`mt-4 flex min-h-[42px] items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-all ${
+                newEvent.isHoliday
+                  ? 'border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-900/20 dark:text-rose-300'
+                  : 'border-gray-200 bg-gray-50 text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300'
+              }`}
+            >
+              <span className="flex items-center gap-1.5 text-xs font-bold">
+                <PartyPopper size={15} /> Свято / ДН
+              </span>
+              <span className="text-[10px] font-black">{newEvent.isHoliday ? 'ТАК' : 'НІ'}</span>
+            </button>
+          </div>
 
           <input
             autoFocus
             value={newEvent.title}
             onChange={event => setNewEvent(current => ({ ...current, title: event.target.value }))}
-            placeholder={newEvent.isHoliday ? "Наприклад: ДН Олени 🎂" : "Назва події"}
-            className="w-full rounded-xl bg-gray-50 p-3 dark:bg-gray-800"
+            placeholder={newEvent.isHoliday ? "Наприклад: ДН Олени 🎂" : "Наприклад: Спортивна секція / Англійська"}
+            className="w-full rounded-xl bg-gray-50 p-3 text-sm dark:bg-gray-800 dark:text-white"
           />
 
           {!newEvent.isHoliday && (
             <div className="grid grid-cols-2 gap-3">
-              <label className="text-xs font-bold text-gray-500">Початок<input type="time" value={newEvent.time} onChange={event => setNewEvent(current => ({ ...current, time: event.target.value }))} className="mt-1.5 w-full rounded-xl bg-gray-50 p-3 dark:bg-gray-800" /></label>
-              <label className="text-xs font-bold text-gray-500">Завершення<input type="time" value={newEvent.endTime} onChange={event => setNewEvent(current => ({ ...current, endTime: event.target.value }))} className="mt-1.5 w-full rounded-xl bg-gray-50 p-3 dark:bg-gray-800" /></label>
+              <label className="text-xs font-bold text-gray-500">Початок<input type="time" value={newEvent.time} onChange={event => setNewEvent(current => ({ ...current, time: event.target.value }))} className="mt-1.5 w-full rounded-xl bg-gray-50 p-3 dark:bg-gray-800 dark:text-white" /></label>
+              <label className="text-xs font-bold text-gray-500">Завершення<input type="time" value={newEvent.endTime} onChange={event => setNewEvent(current => ({ ...current, endTime: event.target.value }))} className="mt-1.5 w-full rounded-xl bg-gray-50 p-3 dark:bg-gray-800 dark:text-white" /></label>
             </div>
           )}
 
-          <div>
-            <label className="mb-1.5 block text-xs font-bold text-gray-500">Повторення</label>
+          {/* Periodic Recurrence Selector */}
+          <div className="space-y-2.5 rounded-2xl border border-purple-100 bg-purple-50/50 p-3 dark:border-purple-900/30 dark:bg-purple-900/10">
+            <label className="flex items-center gap-1.5 text-xs font-bold text-purple-900 dark:text-purple-200">
+              <Repeat size={14} /> Періодичність повторення
+            </label>
             <select
               value={newEvent.recurrence}
-              onChange={e => setNewEvent(c => ({ ...c, recurrence: e.target.value as 'none' | 'yearly' | 'monthly' }))}
-              className="w-full rounded-xl bg-gray-50 p-3 text-sm dark:bg-gray-800"
+              onChange={e => setNewEvent(c => ({ ...c, recurrence: e.target.value as EventRecurrence }))}
+              className="w-full rounded-xl bg-white p-3 text-sm font-medium outline-none dark:bg-gray-800 dark:text-white"
             >
-              <option value="none">Без повторення</option>
-              <option value="yearly">Щороку (постійне свято / ДН)</option>
+              <option value="none">Одноразова подія (без повторення)</option>
+              <option value="daily">Щодня</option>
+              <option value="every_n_days">Через N днів (напр., через 1 день = кожні 2 дні)</option>
+              <option value="weekly_days">Вибрані дні тижня (напр., 3 рази на тиждень)</option>
               <option value="monthly">Щомісяця</option>
+              <option value="yearly">Щороку (свято / дата)</option>
             </select>
+
+            {newEvent.recurrence === 'every_n_days' && (
+              <div className="space-y-2 pt-1">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-gray-600 dark:text-gray-300">Повторювати кожні</span>
+                  <input
+                    type="number"
+                    min={2}
+                    max={365}
+                    value={newEvent.repeatIntervalDays}
+                    onChange={e => setNewEvent(c => ({ ...c, repeatIntervalDays: Math.max(2, Number(e.target.value) || 2) }))}
+                    className="w-20 rounded-xl bg-white px-3 py-2 text-center text-sm font-bold dark:bg-gray-800 dark:text-white"
+                  />
+                  <span className="text-xs text-gray-600 dark:text-gray-300">днів</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { n: 2, label: 'Через 1 день (2)' },
+                    { n: 3, label: 'Через 2 дні (3)' },
+                    { n: 4, label: 'Кожні 4 дні' },
+                  ].map(preset => (
+                    <button
+                      key={preset.n}
+                      type="button"
+                      onClick={() => setNewEvent(c => ({ ...c, repeatIntervalDays: preset.n }))}
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                        newEvent.repeatIntervalDays === preset.n
+                          ? 'bg-purple-600 text-white'
+                          : 'bg-white text-gray-600 dark:bg-gray-800 dark:text-gray-300'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {newEvent.recurrence === 'weekly_days' && (
+              <div className="space-y-2 pt-1">
+                <div className="grid grid-cols-7 gap-1">
+                  {WEEKDAY_OPTIONS.map(wd => {
+                    const active = newEvent.repeatDaysOfWeek.includes(wd.day);
+                    return (
+                      <button
+                        key={wd.day}
+                        type="button"
+                        onClick={() =>
+                          setNewEvent(c => {
+                            const exists = c.repeatDaysOfWeek.includes(wd.day);
+                            const next = exists
+                              ? c.repeatDaysOfWeek.filter(d => d !== wd.day)
+                              : [...c.repeatDaysOfWeek, wd.day];
+                            return { ...c, repeatDaysOfWeek: next };
+                          })
+                        }
+                        className={`min-h-[38px] rounded-xl text-xs font-bold transition-all ${
+                          active
+                            ? 'bg-purple-600 text-white shadow-xs'
+                            : 'bg-white text-gray-600 hover:bg-gray-100 dark:bg-gray-800 dark:text-gray-300'
+                        }`}
+                      >
+                        {wd.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { label: 'Пн/Ср/Пт (3×)', days: [1, 3, 5] },
+                    { label: 'Вт/Чт/Сб (3×)', days: [2, 4, 6] },
+                    { label: 'Будні (Пн–Пт)', days: [1, 2, 3, 4, 5] },
+                  ].map(preset => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => setNewEvent(c => ({ ...c, repeatDaysOfWeek: preset.days }))}
+                      className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-purple-700 hover:bg-purple-100 dark:bg-gray-800 dark:text-purple-300"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {newEvent.recurrence !== 'none' && (
+              <div className="pt-1">
+                <label className="text-[11px] font-bold text-gray-500">
+                  Діє до (опційно — залиште порожнім для безстроково)
+                  <input
+                    type="date"
+                    value={newEvent.repeatUntil}
+                    onChange={e => setNewEvent(c => ({ ...c, repeatUntil: e.target.value }))}
+                    className="mt-1 w-full rounded-xl bg-white p-2.5 text-xs font-semibold dark:bg-gray-800 dark:text-white"
+                  />
+                </label>
+                <p className="mt-1.5 text-[11px] font-semibold text-purple-700 dark:text-purple-300">
+                  Підсумок: {formatRecurrenceLabel(newEvent)}
+                  {newEvent.repeatUntil ? ` · до ${newEvent.repeatUntil}` : ''}
+                </p>
+              </div>
+            )}
           </div>
 
-          <textarea value={newEvent.description} onChange={event => setNewEvent(current => ({ ...current, description: event.target.value }))} placeholder="Опис або нотатки" className="min-h-20 w-full resize-none rounded-xl bg-gray-50 p-3 dark:bg-gray-800" />
+          <textarea value={newEvent.description} onChange={event => setNewEvent(current => ({ ...current, description: event.target.value }))} placeholder="Опис або нотатки" className="min-h-20 w-full resize-none rounded-xl bg-gray-50 p-3 text-sm dark:bg-gray-800 dark:text-white" />
           <div className="flex gap-2">
             {(['blue', 'emerald', 'amber', 'purple', 'rose'] as const).map(color => (
               <button key={color} onClick={() => setNewEvent(current => ({ ...current, color }))} className={`h-9 flex-1 rounded-xl ${EVENT_COLORS[color]} ${newEvent.color === color ? 'ring-2 ring-offset-2 ring-gray-400' : ''}`} aria-label={`Колір ${color}`} />
             ))}
           </div>
-          <button onClick={handleAddEvent} className="w-full rounded-xl bg-blue-600 py-3.5 font-bold text-white">
-            {newEvent.isHoliday ? 'Додати постійне свято' : 'Додати подію'}
+          <button onClick={handleSaveEvent} className="w-full rounded-xl bg-blue-600 py-3.5 font-bold text-white hover:bg-blue-700">
+            {editingEventId !== null
+              ? 'Зберегти зміни'
+              : newEvent.isHoliday
+                ? 'Додати постійне свято'
+                : 'Зберегти подію'}
           </button>
         </div>
       </Modal>
@@ -949,19 +1165,31 @@ export function Planner() {
               <p className="text-sm font-bold text-blue-600">
                 {selectedEvent.date}{!selectedEvent.isHoliday ? ` · ${selectedEvent.time}${selectedEvent.endTime ? `–${selectedEvent.endTime}` : ''}` : ''}
               </p>
+              {selectedEvent.recurrence && selectedEvent.recurrence !== 'none' && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-purple-100 px-2.5 py-0.5 text-[11px] font-bold text-purple-700 dark:bg-purple-900/30 dark:text-purple-300">
+                  <Repeat size={11} /> {formatRecurrenceLabel(selectedEvent)}
+                  {selectedEvent.repeatUntil ? ` · до ${selectedEvent.repeatUntil}` : ''}
+                </span>
+              )}
               {selectedEvent.isHoliday && (
                 <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-[11px] font-bold text-rose-600">
-                  🎉 Постійне свято
+                  🎉 Свято
                 </span>
               )}
             </div>
             <p className="rounded-xl bg-gray-50 p-4 text-sm dark:bg-gray-800">{selectedEvent.description || 'Опис не вказано'}</p>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button
                 onClick={() => { toggleCalendarEvent(selectedEvent.id, todayStr); setSelectedEvent(null); }}
                 className="flex-1 rounded-xl bg-blue-600 py-3 text-sm font-bold text-white"
               >
                 {isEventCompletedOnDate(selectedEvent, todayStr) ? 'Позначити невиконаним' : 'Позначити виконаним ✓'}
+              </button>
+              <button
+                onClick={() => openEditEventModal(selectedEvent)}
+                className="flex items-center gap-1 rounded-xl bg-gray-100 px-4 py-3 text-sm font-bold text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200"
+              >
+                <Pencil size={14} /> Редагувати
               </button>
               <button
                 onClick={() => { removeCalendarEvent(selectedEvent.id); setSelectedEvent(null); }}
@@ -1106,7 +1334,7 @@ function DayPhaseIndicator({ isViewingToday, currentPhaseId }: { isViewingToday:
 }
 
 // ── Week View ─────────────────────────────────────────────────────────────────
-function WeekView({ tasks, events, onSelectDay }: { tasks: Task[]; events: CalendarEvent[]; onSelectDay: (d: Date) => void }) {
+function WeekView({ tasks, events, dateLocale, onSelectDay }: { tasks: Task[]; events: CalendarEvent[]; dateLocale: Locale; onSelectDay: (d: Date) => void }) {
   const weekStart = startOfWeek(new Date(), { weekStartsOn: 1 });
   const weekDays = Array.from({ length: 7 }).map((_, i) => addDays(weekStart, i));
 
@@ -1131,7 +1359,7 @@ function WeekView({ tasks, events, onSelectDay }: { tasks: Task[]; events: Calen
             return (
               <button key={i} onClick={() => onSelectDay(day)} className="flex flex-col items-center gap-1">
                 <span className={`text-[9px] font-bold uppercase ${isToday ? 'text-blue-600' : 'text-gray-400'}`}>
-                  {format(day, 'eee', { locale: uk })}
+                  {format(day, 'eee', { locale: dateLocale })}
                 </span>
                 <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold transition-all ${isToday ? 'bg-blue-600 text-white' : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300'}`}>
                   {format(day, 'd')}
@@ -1162,7 +1390,7 @@ function WeekView({ tasks, events, onSelectDay }: { tasks: Task[]; events: Calen
       </div>
 
       <div>
-        <h3 className="text-sm font-bold text-gray-900 dark:text-white mb-3">Задачі та свята тижня</h3>
+        <h3 className="text-sm font-bold text-gray-900 dark:text-white mb-3">Задачі та події тижня</h3>
         <div className="space-y-2">
           {weekDays.map(day => {
             const dateStr = toDateStr(day);
@@ -1172,13 +1400,15 @@ function WeekView({ tasks, events, onSelectDay }: { tasks: Task[]; events: Calen
             return (
               <div key={dateStr}>
                 <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1.5 pl-1 capitalize">
-                  {format(day, 'EEEE, d MMM', { locale: uk })}
+                  {format(day, 'EEEE, d MMM', { locale: dateLocale })}
                 </p>
                 {dayEvs.map(ev => (
                   <div key={ev.id} className="flex items-center gap-3 p-3 bg-purple-50 dark:bg-purple-900/15 rounded-xl mb-1 border border-purple-100 dark:border-purple-900/30">
-                    <PartyPopper size={14} className="text-purple-500 flex-shrink-0" />
+                    {ev.isHoliday ? <PartyPopper size={14} className="text-rose-500 flex-shrink-0" /> : <Repeat size={14} className="text-purple-500 flex-shrink-0" />}
                     <span className="text-sm font-semibold text-purple-900 dark:text-purple-200">{ev.title}</span>
-                    <span className="ml-auto text-[10px] text-purple-500">{ev.isHoliday ? 'Свято' : ev.time}</span>
+                    <span className="ml-auto text-[10px] text-purple-500">
+                      {ev.isHoliday ? 'Свято' : `${ev.time}${ev.recurrence && ev.recurrence !== 'none' ? ` · ${formatRecurrenceLabel(ev)}` : ''}`}
+                    </span>
                   </div>
                 ))}
                 {dayTasks.map(task => (
@@ -1293,8 +1523,7 @@ function YearView({ tasks, events, onSelectDay }: { tasks: Task[]; events: Calen
                   const monthIdx = startM + mi;
                   const monthTasks = tasks.filter(t => {
                     if (!t.date) return false;
-                    const d = new Date(t.date);
-                    return d.getMonth() === monthIdx && d.getFullYear() === currentYear;
+                    return Number(t.date.slice(0, 4)) === currentYear && Number(t.date.slice(5, 7)) - 1 === monthIdx;
                   });
                   const monthHolidays = events.filter(ev => {
                     if (!ev.isHoliday) return false;
