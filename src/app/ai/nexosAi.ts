@@ -18,10 +18,13 @@ export class AIConfigError extends Error {
   }
 }
 
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+
 async function postAiJson<T>(endpoint: string, payload: unknown): Promise<T> {
+  const url = `${API_BASE}${endpoint}`;
   let response: Response;
   try {
-    response = await fetch(endpoint, {
+    response = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -39,6 +42,11 @@ async function postAiJson<T>(endpoint: string, payload: unknown): Promise<T> {
   }
 
   if (!response.ok) {
+    if (response.status === 405) {
+      throw new AIConfigError(
+        'Сервер ШІ недоступний за цією адресою (помилка 405). Статичний хостинг (наприклад GitHub Pages або vite preview) не виконує серверну частину server.ts. Запускайте додаток через Node.js-сервер (npm run dev / npm start) або вкажіть адресу бекенду у VITE_API_BASE_URL.'
+      );
+    }
     const errMessage =
       data && typeof data === 'object' && 'error' in data && typeof (data as { error: unknown }).error === 'string'
         ? (data as { error: string }).error
