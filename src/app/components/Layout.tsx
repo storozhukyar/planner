@@ -23,6 +23,7 @@ import {
   type FeedbackEntry,
 } from '../context/AppContext';
 import { useLanguage } from '../i18n/LanguageContext';
+import { translateBuiltInCategory } from '../i18n/helpers';
 import { EmojiPicker } from './EmojiPicker';
 import { toDateStr } from '../utils/date';
 
@@ -40,16 +41,6 @@ interface DraftGoalTask {
   deadline: string;
   time: string;
 }
-
-const FEEDBACK_AREAS = [
-  'Головна',
-  'Планер',
-  'Стратегія',
-  'Фінанси',
-  'Аналітика',
-  'Дизайн і мова',
-  'Загальне',
-];
 
 export function Layout() {
   const {
@@ -72,8 +63,21 @@ export function Layout() {
     toggleFeedbackResolved,
     removeFeedback,
   } = useAppContext();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const navigate = useNavigate();
+
+  const feedbackAreas = useMemo(
+    () => [
+      { id: 'Головна', label: t('nav.dashboard') },
+      { id: 'Планер', label: t('nav.planner') },
+      { id: 'Стратегія', label: t('nav.strategy') },
+      { id: 'Фінанси', label: t('nav.finance') },
+      { id: 'Аналітика', label: t('nav.analytics') },
+      { id: 'Дизайн і мова', label: t('layout.areaDesignLang') },
+      { id: 'Загальне', label: t('layout.areaGeneral') },
+    ],
+    [t]
+  );
 
   const [createOpen, setCreateOpen] = useState(false);
   const [commandTab, setCommandTab] = useState<CommandTab>('create');
@@ -191,7 +195,7 @@ export function Layout() {
             title: gt.title.trim(),
             completed: false,
             progress: 0,
-            desc: `Завдання до цілі «${created.title}»`,
+            desc: t('layout.taskForGoalDesc', { title: created.title }),
             priority: 'Medium',
             goalId: created.id,
             time: gt.time || undefined,
@@ -243,11 +247,17 @@ export function Layout() {
 
   const handleCopyFeedbackReport = async () => {
     const lines = feedbackEntries.map(e => {
-      const kindLabel = e.kind === 'bug' ? 'Недолік' : e.kind === 'suggestion' ? 'Пропозиція' : 'Коментар';
-      const statusLabel = e.resolved ? 'Вирішено' : 'Актуально';
-      return `[${kindLabel} | ${e.area} | ${statusLabel}] ${e.title}: ${e.message}`;
+      const kindLabel =
+        e.kind === 'bug'
+          ? t('feedback.typeBug')
+          : e.kind === 'suggestion'
+            ? t('feedback.typeSuggestion')
+            : t('feedback.typeComment');
+      const statusLabel = e.resolved ? t('feedback.statusResolved') : t('feedback.statusOpen');
+      const areaLabel = feedbackAreas.find(a => a.id === e.area)?.label || e.area;
+      return `[${kindLabel} | ${areaLabel} | ${statusLabel}] ${e.title}: ${e.message}`;
     });
-    const text = lines.length > 0 ? lines.join('\n') : 'Список відгуків NEXOS порожній.';
+    const text = lines.length > 0 ? lines.join('\n') : t('layout.feedbackEmptyReport');
     try {
       await navigator.clipboard.writeText(text);
       setFbCopied(true);
@@ -303,20 +313,20 @@ export function Layout() {
               <div className="flex items-center gap-1.5">
                 <h2 className="text-lg font-black tracking-widest text-gray-900 dark:text-white leading-none">NEXOS</h2>
                 {isFestiveActive && (
-                  <span title="Новорічна атмосфера" className="text-sky-500">
+                  <span title={t('settings.festive_mode')} className="text-sky-500">
                     <Snowflake size={14} />
                   </span>
                 )}
               </div>
               <p className="text-[11px] text-gray-400 mt-0.5">
-                {isFestiveActive ? '❄️ Святковий режим' : 'Персональна система'}
+                {isFestiveActive ? t('layout.festiveMode') : t('layout.personalOs')}
               </p>
             </div>
           </div>
           <HelpTip
-            title="Навігація NEXOS"
-            description="Бічна панель дозволяє перемикатися між модулями системи, запускати єдиного ШІ-асистента, командне меню «+» та інтерактивний гайд."
-            tips={['Використовуйте «Меню +» для створення елементів, швидкого керування днем або надсилання ідей і зауважень.']}
+            title={t('layout.navHelpTitle')}
+            description={t('layout.navHelpDesc')}
+            tips={[t('layout.navHelpTip')]}
           />
         </div>
 
@@ -398,7 +408,7 @@ export function Layout() {
           >
             <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 text-sm font-bold text-white">
               {userProfile.avatar ? (
-                <img src={userProfile.avatar} alt="Аватар" className="h-full w-full object-cover" />
+                <img src={userProfile.avatar} alt={t('settings.avatar')} className="h-full w-full object-cover" />
               ) : (
                 userProfile.firstName.charAt(0)
               )}
@@ -434,7 +444,7 @@ export function Layout() {
               className="flex h-9 items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 text-[11px] font-bold text-indigo-700 dark:border-indigo-900/50 dark:bg-indigo-900/30 dark:text-indigo-300"
             >
               <Sparkles size={13} />
-              <span>ШІ</span>
+              <span>{t('layout.aiShort')}</span>
             </button>
             <button
               type="button"
@@ -464,7 +474,7 @@ export function Layout() {
               className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl border border-blue-200 dark:border-blue-800"
             >
               {userProfile.avatar ? (
-                <img src={userProfile.avatar} alt="Аватар" className="h-full w-full object-cover" />
+                <img src={userProfile.avatar} alt={t('settings.avatar')} className="h-full w-full object-cover" />
               ) : (
                 <span className="flex h-full w-full items-center justify-center bg-gradient-to-br from-blue-500 to-indigo-600 text-xs font-bold text-white">
                   {userProfile.firstName.charAt(0)}
@@ -580,17 +590,17 @@ export function Layout() {
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-bold text-indigo-900 dark:text-indigo-200">{t('nav.ai')}</p>
                     <p className="text-[11px] text-indigo-700/80 dark:text-indigo-300/80">
-                      Текст / голос, фото чеку (з обрізкою) та нотатки з блокнота в одному місці
+                      {t('layout.aiBannerDesc')}
                     </p>
                   </div>
                 </button>
 
                 <div className="grid grid-cols-2 gap-3">
                   {[
-                    { key: 'task' as const, title: 'Задачу', description: 'Додати до плану', icon: <CheckSquare size={21} />, color: 'bg-blue-50 text-blue-600 dark:bg-blue-900/20' },
-                    { key: 'habit' as const, title: 'Звичку', description: 'Щоденне відстеження', icon: <Repeat2 size={21} />, color: 'bg-amber-50 text-amber-600 dark:bg-amber-900/20' },
-                    { key: 'transaction' as const, title: 'Операцію', description: 'Дохід або витрату', icon: <ReceiptText size={21} />, color: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20' },
-                    { key: 'goal' as const, title: 'Ціль', description: 'Елементи і завдання', icon: <Target size={21} />, color: 'bg-purple-50 text-purple-600 dark:bg-purple-900/20' },
+                    { key: 'task' as const, title: t('quickCreate.task'), description: t('layout.createTaskDesc'), icon: <CheckSquare size={21} />, color: 'bg-blue-50 text-blue-600 dark:bg-blue-900/20' },
+                    { key: 'habit' as const, title: t('quickCreate.habit'), description: t('layout.createHabitDesc'), icon: <Repeat2 size={21} />, color: 'bg-amber-50 text-amber-600 dark:bg-amber-900/20' },
+                    { key: 'transaction' as const, title: t('quickCreate.finance'), description: t('layout.createTxDesc'), icon: <ReceiptText size={21} />, color: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20' },
+                    { key: 'goal' as const, title: t('quickCreate.goal'), description: t('layout.createGoalDesc'), icon: <Target size={21} />, color: 'bg-purple-50 text-purple-600 dark:bg-purple-900/20' },
                   ].map(item => (
                     <button
                       key={item.key}
@@ -665,9 +675,9 @@ export function Layout() {
                 {/* Fast Inline Transaction */}
                 <div className="rounded-2xl border border-gray-100 bg-gray-50 p-3 dark:border-gray-800 dark:bg-gray-800/50">
                   <div className="mb-2 flex items-center justify-between">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Швидка операція</span>
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">{t('layout.fastOpTitle')}</span>
                     <span className="text-[11px] font-bold tabular-nums text-gray-700 dark:text-gray-300">
-                      Опер. UAH: {formatMoney(operatingUahNet, 'UAH')}
+                      {t('layout.operUah')}: {formatMoney(operatingUahNet, 'UAH', language)}
                     </span>
                   </div>
                   <div className="mb-2 flex gap-1.5">
@@ -676,14 +686,14 @@ export function Layout() {
                       onClick={() => setFastTxType('expense')}
                       className={`flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-xl py-1.5 text-xs font-bold ${fastTxType === 'expense' ? 'bg-rose-500 text-white' : 'bg-white text-gray-500 dark:bg-gray-800'}`}
                     >
-                      <ArrowUpRight size={13} /> Витрата
+                      <ArrowUpRight size={13} /> {t('quickCreate.expense')}
                     </button>
                     <button
                       type="button"
                       onClick={() => setFastTxType('income')}
                       className={`flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-xl py-1.5 text-xs font-bold ${fastTxType === 'income' ? 'bg-emerald-500 text-white' : 'bg-white text-gray-500 dark:bg-gray-800'}`}
                     >
-                      <ArrowDownRight size={13} /> Дохід
+                      <ArrowDownRight size={13} /> {t('quickCreate.income')}
                     </button>
                   </div>
                   {financeAccounts.length > 0 && (
@@ -698,7 +708,7 @@ export function Layout() {
                         }}
                         className="min-w-0 flex-1 rounded-xl bg-white px-2.5 py-2 text-xs outline-none dark:bg-gray-900 dark:text-white"
                       >
-                        <option value="">Без рахунку</option>
+                        <option value="">{t('layout.noAccount')}</option>
                         {financeAccounts.map(a => (
                           <option key={a.id} value={String(a.id)}>{a.icon || '💳'} {a.name} ({a.currency})</option>
                         ))}
@@ -718,7 +728,7 @@ export function Layout() {
                     <input
                       value={fastTxTitle}
                       onChange={e => setFastTxTitle(e.target.value)}
-                      placeholder="Опис"
+                      placeholder={t('layout.descShort')}
                       className="min-w-0 flex-1 rounded-xl bg-white px-3 py-2 text-xs outline-none dark:bg-gray-900 dark:text-white"
                     />
                     <input
@@ -743,12 +753,15 @@ export function Layout() {
                 <div>
                   <div className="mb-2 flex items-center justify-between">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
-                      Задачі сьогодні ({todayTasks.filter(item => item.completed).length}/{todayTasks.length})
+                      {t('layout.tasksTodayCount', {
+                        done: todayTasks.filter(item => item.completed).length,
+                        total: todayTasks.length,
+                      })}
                     </span>
                   </div>
                   {todayTasks.length === 0 ? (
                     <p className="rounded-xl bg-gray-50 p-3 text-center text-xs text-gray-400 dark:bg-gray-800/50">
-                      Немає задач на сьогодні
+                      {t('layout.noTasksToday')}
                     </p>
                   ) : (
                     <div className="max-h-36 space-y-1.5 overflow-y-auto">
@@ -776,9 +789,9 @@ export function Layout() {
 
                 {/* Today's Habits Quick Toggle */}
                 <div>
-                  <span className="mb-2 block text-[11px] font-bold uppercase tracking-wider text-gray-500">Звички сьогодні</span>
+                  <span className="mb-2 block text-[11px] font-bold uppercase tracking-wider text-gray-500">{t('layout.habitsToday')}</span>
                   {habits.length === 0 ? (
-                    <p className="rounded-xl bg-gray-50 p-3 text-center text-xs text-gray-400 dark:bg-gray-800/50">Звичок ще немає</p>
+                    <p className="rounded-xl bg-gray-50 p-3 text-center text-xs text-gray-400 dark:bg-gray-800/50">{t('layout.noHabitsYet')}</p>
                   ) : (
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                       {habits.map(h => (
@@ -796,7 +809,7 @@ export function Layout() {
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-[11px] font-bold text-gray-800 dark:text-gray-200">{h.name}</p>
                             <p className="flex items-center gap-0.5 text-[9px] font-bold text-amber-500">
-                              <Flame size={9} />{h.streak}д
+                              <Flame size={9} />{h.streak}{t('common.daysShort')}
                             </p>
                           </div>
                         </button>
@@ -813,9 +826,9 @@ export function Layout() {
                 <div className="space-y-3 rounded-2xl border border-gray-100 bg-gray-50/80 p-3.5 dark:border-gray-800 dark:bg-gray-800/50">
                   <div className="grid grid-cols-3 gap-1.5">
                     {([
-                      { key: 'comment', label: 'Коментар', icon: MessageCircle },
-                      { key: 'suggestion', label: 'Пропозиція', icon: Lightbulb },
-                      { key: 'bug', label: 'Недолік', icon: Bug },
+                      { key: 'comment', label: t('feedback.typeComment'), icon: MessageCircle },
+                      { key: 'suggestion', label: t('feedback.typeSuggestion'), icon: Lightbulb },
+                      { key: 'bug', label: t('feedback.typeBug'), icon: Bug },
                     ] as const).map(item => {
                       const KindIcon = item.icon;
                       const active = fbKind === item.key;
@@ -847,14 +860,14 @@ export function Layout() {
                       onChange={e => setFbArea(e.target.value)}
                       className="rounded-xl bg-white px-3 py-2.5 text-xs font-semibold outline-none dark:bg-gray-900 dark:text-white"
                     >
-                      {FEEDBACK_AREAS.map(area => (
-                        <option key={area} value={area}>Розділ: {area}</option>
+                      {feedbackAreas.map(area => (
+                        <option key={area.id} value={area.id}>{t('layout.feedbackAreaPrefix', { area: area.label })}</option>
                       ))}
                     </select>
                     <input
                       value={fbTitle}
                       onChange={e => setFbTitle(e.target.value)}
-                      placeholder="Коротка тема..."
+                      placeholder={t('layout.feedbackSubjectPh')}
                       className="rounded-xl bg-white px-3 py-2.5 text-xs outline-none dark:bg-gray-900 dark:text-white"
                     />
                   </div>
@@ -862,15 +875,15 @@ export function Layout() {
                   <textarea
                     value={fbMessage}
                     onChange={e => setFbMessage(e.target.value)}
-                    placeholder="Опишіть враження, ідею покращення або виявлений недолік..."
+                    placeholder={t('feedback.placeholder')}
                     className="min-h-20 w-full resize-none rounded-xl bg-white p-3 text-xs outline-none focus:ring-2 focus:ring-blue-500/20 dark:bg-gray-900 dark:text-white"
                   />
 
                   <div className="flex items-center justify-between gap-2">
                     {fbJustSaved ? (
-                      <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">✓ Зафіксовано в журналі</span>
+                      <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">{t('layout.feedbackSavedJournal')}</span>
                     ) : (
-                      <span className="text-[11px] text-gray-400">Зберігається у вашому профілі</span>
+                      <span className="text-[11px] text-gray-400">{t('layout.feedbackStoredInProfile')}</span>
                     )}
                     <button
                       type="button"
@@ -878,7 +891,7 @@ export function Layout() {
                       disabled={!fbTitle.trim() && !fbMessage.trim()}
                       className="min-h-[40px] rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-blue-700 disabled:opacity-40"
                     >
-                      Надіслати запис
+                      {t('feedback.submit')}
                     </button>
                   </div>
                 </div>
@@ -888,9 +901,9 @@ export function Layout() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex gap-1">
                       {([
-                        ['all', 'Всі'],
-                        ['open', 'Відкриті'],
-                        ['resolved', 'Вирішені'],
+                        ['all', t('common.all')],
+                        ['open', t('feedback.statusOpen')],
+                        ['resolved', t('feedback.statusResolved')],
                       ] as const).map(([key, label]) => (
                         <button
                           key={key}
@@ -914,14 +927,14 @@ export function Layout() {
                         className="flex items-center gap-1 rounded-lg bg-gray-100 px-2.5 py-1 text-[11px] font-bold text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200"
                       >
                         {fbCopied ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
-                        <span>{fbCopied ? 'Скопійовано' : 'Скопіювати звіт'}</span>
+                        <span>{fbCopied ? t('layout.feedbackCopiedBtn') : t('layout.feedbackCopyBtn')}</span>
                       </button>
                     )}
                   </div>
 
                   {filteredFeedback.length === 0 ? (
                     <p className="rounded-xl bg-gray-50 p-4 text-center text-xs text-gray-400 dark:bg-gray-800/40">
-                      Поки немає зафіксованих коментарів чи зауважень.
+                      {t('feedback.empty')}
                     </p>
                   ) : (
                     <div className="max-h-52 space-y-2 overflow-y-auto">
@@ -946,10 +959,10 @@ export function Layout() {
                                         : 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
                                   }`}
                                 >
-                                  {entry.kind === 'bug' ? 'Недолік' : entry.kind === 'suggestion' ? 'Пропозиція' : 'Коментар'}
+                                  {entry.kind === 'bug' ? t('feedback.typeBug') : entry.kind === 'suggestion' ? t('feedback.typeSuggestion') : t('feedback.typeComment')}
                                 </span>
                                 <span className="rounded-md bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-600 dark:bg-gray-700 dark:text-gray-300">
-                                  {entry.area}
+                                  {feedbackAreas.find(a => a.id === entry.area)?.label || entry.area}
                                 </span>
                               </div>
                               <p className={`text-xs font-bold text-gray-900 dark:text-white ${entry.resolved ? 'line-through' : ''}`}>
@@ -966,7 +979,7 @@ export function Layout() {
                               <button
                                 type="button"
                                 onClick={() => toggleFeedbackResolved(entry.id)}
-                                title={entry.resolved ? 'Повернути в роботу' : 'Позначити вирішеним'}
+                                title={entry.resolved ? t('layout.feedbackReturnWork') : t('layout.feedbackMarkResolved')}
                                 className="rounded-lg p-1.5 text-gray-400 hover:bg-emerald-50 hover:text-emerald-600 dark:hover:bg-emerald-900/20"
                               >
                                 <CheckCircle2 size={15} className={entry.resolved ? 'text-emerald-500' : ''} />
@@ -974,7 +987,7 @@ export function Layout() {
                               <button
                                 type="button"
                                 onClick={() => removeFeedback(entry.id)}
-                                title="Видалити"
+                                title={t('common.delete')}
                                 className="rounded-lg p-1.5 text-gray-400 hover:bg-rose-50 hover:text-rose-500 dark:hover:bg-rose-900/20"
                               >
                                 <Trash2 size={14} />
@@ -992,52 +1005,52 @@ export function Layout() {
         ) : (
           <div className="space-y-4">
             <button onClick={() => setCreateAction(null)} className="flex items-center gap-1 text-xs font-bold text-blue-600">
-              <ArrowLeft size={14} /> Назад до меню
+              <ArrowLeft size={14} /> {t('layout.backToMenu')}
             </button>
 
             {createAction === 'task' && <>
-              <input autoFocus value={task.title} onChange={event => setTask(current => ({ ...current, title: event.target.value }))} placeholder="Що потрібно зробити?" className="w-full rounded-xl bg-gray-50 p-3 outline-none focus:ring-2 focus:ring-blue-500/20 dark:bg-gray-800" />
+              <input autoFocus value={task.title} onChange={event => setTask(current => ({ ...current, title: event.target.value }))} placeholder={t('dashboard.task_title')} className="w-full rounded-xl bg-gray-50 p-3 outline-none focus:ring-2 focus:ring-blue-500/20 dark:bg-gray-800" />
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-500">Година початку</label>
+                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-500">{t('layout.startTime')}</label>
                   <input type="time" value={task.time} onChange={event => setTask(current => ({ ...current, time: event.target.value }))} className="w-full rounded-xl bg-gray-50 p-3 dark:bg-gray-800" />
                 </div>
                 <div>
-                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-500">Пріоритет</label>
+                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-500">{t('dashboard.task_priority')}</label>
                   <select value={task.priority} onChange={event => setTask(current => ({ ...current, priority: event.target.value as typeof current.priority }))} className="w-full rounded-xl bg-gray-50 p-3 dark:bg-gray-800">
-                    <option value="High">🔴 Високий</option>
-                    <option value="Medium">🟡 Середній</option>
-                    <option value="Low">🟢 Низький</option>
+                    <option value="High">🔴 {t('common.high')}</option>
+                    <option value="Medium">🟡 {t('common.medium')}</option>
+                    <option value="Low">🟢 {t('common.low')}</option>
                   </select>
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-500">Дедлайн (дата)</label>
+                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-500">{t('layout.deadlineDate')}</label>
                   <input type="date" value={task.deadline} onChange={event => setTask(current => ({ ...current, deadline: event.target.value }))} className="w-full rounded-xl bg-gray-50 p-3 dark:bg-gray-800" />
                 </div>
                 <div>
-                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-500">Дедлайн (час)</label>
+                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-500">{t('layout.deadlineTime')}</label>
                   <input type="time" value={task.deadlineTime} onChange={event => setTask(current => ({ ...current, deadlineTime: event.target.value }))} className="w-full rounded-xl bg-gray-50 p-3 dark:bg-gray-800" />
                 </div>
               </div>
-              <textarea value={task.desc} onChange={event => setTask(current => ({ ...current, desc: event.target.value }))} placeholder="Опис і деталі задачі" className="min-h-20 w-full resize-none rounded-xl bg-gray-50 p-3 outline-none focus:ring-2 focus:ring-blue-500/20 dark:bg-gray-800" />
+              <textarea value={task.desc} onChange={event => setTask(current => ({ ...current, desc: event.target.value }))} placeholder={t('layout.taskDetailsPh')} className="min-h-20 w-full resize-none rounded-xl bg-gray-50 p-3 outline-none focus:ring-2 focus:ring-blue-500/20 dark:bg-gray-800" />
             </>}
 
             {createAction === 'habit' && <>
-              <input autoFocus value={habit.name} onChange={event => setHabit(current => ({ ...current, name: event.target.value }))} placeholder="Назва звички" className="w-full rounded-xl bg-gray-50 p-3 outline-none focus:ring-2 focus:ring-blue-500/20 dark:bg-gray-800" />
+              <input autoFocus value={habit.name} onChange={event => setHabit(current => ({ ...current, name: event.target.value }))} placeholder={t('dashboard.habit_name')} className="w-full rounded-xl bg-gray-50 p-3 outline-none focus:ring-2 focus:ring-blue-500/20 dark:bg-gray-800" />
               <EmojiPicker value={habit.icon} onChange={(icon: string) => setHabit(current => ({ ...current, icon }))} />
             </>}
 
             {createAction === 'transaction' && <>
               <div className="flex rounded-xl bg-gray-100 p-1 dark:bg-gray-700">
-                {([['expense', 'Витрата'], ['income', 'Дохід']] as const).map(([key, label]) => (
+                {([['expense', t('quickCreate.expense')], ['income', t('quickCreate.income')]] as const).map(([key, label]) => (
                   <button key={key} onClick={() => setTransaction(current => ({ ...current, type: key }))} className={`flex-1 rounded-lg py-2 text-sm font-bold ${transaction.type === key ? 'bg-white shadow-sm dark:bg-gray-600' : 'text-gray-500'}`}>{label}</button>
                 ))}
               </div>
-              <input autoFocus value={transaction.title} onChange={event => setTransaction(current => ({ ...current, title: event.target.value }))} placeholder="Назва операції" className="w-full rounded-xl bg-gray-50 p-3 outline-none focus:ring-2 focus:ring-blue-500/20 dark:bg-gray-800" />
+              <input autoFocus value={transaction.title} onChange={event => setTransaction(current => ({ ...current, title: event.target.value }))} placeholder={t('finance.title_label')} className="w-full rounded-xl bg-gray-50 p-3 outline-none focus:ring-2 focus:ring-blue-500/20 dark:bg-gray-800" />
               <div className="grid grid-cols-3 gap-2">
-                <input type="number" min="0" value={transaction.amount} onChange={event => setTransaction(current => ({ ...current, amount: event.target.value }))} placeholder="Сума" className="col-span-2 rounded-xl bg-gray-50 p-3 dark:bg-gray-800" />
+                <input type="number" min="0" value={transaction.amount} onChange={event => setTransaction(current => ({ ...current, amount: event.target.value }))} placeholder={t('finance.amount')} className="col-span-2 rounded-xl bg-gray-50 p-3 dark:bg-gray-800" />
                 <select value={transaction.currency} onChange={event => setTransaction(current => ({ ...current, currency: event.target.value as CurrencyCode }))} className="rounded-xl bg-gray-50 p-3 text-xs font-bold dark:bg-gray-800">
                   {(['UAH', 'USD', 'EUR', 'PLN', 'GBP'] as CurrencyCode[]).map(cur => (
                     <option key={cur} value={cur}>{CURRENCY_META[cur].symbol} {cur}</option>
@@ -1058,34 +1071,34 @@ export function Layout() {
                   }}
                   className="w-full rounded-xl bg-gray-50 p-3 text-sm dark:bg-gray-800"
                 >
-                  <option value="">Рахунок: без прив’язки</option>
+                  <option value="">{t('layout.accountBindingNone')}</option>
                   {financeAccounts.map(a => (
                     <option key={a.id} value={String(a.id)}>{a.icon || '💳'} {a.name} ({a.currency})</option>
                   ))}
                 </select>
               )}
               <select value={transaction.category} onChange={event => setTransaction(current => ({ ...current, category: event.target.value }))} className="w-full rounded-xl bg-gray-50 p-3 dark:bg-gray-800">
-                <option value="">{transaction.type === 'income' ? 'Інший дохід' : 'Без категорії'}</option>
-                {budgetCategories.filter(category => (category.type || 'expense') === transaction.type).map(category => <option key={category.id} value={category.name}>{category.emoji} {category.name}</option>)}
+                <option value="">{transaction.type === 'income' ? t('layout.otherIncome') : t('layout.noCategory')}</option>
+                {budgetCategories.filter(category => (category.type || 'expense') === transaction.type).map(category => <option key={category.id} value={category.name}>{category.emoji} {translateBuiltInCategory(category.name, t)}</option>)}
               </select>
             </>}
 
             {createAction === 'goal' && <>
-              <input autoFocus value={goal.title} onChange={event => setGoal(current => ({ ...current, title: event.target.value }))} placeholder="Назва стратегічної цілі" className="w-full rounded-xl bg-gray-50 p-3 outline-none focus:ring-2 focus:ring-blue-500/20 dark:bg-gray-800" />
+              <input autoFocus value={goal.title} onChange={event => setGoal(current => ({ ...current, title: event.target.value }))} placeholder={t('quickCreate.goalPlaceholder')} className="w-full rounded-xl bg-gray-50 p-3 outline-none focus:ring-2 focus:ring-blue-500/20 dark:bg-gray-800" />
               <div>
-                <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-500">Загальний термін</label>
+                <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-500">{t('layout.totalTerm')}</label>
                 <input type="month" value={goal.deadline} onChange={event => setGoal(current => ({ ...current, deadline: event.target.value }))} className="w-full rounded-xl bg-gray-50 p-3 dark:bg-gray-800" />
               </div>
 
               <div className="space-y-2 rounded-2xl border border-gray-100 bg-gray-50/70 p-3 dark:border-gray-800 dark:bg-gray-800/40">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-gray-500">Елементи / кроки цілі</span>
+                  <span className="text-xs font-bold uppercase tracking-wider text-gray-500">{t('layout.goalStepsHeading')}</span>
                   <button
                     type="button"
                     onClick={() => setGoalSteps(prev => [...prev, { title: '', deadline: '', comment: '' }])}
                     className="flex items-center gap-1 text-xs font-bold text-blue-600"
                   >
-                    <Plus size={13} /> Додати елемент
+                    <Plus size={13} /> {t('layout.addElement')}
                   </button>
                 </div>
                 <div className="max-h-48 space-y-2 overflow-y-auto">
@@ -1095,7 +1108,7 @@ export function Layout() {
                         <input
                           value={st.title}
                           onChange={e => setGoalSteps(prev => prev.map((it, i) => i === idx ? { ...it, title: e.target.value } : it))}
-                          placeholder={`Елемент ${idx + 1}`}
+                          placeholder={t('layout.elementNum', { num: idx + 1 })}
                           className="min-w-0 flex-1 rounded-lg bg-gray-50 px-2.5 py-2 text-xs outline-none dark:bg-gray-900"
                         />
                         {goalSteps.length > 1 && (
@@ -1118,7 +1131,7 @@ export function Layout() {
                         <input
                           value={st.comment}
                           onChange={e => setGoalSteps(prev => prev.map((it, i) => i === idx ? { ...it, comment: e.target.value } : it))}
-                          placeholder="Коментар..."
+                          placeholder={t('layout.commentPh')}
                           className="rounded-lg bg-gray-50 px-2 py-1.5 text-[11px] outline-none dark:bg-gray-900"
                         />
                       </div>
@@ -1129,13 +1142,13 @@ export function Layout() {
 
               <div className="space-y-2 rounded-2xl border border-blue-100 bg-blue-50/50 p-3 dark:border-blue-900/30 dark:bg-blue-900/10">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">Завдання для досягнення</span>
+                  <span className="text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">{t('layout.goalTasksHeading')}</span>
                   <button
                     type="button"
                     onClick={() => setGoalTasks(prev => [...prev, { title: '', deadline: toDateStr(), time: '09:00' }])}
                     className="flex items-center gap-1 text-xs font-bold text-blue-600"
                   >
-                    <Plus size={13} /> Додати завдання
+                    <Plus size={13} /> {t('layout.addGoalTask')}
                   </button>
                 </div>
                 <div className="max-h-48 space-y-2 overflow-y-auto">
@@ -1145,7 +1158,7 @@ export function Layout() {
                         <input
                           value={gt.title}
                           onChange={e => setGoalTasks(prev => prev.map((it, i) => i === idx ? { ...it, title: e.target.value } : it))}
-                          placeholder={`Завдання ${idx + 1} (додасться в Планер)`}
+                          placeholder={t('layout.goalTaskNum', { num: idx + 1 })}
                           className="min-w-0 flex-1 rounded-lg bg-gray-50 px-2.5 py-2 text-xs outline-none dark:bg-gray-900"
                         />
                         {goalTasks.length > 1 && (
@@ -1179,7 +1192,7 @@ export function Layout() {
             </>}
 
             <button onClick={saveQuickAction} className="w-full rounded-xl bg-blue-600 py-3.5 font-bold text-white hover:bg-blue-700">
-              Створити
+              {t('common.create')}
             </button>
           </div>
         )}

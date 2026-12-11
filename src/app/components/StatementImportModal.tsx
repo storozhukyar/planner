@@ -19,6 +19,8 @@ import {
   type FinanceAccount,
   type Transaction,
 } from '../context/AppContext';
+import { useLanguage, type TranslateFn } from '../i18n/LanguageContext';
+import { translateBuiltInCategory } from '../i18n/helpers';
 import { toDateStr } from '../utils/date';
 
 interface StatementImportModalProps {
@@ -247,7 +249,7 @@ function autoGuessMapping(headers: string[]): ColumnMapping {
   };
 }
 
-function extractSheetRows(wb: XLSX.WorkBook, sheetName: string): { headers: string[]; rows: unknown[][] } {
+function extractSheetRows(wb: XLSX.WorkBook, sheetName: string, t: TranslateFn): { headers: string[]; rows: unknown[][] } {
   const sheet = wb.Sheets[sheetName];
   if (!sheet) return { headers: [], rows: [] };
   const rawMatrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: true, defval: '' });
@@ -262,7 +264,7 @@ function extractSheetRows(wb: XLSX.WorkBook, sheetName: string): { headers: stri
   );
   const headers = Array.from({ length: colCount }, (_, i) => {
     const val = String(rawHeaders[i] ?? '').trim();
-    return val || `Стовпець ${i + 1}`;
+    return val || t('stmt.columnNum', { num: i + 1 });
   });
   const rows = cleaned.slice(headerIdx + 1);
   return { headers, rows };
@@ -281,6 +283,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
     getAccountBalance,
     updateFinanceAccount,
   } = useAppContext();
+  const { language, t } = useLanguage();
 
   const [fileName, setFileName] = useState('');
   const [parseError, setParseError] = useState('');
@@ -324,9 +327,9 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
   };
 
   const applySheet = (wb: XLSX.WorkBook, sheetName: string) => {
-    const { headers, rows } = extractSheetRows(wb, sheetName);
+    const { headers, rows } = extractSheetRows(wb, sheetName, t);
     if (headers.length === 0 || rows.length === 0) {
-      setParseError('У вибраному аркуші не знайдено табличних рядків з операціями.');
+      setParseError(t('stmt.errNoRowsSheet'));
       setSheetData(null);
       return;
     }
@@ -357,7 +360,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                 ? parsed.data
                 : [];
         if (arr.length === 0) {
-          setParseError('JSON-файл не містить масиву операцій.');
+          setParseError(t('stmt.errJsonEmpty'));
           return;
         }
         const keys = Array.from(new Set(arr.flatMap(obj => (obj && typeof obj === 'object' ? Object.keys(obj) : []))));
@@ -385,13 +388,15 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
       const buf = await file.arrayBuffer();
       const wb = XLSX.read(buf, { type: 'array', cellDates: true });
       if (!wb.SheetNames.length) {
-        setParseError('Файл таблиці порожній.');
+        setParseError(t('stmt.errEmptySheet'));
         return;
       }
       setWorkbook(wb);
       applySheet(wb, wb.SheetNames[0]);
     } catch (err) {
-      setParseError(err instanceof Error ? `Помилка читання файлу: ${err.message}` : 'Не вдалося розібрати файл.');
+      setParseError(
+        err instanceof Error ? t('stmt.errParseFile', { msg: err.message }) : t('stmt.errNoValidRows')
+      );
     }
   };
 
@@ -445,7 +450,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
 
       const rawTitle = mapping.titleCol >= 0 ? String(getVal(mapping.titleCol) ?? '').trim() : '';
       const rawCat = mapping.categoryCol >= 0 ? String(getVal(mapping.categoryCol) ?? '').trim() : '';
-      const title = rawTitle || rawCat || `Операція #${idx + 1}`;
+      const title = rawTitle || rawCat || t('stmt.opNumber', { num: idx + 1 });
       const date = mapping.dateCol >= 0 ? normalizeDate(getVal(mapping.dateCol)) : toDateStr();
       const currency = mapping.currencyCol >= 0 ? parseCurrency(getVal(mapping.currencyCol), effectiveFallbackCurrency) : effectiveFallbackCurrency;
       const note = mapping.noteCol >= 0 ? String(getVal(mapping.noteCol) ?? '').trim() || undefined : undefined;
@@ -477,7 +482,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
     });
 
     return out;
-  }, [sheetData, mapping, targetAccount, fallbackCurrency, rowOverrides, existingDuplicateKeys, skipDuplicates]);
+  }, [sheetData, mapping, targetAccount, fallbackCurrency, rowOverrides, existingDuplicateKeys, skipDuplicates, t]);
 
   const selectedRows = useMemo(() => parsedRows.filter(r => r.selected), [parsedRows]);
   const duplicateCount = useMemo(() => parsedRows.filter(r => r.isDuplicate).length, [parsedRows]);
@@ -538,6 +543,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
 
     selectedRows.forEach(r => {
       const accountMatch = targetAccount && r.currency === targetAccount.currency ? targetAccount.id : undefined;
+      const importTag = t('stmt.importNotePrefix', { file: fileName });
       addTransaction({
         title: r.title,
         amount: r.amount,
@@ -546,7 +552,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
         date: r.date,
         currency: r.currency,
         accountId: accountMatch,
-        note: r.note ? `${r.note} (імпорт: ${fileName})` : `Імпорт: ${fileName}`,
+        note: r.note ? `${r.note} (${importTag})` : importTag,
         externalId: r.externalId,
       });
     });
@@ -557,17 +563,21 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
         initialBalance: Math.round((targetAccount.initialBalance + balanceAdjustmentDelta) * 100) / 100,
       });
       toast.success(
-        `Імпортовано ${selectedRows.length} операцій та скориговано залишок рахунку «${targetAccount.name}» до ${formatMoney(parsedClosingBalance, targetAccount.currency)}`
+        t('stmt.importAdjustedToast', {
+          count: selectedRows.length,
+          name: targetAccount.name,
+          target: formatMoney(parsedClosingBalance, targetAccount.currency, language),
+        })
       );
     } else {
-      toast.success(`Імпортовано ${selectedRows.length} операцій`);
+      toast.success(t('stmt.importSimpleToast', { count: selectedRows.length }));
     }
 
     handleClose();
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} title="Імпорт виписки (Excel / CSV / JSON)" size="lg">
+    <Modal isOpen={isOpen} onClose={handleClose} title={t('stmt.modalTitleFull')} size="lg">
       <div className="space-y-4">
         {/* Dropzone / file picker */}
         <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-blue-200 bg-blue-50/40 p-5 text-center transition-colors hover:bg-blue-50 dark:border-blue-900/50 dark:bg-blue-900/10">
@@ -575,10 +585,10 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
             {fileName ? <FileSpreadsheet size={22} /> : <Upload size={22} />}
           </div>
           <p className="text-sm font-bold text-gray-900 dark:text-white">
-            {fileName || 'Завантажити файл виписки або таблицю'}
+            {fileName || t('stmt.pickFile')}
           </p>
           <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
-            Підтримуються .xlsx, .xls, .csv, .tsv, .json (Monobank, ПриватБанк, інші банки)
+            {t('stmt.dropzoneHint')}
           </p>
           <input
             type="file"
@@ -600,7 +610,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
             {/* Sheet selector if Excel has multiple sheets */}
             {workbook && sheetData.sheetNames.length > 1 && (
               <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500">
-                Аркуш Excel
+                {t('stmt.sheetLabel')}
                 <select
                   value={sheetData.activeSheet}
                   onChange={e => applySheet(workbook, e.target.value)}
@@ -616,7 +626,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
             {/* Target account & default currency */}
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <label className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
-                Рахунок для прив’язки
+                {t('stmt.targetAccount')}
                 <select
                   value={targetAccountId}
                   onChange={e => {
@@ -627,7 +637,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                   }}
                   className="mt-1 w-full rounded-xl bg-gray-50 p-2.5 text-xs font-semibold text-gray-900 dark:bg-gray-800 dark:text-white"
                 >
-                  <option value="">Без прив’язки до рахунку</option>
+                  <option value="">{t('stmt.noAccountBinding')}</option>
                   {financeAccounts.map(acc => (
                     <option key={acc.id} value={String(acc.id)}>
                       {acc.icon || '💳'} {acc.name} ({acc.currency})
@@ -637,7 +647,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
               </label>
 
               <label className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
-                Валюта за замовчуванням
+                {t('stmt.currencyIfNoAccount')}
                 <select
                   value={targetAccount ? targetAccount.currency : fallbackCurrency}
                   disabled={Boolean(targetAccount)}
@@ -654,17 +664,17 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
             {/* Column mapping */}
             <div className="rounded-2xl border border-gray-100 bg-gray-50/70 p-3 dark:border-gray-700 dark:bg-gray-800/60">
               <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-gray-500">
-                Відповідність стовпців
+                {t('stmt.mappingTitle')}
               </p>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 {([
-                  ['dateCol', 'Дата'],
-                  ['titleCol', 'Опис / деталі'],
-                  ['amountCol', 'Сума (+/-)'],
-                  ['debitCol', 'Витрата (окремо)'],
-                  ['creditCol', 'Дохід (окремо)'],
-                  ['categoryCol', 'Категорія'],
-                  ['currencyCol', 'Валюта'],
+                  ['dateCol', t('stmt.colDateShort')],
+                  ['titleCol', t('stmt.colDescShort')],
+                  ['amountCol', t('stmt.colAmountShort')],
+                  ['debitCol', t('stmt.colDebitShort')],
+                  ['creditCol', t('stmt.colCreditShort')],
+                  ['categoryCol', t('stmt.colCategoryShort')],
+                  ['currencyCol', t('stmt.colCurrencyShort')],
                 ] as const).map(([key, label]) => (
                   <label key={key} className="text-[10px] font-bold text-gray-500">
                     {label}
@@ -673,7 +683,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                       onChange={e => setMapping(m => ({ ...m, [key]: Number(e.target.value) }))}
                       className="mt-0.5 w-full rounded-lg bg-white px-2 py-1.5 text-[11px] font-medium text-gray-900 dark:bg-gray-900 dark:text-white"
                     >
-                      <option value={-1}>— Не вибрано —</option>
+                      <option value={-1}>{t('stmt.notSelected')}</option>
                       {sheetData.headers.map((h, i) => (
                         <option key={i} value={i}>{h}</option>
                       ))}
@@ -692,7 +702,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                   onChange={e => setSkipDuplicates(e.target.checked)}
                   className="h-4 w-4 rounded accent-blue-600"
                 />
-                Пропускати дублікати ({duplicateCount})
+                {t('stmt.skipDuplicatesCount', { count: duplicateCount })}
               </label>
               <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-gray-700 dark:text-gray-200">
                 <input
@@ -703,7 +713,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                 />
                 <span className="flex items-center gap-1">
                   <Sparkles size={12} className="text-indigo-500" />
-                  Автоматично створювати відсутні категорії
+                  {t('stmt.autoCreateCats')}
                 </span>
               </label>
             </div>
@@ -714,11 +724,13 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="text-xs font-bold text-indigo-950 dark:text-indigo-200">
-                      Звірка залишку рахунку «{targetAccount.name}»
+                      {t('stmt.reconcileTitle', { name: targetAccount.name })}
                     </p>
                     <p className="text-[11px] text-indigo-700/80 dark:text-indigo-300/80">
-                      Зараз: <b>{formatMoney(currentAccountBalance, targetAccount.currency)}</b> · Після імпорту:{' '}
-                      <b>{formatMoney(projectedBalanceAfterImport, targetAccount.currency)}</b>
+                      {t('stmt.balanceNowAfter', {
+                        now: formatMoney(currentAccountBalance, targetAccount.currency, language),
+                        after: formatMoney(projectedBalanceAfterImport, targetAccount.currency, language),
+                      })}
                     </p>
                   </div>
                   <input
@@ -726,18 +738,16 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                     step="0.01"
                     value={closingBalanceInput}
                     onChange={e => setClosingBalanceInput(e.target.value)}
-                    placeholder={`Залишок у виписці (${targetAccount.currency})`}
+                    placeholder={t('stmt.closingBalancePh', { cur: targetAccount.currency })}
                     className="w-full sm:w-48 rounded-xl bg-white px-3 py-2 text-xs font-semibold text-gray-900 outline-none ring-1 ring-indigo-200 dark:bg-gray-900 dark:text-white dark:ring-indigo-800"
                   />
                 </div>
                 {parsedClosingBalance !== null && (
                   <p className="mt-1.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
-                    Початковий залишок рахунку буде скориговано на{' '}
-                    <b>
-                      {balanceAdjustmentDelta >= 0 ? '+' : ''}
-                      {formatMoney(balanceAdjustmentDelta, targetAccount.currency)}
-                    </b>
-                    , щоб баланс точно дорівнював {formatMoney(parsedClosingBalance, targetAccount.currency)}.
+                    {t('stmt.adjustNotice', {
+                      delta: `${balanceAdjustmentDelta >= 0 ? '+' : ''}${formatMoney(balanceAdjustmentDelta, targetAccount.currency, language)}`,
+                      target: formatMoney(parsedClosingBalance, targetAccount.currency, language),
+                    })}
                   </p>
                 )}
               </div>
@@ -747,8 +757,8 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
             <div>
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-bold text-gray-700 dark:text-gray-200">
-                  Розпізнано: {parsedRows.length} · Обрано: {selectedRows.length}
-                  {' '}(+{formatMoney(importSummary.inc, importSummary.primaryCur)} / -{formatMoney(importSummary.exp, importSummary.primaryCur)})
+                  {t('stmt.recognizedSelected', { parsed: parsedRows.length, selected: selectedRows.length })}
+                  {' '}(+{formatMoney(importSummary.inc, importSummary.primaryCur, language)} / -{formatMoney(importSummary.exp, importSummary.primaryCur, language)})
                 </p>
                 <div className="flex items-center gap-2">
                   <button
@@ -756,21 +766,21 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                     onClick={() => toggleAllSelected(true)}
                     className="text-[11px] font-bold text-blue-600 hover:underline"
                   >
-                    Обрати всі
+                    {t('stmt.selectAll')}
                   </button>
                   <button
                     type="button"
                     onClick={() => toggleAllSelected(false)}
                     className="text-[11px] font-bold text-gray-500 hover:underline"
                   >
-                    Зняти всі
+                    {t('stmt.deselectAll')}
                   </button>
                 </div>
               </div>
 
               {parsedRows.length === 0 ? (
                 <div className="rounded-xl bg-gray-50 p-4 text-center text-xs text-gray-500 dark:bg-gray-800">
-                  Не знайдено рядків із числовими сумами. Перевірте відповідність стовпця «Сума».
+                  {t('stmt.noAmountsHint')}
                 </div>
               ) : (
                 <div className="max-h-60 space-y-1.5 overflow-y-auto rounded-2xl border border-gray-100 p-2 dark:border-gray-700">
@@ -792,7 +802,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                           }))
                         }
                         className="shrink-0 text-blue-600"
-                        aria-label="Перемкнути рядок"
+                        aria-label={t('stmt.selectAll')}
                       >
                         {r.selected ? <CheckSquare size={16} /> : <Square size={16} className="text-gray-400" />}
                       </button>
@@ -802,12 +812,12 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                           <p className="truncate font-bold text-gray-900 dark:text-white">{r.title}</p>
                           {r.isDuplicate && (
                             <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
-                              Дублікат
+                              {t('stmt.duplicateBadge')}
                             </span>
                           )}
                         </div>
                         <p className="text-[10px] text-gray-400">
-                          {r.date} · {r.category}
+                          {r.date} · {translateBuiltInCategory(r.category, t)}
                         </p>
                       </div>
 
@@ -827,15 +837,15 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                             ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
                             : 'bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300'
                         }`}
-                        title="Натисніть, щоб змінити Дохід/Витрата"
+                        title={t('stmt.toggleTypeHint')}
                       >
-                        {r.type === 'income' ? '+' : '-'}{formatMoney(r.amount, r.currency)}
+                        {r.type === 'income' ? '+' : '-'}{formatMoney(r.amount, r.currency, language)}
                       </button>
                     </div>
                   ))}
                   {parsedRows.length > 120 && (
                     <p className="py-1 text-center text-[10px] text-gray-400">
-                      Показано перші 120 рядків із {parsedRows.length}. Імпортуються всі обрані.
+                      {t('stmt.previewCapNote', { total: parsedRows.length })}
                     </p>
                   )}
                 </div>
@@ -848,7 +858,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
               onClick={handleCommitImport}
               className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-3 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-40"
             >
-              <Check size={16} /> Імпортувати ({selectedRows.length})
+              <Check size={16} /> {t('stmt.importBtn', { count: selectedRows.length })}
             </button>
           </>
         )}

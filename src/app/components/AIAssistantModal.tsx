@@ -26,7 +26,8 @@ import {
   type CurrencyCode,
 } from '../context/AppContext';
 import { useLanguage } from '../i18n/LanguageContext';
-import type { Language } from '../i18n/translations';
+import { translateAiStyle, translateBuiltInCategory } from '../i18n/helpers';
+import { getStoredLanguage, getTranslation, type Language } from '../i18n/translations';
 import {
   parseNaturalLanguageInput,
   scanNotePhotoImage,
@@ -92,7 +93,7 @@ async function fileToBase64Resized(file: File): Promise<{ base64: string; mimeTy
       canvas.height = height;
       const ctx = canvas.getContext('2d');
       if (!ctx) {
-        reject(new Error('Не вдалося обробити зображення'));
+        reject(new Error(getTranslation(getStoredLanguage(), 'aiModal.errImageProcess')));
         return;
       }
       ctx.drawImage(img, 0, 0, width, height);
@@ -101,7 +102,7 @@ async function fileToBase64Resized(file: File): Promise<{ base64: string; mimeTy
       const base64 = dataUrl.split(',')[1] || '';
       resolve({ base64, mimeType, previewUrl });
     };
-    img.onerror = () => reject(new Error('Не вдалося прочитати файл зображення'));
+    img.onerror = () => reject(new Error(getTranslation(getStoredLanguage(), 'aiModal.errImageRead')));
     img.src = previewUrl;
   });
 }
@@ -123,10 +124,11 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
     ensureBudgetCategory,
     addDayNote,
   } = useAppContext();
-  const { language } = useLanguage();
+  const { language, t } = useLanguage();
 
   const activeAiStyle: AIStyle =
     uiPreferences.aiStyle && uiPreferences.aiStyle in AI_STYLES ? uiPreferences.aiStyle : 'friendly';
+  const activeStyleT = translateAiStyle(activeAiStyle, t);
 
   const [tab, setTab] = useState<AIAssistantTab>(initialTab);
   useEffect(() => {
@@ -180,7 +182,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
     }
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
-      setAgentError('Голосове введення не підтримується у цьому браузері.');
+      setAgentError(t('aiModal.voiceUnsupported'));
       return;
     }
     setAgentError('');
@@ -202,7 +204,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
       rec.onerror = ev => {
         setListening(false);
         if (ev?.error === 'not-allowed' || ev?.error === 'service-not-allowed') {
-          setAgentError('Доступ до мікрофона заборонено. Дозвольте мікрофон у налаштуваннях браузера.');
+          setAgentError(t('aiModal.micDenied'));
         }
       };
       rec.onend = () => setListening(false);
@@ -211,7 +213,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
       rec.start();
     } catch {
       setListening(false);
-      setAgentError('Не вдалося запустити диктування у цьому браузері.');
+      setAgentError(t('aiModal.micStartErr'));
     }
   };
 
@@ -232,7 +234,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
       setSelectedKeys(initSel);
       setParsed(res);
     } catch (err) {
-      setAgentError(err instanceof Error ? err.message : 'Помилка аналізу тексту');
+      setAgentError(err instanceof Error ? err.message : t('aiErr.generic'));
     } finally {
       setAgentLoading(false);
     }
@@ -321,7 +323,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
     (parsed.notes || []).forEach((n, i) => {
       if (!selectedKeys[`note-${i}`]) return;
       addDayNote({
-        title: n.title || 'Нотатка',
+        title: n.title || t('aiModal.noteFallbackTitle'),
         content: n.content,
         date: n.date || toDateStr(),
         source: 'manual',
@@ -331,8 +333,8 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
 
     toast.success(
       createdCats > 0
-        ? `Додано елементів: ${count} (створено нових категорій: ${createdCats})`
-        : `Додано елементів у систему: ${count}`
+        ? t('aiModal.addedCatsToast', { count, cats: createdCats })
+        : t('aiModal.addedToast', { count })
     );
     setPromptText('');
     setParsed(null);
@@ -351,7 +353,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
       setReceiptFilePreview(processed.previewUrl);
       setReceiptBase64({ base64: processed.base64, mimeType: processed.mimeType });
     } catch (err) {
-      setReceiptError(err instanceof Error ? err.message : 'Не вдалося завантажити фото');
+      setReceiptError(err instanceof Error ? err.message : t('aiErr.generic'));
     }
   };
 
@@ -367,7 +369,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
         items: Array.isArray(res.items) ? res.items : [],
       });
     } catch (err) {
-      setReceiptError(err instanceof Error ? err.message : 'Не вдалося розпізнати чек');
+      setReceiptError(err instanceof Error ? err.message : t('aiErr.generic'));
     } finally {
       setReceiptLoading(false);
     }
@@ -392,10 +394,10 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
     const currency = receiptDraft.currency || chosenAcc?.currency || 'UAH';
 
     addTransaction({
-      title: receiptDraft.title.trim() || receiptDraft.merchant || 'Покупка по чеку',
+      title: receiptDraft.title.trim() || receiptDraft.merchant || t('aiModal.receiptFallbackTitle'),
       amount: Number(receiptDraft.totalAmount),
       type: 'expense',
-      category: catName || 'Без категорії',
+      category: catName || 'Інше',
       date: receiptDraft.date || toDateStr(),
       currency,
       accountId: chosenAcc?.id,
@@ -403,10 +405,11 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
       items: cleanItems.length > 0 ? cleanItems : undefined,
       note: receiptDraft.note || undefined,
     });
+    const formattedAmt = formatMoney(receiptDraft.totalAmount, currency, language);
     toast.success(
       createdNewCat
-        ? `Витрату ${formatMoney(receiptDraft.totalAmount, currency)} додано + створено категорію «${catName}»`
-        : `Витрату ${formatMoney(receiptDraft.totalAmount, currency)} додано`
+        ? t('aiModal.receiptSavedWithCatToast', { amount: formattedAmt, cat: translateBuiltInCategory(catName, t) })
+        : t('aiModal.receiptSavedSimpleToast', { amount: formattedAmt })
     );
     setReceiptDraft(null);
     setReceiptBase64(null);
@@ -428,7 +431,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
       setNoteFilePreview(processed.previewUrl);
       setNoteBase64({ base64: processed.base64, mimeType: processed.mimeType });
     } catch (err) {
-      setNoteError(err instanceof Error ? err.message : 'Не вдалося завантажити фото');
+      setNoteError(err instanceof Error ? err.message : t('aiErr.generic'));
     }
   };
 
@@ -448,7 +451,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
       setSaveAsNote(true);
       setNoteDraft(res);
     } catch (err) {
-      setNoteError(err instanceof Error ? err.message : 'Не вдалося розпізнати нотатку');
+      setNoteError(err instanceof Error ? err.message : t('aiErr.generic'));
     } finally {
       setNoteLoading(false);
     }
@@ -463,7 +466,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
 
     if (saveAsNote && noteDraft.transcribedText.trim()) {
       addDayNote({
-        title: noteDraft.noteTitle.trim() || 'Нотатка з блокнота',
+        title: noteDraft.noteTitle.trim() || t('aiModal.noteFallbackTitle'),
         content: noteDraft.transcribedText.trim(),
         date: noteDate,
         source: 'photo-note',
@@ -547,8 +550,8 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
 
     toast.success(
       createdCats > 0
-        ? `Збережено з фото нотатки (${count}) + нових категорій: ${createdCats}`
-        : `Збережено з фото нотатки: ${count}`
+        ? t('aiModal.noteSavedCatsToast', { count, cats: createdCats })
+        : t('aiModal.noteSavedSimpleToast', { count })
     );
     setNoteDraft(null);
     setNoteBase64(null);
@@ -564,9 +567,8 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
   );
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="ШІ-помічник NEXOS" size="lg">
+    <Modal isOpen={isOpen} onClose={onClose} title={t('aiModal.title')} size="lg">
       <div className="space-y-4">
-        {/* Перемикач режимів */}
         <div className="grid grid-cols-3 gap-1 rounded-xl bg-gray-100 p-1 dark:bg-gray-800">
           <button
             type="button"
@@ -577,7 +579,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                 : 'text-gray-500'
             }`}
           >
-            <Sparkles size={13} className="shrink-0" /> <span className="truncate">Текст/Голос</span>
+            <Sparkles size={13} className="shrink-0" /> <span className="truncate">{t('aiModal.tabText')}</span>
           </button>
           <button
             type="button"
@@ -588,7 +590,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                 : 'text-gray-500'
             }`}
           >
-            <Receipt size={13} className="shrink-0" /> <span className="truncate">Фото чеку</span>
+            <Receipt size={13} className="shrink-0" /> <span className="truncate">{t('aiModal.tabReceipt')}</span>
           </button>
           <button
             type="button"
@@ -599,29 +601,29 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                 : 'text-gray-500'
             }`}
           >
-            <NotebookPen size={13} className="shrink-0" /> <span className="truncate">Нотатка</span>
+            <NotebookPen size={13} className="shrink-0" /> <span className="truncate">{t('aiModal.tabNote')}</span>
           </button>
         </div>
 
-        {/* Вибір стилю спілкування ШІ */}
         <div className="rounded-2xl border border-gray-100 bg-gray-50/80 p-2.5 dark:border-gray-700/60 dark:bg-gray-800/60">
           <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-              Стиль ШІ
+              {t('aiModal.styleLabel')}
             </span>
             <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400">
-              {AI_STYLES[activeAiStyle].emoji} {AI_STYLES[activeAiStyle].shortDesc}
+              {AI_STYLES[activeAiStyle].emoji} {activeStyleT.shortDesc}
             </span>
           </div>
           <div className="flex flex-wrap gap-1.5">
             {(Object.keys(AI_STYLES) as AIStyle[]).map(styleKey => {
               const meta = AI_STYLES[styleKey];
+              const styleT = translateAiStyle(styleKey, t);
               const isSelected = activeAiStyle === styleKey;
               return (
                 <button
                   key={styleKey}
                   type="button"
-                  title={meta.shortDesc}
+                  title={styleT.shortDesc}
                   onClick={() => updateUIPreferences({ aiStyle: styleKey })}
                   className={`inline-flex min-h-[30px] items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-bold transition-all ${
                     isSelected
@@ -630,7 +632,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                   }`}
                 >
                   <span>{meta.emoji}</span>
-                  <span>{meta.label}</span>
+                  <span>{styleT.label}</span>
                 </button>
               );
             })}
@@ -641,21 +643,21 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
         {tab === 'agent' && (
           <div className="space-y-3">
             <p className="text-xs leading-relaxed text-gray-500 dark:text-gray-400">
-              Напишіть або надиктуйте задачі, події, доходи/витрати (включно зі списком товарів чи валютою), звички, цілі або особисті нотатки — ШІ розкладе все по розділах.
+              {t('aiModal.textIntro')}
             </p>
 
             <div className="relative">
               <textarea
                 value={promptText}
                 onChange={e => setPromptText(e.target.value)}
-                placeholder="Напр.: Купив у Сільпо каву 140 грн і сир 210 грн, завтра о 10:00 дзвінок, замов $200 на фриланс-картку..."
+                placeholder={t('aiModal.textPlaceholder')}
                 className="min-h-28 w-full resize-none rounded-2xl border border-gray-200 bg-gray-50 p-3.5 pr-12 text-sm outline-none focus:border-blue-500 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
               />
               {getSpeechRecognitionCtor() && (
                 <button
                   type="button"
                   onClick={toggleVoice}
-                  title={listening ? 'Зупинити диктування' : 'Надиктувати голосом'}
+                  title={listening ? t('aiModal.stopVoiceTitle') : t('aiModal.startVoiceTitle')}
                   className={`absolute bottom-3 right-3 flex h-9 w-9 items-center justify-center rounded-xl transition-colors ${
                     listening
                       ? 'animate-pulse bg-rose-500 text-white'
@@ -680,7 +682,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-3 text-sm font-bold text-white shadow-md shadow-blue-600/20 transition-all hover:bg-blue-700 disabled:opacity-50"
             >
               {agentLoading ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
-              {agentLoading ? 'ШІ аналізує...' : 'Розібрати через ШІ'}
+              {agentLoading ? t('aiModal.parsing') : t('aiModal.parseBtn')}
             </button>
 
             {parsed && (
@@ -690,14 +692,14 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                 {parsed.transactions.length > 0 && financeAccounts.length > 0 && (
                   <div>
                     <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                      Рахунок для операцій (опційно)
+                      {t('aiModal.accountOptional')}
                     </label>
                     <select
                       value={agentAccountId}
                       onChange={e => setAgentAccountId(e.target.value)}
                       className="w-full rounded-xl bg-white p-2 text-xs outline-none dark:bg-gray-800 dark:text-white"
                     >
-                      <option value="">Без прив’язки до рахунку</option>
+                      <option value="">{t('aiModal.noAccountOpt')}</option>
                       {financeAccounts.map(a => (
                         <option key={a.id} value={String(a.id)}>
                           {a.icon || (a.kind === 'cash' ? '💵' : '💳')} {a.name} ({a.currency})
@@ -708,7 +710,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                 )}
 
                 <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
-                  {parsed.tasks.map((t, i) => (
+                  {parsed.tasks.map((task, i) => (
                     <label key={`task-${i}`} className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-white p-2.5 text-xs dark:bg-gray-800">
                       <input
                         type="checkbox"
@@ -717,10 +719,10 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                         className="mt-0.5"
                       />
                       <div className="min-w-0 flex-1">
-                        <span className="font-bold text-blue-600">[Задача]</span>{' '}
-                        <span className="font-semibold text-gray-900 dark:text-white">{t.title}</span>
+                        <span className="font-bold text-blue-600">[{t('aiModal.tagTask')}]</span>{' '}
+                        <span className="font-semibold text-gray-900 dark:text-white">{task.title}</span>
                         <p className="text-[11px] text-gray-400">
-                          {t.date} {t.time ? `· ${t.time}` : ''} · Пріоритет: {t.priority}
+                          {task.date} {task.time ? `· ${task.time}` : ''} · {t('aiModal.priorityPrefix', { p: t(`common.${(task.priority || 'Medium').toLowerCase()}`) })}
                         </p>
                       </div>
                     </label>
@@ -735,7 +737,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                         className="mt-0.5"
                       />
                       <div className="min-w-0 flex-1">
-                        <span className="font-bold text-purple-600">[Подія]</span>{' '}
+                        <span className="font-bold text-purple-600">[{t('aiModal.tagEvent')}]</span>{' '}
                         <span className="font-semibold text-gray-900 dark:text-white">{ev.title}</span>
                         <p className="text-[11px] text-gray-400">
                           {ev.date} · {ev.time}{ev.endTime ? `–${ev.endTime}` : ''}
@@ -756,17 +758,17 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                         />
                         <div className="min-w-0 flex-1">
                           <span className={`font-bold ${tx.type === 'income' ? 'text-emerald-600' : 'text-rose-600'}`}>
-                            [{tx.type === 'income' ? 'Дохід' : 'Витрата'}]
+                            [{tx.type === 'income' ? t('quickCreate.income') : t('quickCreate.expense')}]
                           </span>{' '}
                           <span className="font-semibold text-gray-900 dark:text-white">
-                            {tx.title} — {formatMoney(tx.amount, tx.currency || 'UAH')}
+                            {tx.title} — {formatMoney(tx.amount, tx.currency || 'UAH', language)}
                           </span>
                           <p className="text-[11px] text-gray-400">
-                            Категорія: {tx.categoryEmoji ? `${tx.categoryEmoji} ` : ''}{tx.category} · {tx.date}
+                            {t('aiModal.categoryPrefix')} {tx.categoryEmoji ? `${tx.categoryEmoji} ` : ''}{translateBuiltInCategory(tx.category, t)} · {tx.date}
                           </p>
                           {isNewCat && (
                             <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
-                              ✨ Нова категорія — буде створена автоматично
+                              {t('aiModal.newCatAuto')}
                             </p>
                           )}
                           {tx.items && tx.items.length > 0 && (
@@ -774,7 +776,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                               {tx.items.map((it, idx) => (
                                 <div key={idx} className="flex justify-between">
                                   <span>{it.name}{it.qty && it.qty > 1 ? ` × ${it.qty}` : ''}</span>
-                                  <span className="font-semibold">{formatMoney(it.price, tx.currency || 'UAH')}</span>
+                                  <span className="font-semibold">{formatMoney(it.price, tx.currency || 'UAH', language)}</span>
                                 </div>
                               ))}
                             </div>
@@ -793,7 +795,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                         className="mt-0.5"
                       />
                       <div className="min-w-0 flex-1">
-                        <span className="font-bold text-amber-600">[Звичка]</span>{' '}
+                        <span className="font-bold text-amber-600">[{t('aiModal.tagHabit')}]</span>{' '}
                         <span className="font-semibold text-gray-900 dark:text-white">{h.icon} {h.name}</span>
                       </div>
                     </label>
@@ -808,10 +810,10 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                         className="mt-0.5"
                       />
                       <div className="min-w-0 flex-1">
-                        <span className="font-bold text-indigo-600">[Ціль/Місія]</span>{' '}
+                        <span className="font-bold text-indigo-600">[{t('aiModal.tagGoal')}]</span>{' '}
                         <span className="font-semibold text-gray-900 dark:text-white">{g.title}</span>
                         <p className="text-[11px] text-gray-400">
-                          Кроків: {g.steps?.length || 0} {g.deadline ? `· Термін: ${g.deadline}` : ''}
+                          {t('aiModal.stepsAndTerm', { count: g.steps?.length || 0 })} {g.deadline ? `· ${t('aiModal.termPrefix', { d: g.deadline })}` : ''}
                         </p>
                       </div>
                     </label>
@@ -826,7 +828,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                         className="mt-0.5"
                       />
                       <div className="min-w-0 flex-1">
-                        <span className="font-bold text-teal-600">[Нотатка]</span>{' '}
+                        <span className="font-bold text-teal-600">[{t('aiModal.tagNote')}]</span>{' '}
                         <span className="font-semibold text-gray-900 dark:text-white">{n.title}</span>
                         <p className="mt-0.5 line-clamp-2 text-[11px] text-gray-500">{n.content}</p>
                       </div>
@@ -839,7 +841,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                   onClick={handleSaveParsed}
                   className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-xs font-bold text-white hover:bg-emerald-700"
                 >
-                  <Check size={15} /> Підтвердити і додати в систему
+                  <Check size={15} /> {t('common.confirm')}
                 </button>
               </div>
             )}
@@ -850,7 +852,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
         {tab === 'receipt' && (
           <div className="space-y-3">
             <p className="text-xs leading-relaxed text-gray-500 dark:text-gray-400">
-              Завантажте або сфотографуйте чек — ШІ зчитає кожну позицію товарів, валюту, суму та за потреби автоматично створить нову категорію витрат.
+              {t('aiModal.receiptIntro')}
             </p>
 
             <input
@@ -867,7 +869,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
               className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-gray-300 bg-gray-50 py-4 text-xs font-bold text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
             >
               <Camera size={16} className="text-emerald-600" />
-              {receiptFilePreview ? 'Обрати інше фото чеку' : 'Завантажити / Зняти чек'}
+              {receiptFilePreview ? t('aiModal.changeReceiptPhoto') : t('aiModal.uploadReceiptPhoto')}
             </button>
 
             {receiptFilePreview && (
@@ -879,20 +881,20 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                       setReceiptFilePreview(cropped.previewUrl);
                       setReceiptBase64({ base64: cropped.base64, mimeType: cropped.mimeType });
                       setReceiptCropping(false);
-                      toast.success('Фрагмент чеку застосовано');
+                      toast.success(t('aiModal.cropAppliedReceipt'));
                     }}
                     onCancel={() => setReceiptCropping(false)}
                   />
                 ) : (
                   <div className="overflow-hidden rounded-2xl border border-gray-200 bg-gray-50 p-2 dark:border-gray-700 dark:bg-gray-800">
-                    <img src={receiptFilePreview} alt="Чек" className="max-h-48 w-full object-contain" />
+                    <img src={receiptFilePreview} alt={t('aiModal.tabReceipt')} className="max-h-48 w-full object-contain" />
                     <div className="mt-2 flex justify-end">
                       <button
                         type="button"
                         onClick={() => setReceiptCropping(true)}
                         className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-blue-600 shadow-sm hover:bg-blue-50 dark:bg-gray-700 dark:text-blue-300"
                       >
-                        <Crop size={13} /> Обрати частину фото
+                        <Crop size={13} /> {t('aiModal.cropFragmentBtn')}
                       </button>
                     </div>
                   </div>
@@ -914,7 +916,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white shadow-md shadow-emerald-600/20 hover:bg-emerald-700 disabled:opacity-50"
               >
                 {receiptLoading ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
-                {receiptLoading ? 'Розпізнаємо чек...' : 'Розпізнати чек'}
+                {receiptLoading ? t('aiModal.scanningReceipt') : t('aiModal.analyzeReceiptBtn')}
               </button>
             )}
 
@@ -922,7 +924,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
               <div className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-3.5 dark:border-emerald-900/30 dark:bg-emerald-900/10">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
-                    Деталізація чеку перед збереженням
+                    {t('aiModal.receiptBreakdown')}
                   </span>
                   {receiptDraft.merchant && (
                     <span className="text-[11px] font-semibold text-gray-500">{receiptDraft.merchant}</span>
@@ -932,7 +934,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                 <input
                   value={receiptDraft.title}
                   onChange={e => setReceiptDraft(d => (d ? { ...d, title: e.target.value } : d))}
-                  placeholder="Назва витрати"
+                  placeholder={t('aiModal.expenseTitlePh')}
                   className="w-full rounded-xl bg-white p-2.5 text-xs font-medium outline-none dark:bg-gray-800 dark:text-white"
                 />
 
@@ -981,7 +983,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                     }}
                     className="w-full rounded-xl bg-white p-2.5 text-xs outline-none dark:bg-gray-800 dark:text-white"
                   >
-                    <option value="">Рахунок: не прив’язано</option>
+                    <option value="">{t('layout.accountBindingNone')}</option>
                     {financeAccounts.map(a => (
                       <option key={a.id} value={String(a.id)}>
                         {a.icon || (a.kind === 'cash' ? '💵' : '💳')} {a.name} ({a.currency})
@@ -1000,15 +1002,15 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                     }
                     className="w-full rounded-xl bg-white p-2.5 text-xs outline-none dark:bg-gray-800 dark:text-white"
                   >
-                    <option value="">Без категорії</option>
+                    <option value="">{t('layout.noCategory')}</option>
                     {receiptNeedsNewCat && (
                       <option value={receiptDraft.category}>
-                        ✨ {receiptDraft.categoryEmoji || '📦'} {receiptDraft.category} (нова категорія)
+                        ✨ {receiptDraft.categoryEmoji || '📦'} {receiptDraft.category} {t('aiModal.newCatShort')}
                       </option>
                     )}
                     {expenseCategories.map(c => (
                       <option key={c.id} value={c.name}>
-                        {c.emoji} {c.name}
+                        {c.emoji} {translateBuiltInCategory(c.name, t)}
                       </option>
                     ))}
                   </select>
@@ -1016,19 +1018,19 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                   {receiptNeedsNewCat && (
                     <div className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-[11px] dark:border-amber-900/40 dark:bg-amber-900/20">
                       <p className="font-bold text-amber-800 dark:text-amber-300">
-                        ✨ ШІ пропонує нову категорію (створиться автоматично):
+                        {t('aiModal.aiSuggestsNewCat')}
                       </p>
                       <div className="mt-1.5 grid grid-cols-3 gap-1.5">
                         <input
                           value={receiptDraft.categoryEmoji || '📦'}
                           onChange={e => setReceiptDraft(d => (d ? { ...d, categoryEmoji: e.target.value } : d))}
-                          placeholder="Емодзі"
+                          placeholder={t('aiModal.emojiPh')}
                           className="rounded-lg bg-white px-2 py-1 text-xs outline-none dark:bg-gray-800"
                         />
                         <input
                           value={receiptDraft.category}
                           onChange={e => setReceiptDraft(d => (d ? { ...d, category: e.target.value } : d))}
-                          placeholder="Назва категорії"
+                          placeholder={t('aiModal.catNamePh')}
                           className="col-span-2 rounded-lg bg-white px-2 py-1 text-xs outline-none dark:bg-gray-800"
                         />
                       </div>
@@ -1036,11 +1038,11 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                   )}
                 </div>
 
-                {/* Деталізовані позиції товарів */}
+                {/* Line items */}
                 <div className="space-y-1.5 rounded-xl bg-white/90 p-2.5 dark:bg-gray-800/90">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-bold text-gray-700 dark:text-gray-200">
-                      Позиції товарів ({receiptDraft.items.length})
+                      {t('aiModal.itemsHeading', { count: receiptDraft.items.length })}
                     </span>
                     <div className="flex items-center gap-2">
                       {receiptDraft.items.length > 0 && (
@@ -1052,7 +1054,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                           }}
                           className="text-[10px] font-bold text-blue-600 hover:underline"
                         >
-                          Сума по позиціях
+                          {t('aiModal.sumItemsBtn')}
                         </button>
                       )}
                       <button
@@ -1064,13 +1066,13 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                         }
                         className="flex items-center gap-0.5 text-[10px] font-bold text-emerald-600"
                       >
-                        <Plus size={11} /> Додати позицію
+                        <Plus size={11} /> {t('aiModal.addItemBtn')}
                       </button>
                     </div>
                   </div>
 
                   {receiptDraft.items.length === 0 ? (
-                    <p className="text-[11px] text-gray-400">Окремі товари не виділено — можете додати вручну.</p>
+                    <p className="text-[11px] text-gray-400">{t('aiModal.noItemsHint')}</p>
                   ) : (
                     <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
                       {receiptDraft.items.map((it, idx) => (
@@ -1087,7 +1089,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                                   : d
                               )
                             }
-                            placeholder="Товар"
+                            placeholder={t('aiModal.itemPh')}
                             className="min-w-[120px] flex-1 rounded-lg bg-gray-50 px-2.5 py-1.5 text-xs outline-none dark:bg-gray-900"
                           />
                           <input
@@ -1107,7 +1109,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                                   : d
                               )
                             }
-                            title="Кількість"
+                            title={t('aiModal.qtyTitle')}
                             className="w-14 rounded-lg bg-gray-50 px-1.5 py-1.5 text-center text-xs outline-none dark:bg-gray-900 sm:w-12"
                           />
                           <input
@@ -1127,7 +1129,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                                   : d
                               )
                             }
-                            title="Сума позиції"
+                            title={t('aiModal.itemPriceTitle')}
                             className="w-20 rounded-lg bg-gray-50 px-2 py-1.5 text-right text-xs font-semibold outline-none dark:bg-gray-900 sm:w-18"
                           />
                           <button
@@ -1137,7 +1139,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                                 d ? { ...d, items: d.items.filter((_, r) => r !== idx) } : d
                               )
                             }
-                            aria-label="Видалити позицію"
+                            aria-label={t('common.delete')}
                             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-rose-50 hover:text-rose-500 sm:h-7 sm:w-7"
                           >
                             <Trash2 size={14} />
@@ -1157,7 +1159,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                   onClick={handleSaveReceipt}
                   className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-xs font-bold text-white hover:bg-emerald-700"
                 >
-                  <Check size={15} /> Додати витрату в список
+                  <Check size={15} /> {t('aiModal.saveReceiptBtn')}
                 </button>
               </div>
             )}
@@ -1168,7 +1170,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
         {tab === 'note-photo' && (
           <div className="space-y-3">
             <p className="text-xs leading-relaxed text-gray-500 dark:text-gray-400">
-              Сфотографуйте сторінку блокнота, щоденника або рукописні записи — ШІ розшифрує текст у нотатку та автоматично витягне задачі, події, звички, цілі й витрати.
+              {t('aiModal.noteIntro')}
             </p>
 
             <input
@@ -1185,7 +1187,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
               className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-purple-300 bg-purple-50/40 py-4 text-xs font-bold text-purple-800 hover:bg-purple-50 dark:border-purple-800 dark:bg-purple-900/10 dark:text-purple-200"
             >
               <Camera size={16} className="text-purple-600" />
-              {noteFilePreview ? 'Обрати інше фото блокнота' : 'Завантажити / Сфотографувати нотатку'}
+              {noteFilePreview ? t('aiModal.changeNotePhoto') : t('aiModal.uploadNotePhoto')}
             </button>
 
             {noteFilePreview && (
@@ -1197,20 +1199,20 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                       setNoteFilePreview(cropped.previewUrl);
                       setNoteBase64({ base64: cropped.base64, mimeType: cropped.mimeType });
                       setNoteCropping(false);
-                      toast.success('Фрагмент нотатки застосовано');
+                      toast.success(t('aiModal.cropAppliedNote'));
                     }}
                     onCancel={() => setNoteCropping(false)}
                   />
                 ) : (
                   <div className="overflow-hidden rounded-2xl border border-gray-200 bg-gray-50 p-2 dark:border-gray-700 dark:bg-gray-800">
-                    <img src={noteFilePreview} alt="Нотатка" className="max-h-48 w-full object-contain" />
+                    <img src={noteFilePreview} alt={t('aiModal.tabNote')} className="max-h-48 w-full object-contain" />
                     <div className="mt-2 flex justify-end">
                       <button
                         type="button"
                         onClick={() => setNoteCropping(true)}
                         className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-purple-600 shadow-sm hover:bg-purple-50 dark:bg-gray-700 dark:text-purple-300"
                       >
-                        <Crop size={13} /> Обрати частину фото
+                        <Crop size={13} /> {t('aiModal.cropFragmentBtn')}
                       </button>
                     </div>
                   </div>
@@ -1232,7 +1234,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-purple-600 py-3 text-sm font-bold text-white shadow-md shadow-purple-600/20 hover:bg-purple-700 disabled:opacity-50"
               >
                 {noteLoading ? <Loader2 size={16} className="animate-spin" /> : <NotebookPen size={16} />}
-                {noteLoading ? 'Розпізнаємо нотатку...' : 'Розпізнати нотатку через ШІ'}
+                {noteLoading ? t('aiModal.scanningNote') : t('aiModal.analyzeNoteBtn')}
               </button>
             )}
 
@@ -1246,7 +1248,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                     checked={saveAsNote}
                     onChange={e => setSaveAsNote(e.target.checked)}
                   />
-                  Зберегти як особисту нотатку (враховуватиметься в ШІ)
+                  {t('aiModal.saveAsNoteLabel')}
                 </label>
 
                 {saveAsNote && (
@@ -1255,7 +1257,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                       <input
                         value={noteDraft.noteTitle}
                         onChange={e => setNoteDraft(d => (d ? { ...d, noteTitle: e.target.value } : d))}
-                        placeholder="Заголовок нотатки"
+                        placeholder={t('aiModal.noteTitlePh')}
                         className="w-full min-w-0 rounded-xl bg-white p-2.5 text-xs font-semibold outline-none dark:bg-gray-800 sm:col-span-2"
                       />
                       <input
@@ -1279,7 +1281,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                     onChange={e => setNoteAccountId(e.target.value)}
                     className="w-full rounded-xl bg-white p-2 text-xs outline-none dark:bg-gray-800"
                   >
-                    <option value="">Рахунок для операцій (опційно)</option>
+                    <option value="">{t('aiModal.accountOptional')}</option>
                     {financeAccounts.map(a => (
                       <option key={a.id} value={String(a.id)}>
                         {a.icon || '💳'} {a.name} ({a.currency})
@@ -1289,7 +1291,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                 )}
 
                 <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
-                  {noteDraft.tasks.map((t, i) => (
+                  {noteDraft.tasks.map((task, i) => (
                     <label key={`ntask-${i}`} className="flex cursor-pointer items-start gap-2 rounded-xl bg-white p-2 text-xs dark:bg-gray-800">
                       <input
                         type="checkbox"
@@ -1298,8 +1300,8 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                         className="mt-0.5"
                       />
                       <div>
-                        <span className="font-bold text-blue-600">[Задача]</span> {t.title}
-                        <p className="text-[10px] text-gray-400">{t.date} {t.time || ''}</p>
+                        <span className="font-bold text-blue-600">[{t('aiModal.tagTask')}]</span> {task.title}
+                        <p className="text-[10px] text-gray-400">{task.date} {task.time || ''}</p>
                       </div>
                     </label>
                   ))}
@@ -1313,7 +1315,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                         className="mt-0.5"
                       />
                       <div>
-                        <span className="font-bold text-purple-600">[Подія]</span> {ev.title}
+                        <span className="font-bold text-purple-600">[{t('aiModal.tagEvent')}]</span> {ev.title}
                         <p className="text-[10px] text-gray-400">{ev.date} · {ev.time}</p>
                       </div>
                     </label>
@@ -1331,11 +1333,11 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                         />
                         <div className="flex-1">
                           <span className={`font-bold ${tx.type === 'income' ? 'text-emerald-600' : 'text-rose-600'}`}>
-                            [{tx.type === 'income' ? 'Дохід' : 'Витрата'}]
+                            [{tx.type === 'income' ? t('quickCreate.income') : t('quickCreate.expense')}]
                           </span>{' '}
-                          {tx.title} — {formatMoney(tx.amount, tx.currency || 'UAH')}
+                          {tx.title} — {formatMoney(tx.amount, tx.currency || 'UAH', language)}
                           <p className="text-[10px] text-gray-400">
-                            {tx.category}{isNewCat ? ' · ✨ нова категорія' : ''}
+                            {translateBuiltInCategory(tx.category, t)}{isNewCat ? ` · ${t('aiModal.newCatShort')}` : ''}
                           </p>
                         </div>
                       </label>
@@ -1351,7 +1353,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                         className="mt-0.5"
                       />
                       <div>
-                        <span className="font-bold text-amber-600">[Звичка]</span> {h.icon} {h.name}
+                        <span className="font-bold text-amber-600">[{t('aiModal.tagHabit')}]</span> {h.icon} {h.name}
                       </div>
                     </label>
                   ))}
@@ -1365,7 +1367,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                         className="mt-0.5"
                       />
                       <div>
-                        <span className="font-bold text-indigo-600">[Ціль]</span> {g.title}
+                        <span className="font-bold text-indigo-600">[{t('aiModal.tagGoal')}]</span> {g.title}
                       </div>
                     </label>
                   ))}
@@ -1376,7 +1378,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
                   onClick={handleSaveNotePhoto}
                   className="flex w-full items-center justify-center gap-2 rounded-xl bg-purple-600 py-2.5 text-xs font-bold text-white hover:bg-purple-700"
                 >
-                  <Check size={15} /> Зберегти нотатку та пункти
+                  <Check size={15} /> {t('aiModal.saveNoteItemsBtn')}
                 </button>
               </div>
             )}

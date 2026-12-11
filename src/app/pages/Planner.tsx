@@ -11,7 +11,8 @@ import { HelpTip } from "../components/HelpTip";
 import {
   useAppContext, eventMatchesDate, isEventCompletedOnDate, type Task, type CalendarEvent, type EventRecurrence
 } from "../context/AppContext";
-import { useLanguage } from "../i18n/LanguageContext";
+import { useLanguage, type TranslateFn } from "../i18n/LanguageContext";
+import { getLocalizedDateUnits } from "../i18n/helpers";
 import { Watermark } from "../components/Watermark";
 import { toDateStr } from '../utils/date';
 import { generateDaySummaryNote, generatePlannerOptimization, type PlannerOptimizationResult } from '../ai/nexosAi';
@@ -20,10 +21,10 @@ type ViewMode = 'day' | 'week' | 'month' | 'year';
 
 // ── Day phase config ──────────────────────────────────────────────────────────
 const DAY_PHASES = [
-  { id: 'morning',   label: 'Ранок',     range: '06:00–12:00', startH: 6,  endH: 12, icon: Sunrise,  color: 'text-amber-500',  bg: 'bg-amber-50 dark:bg-amber-900/10',   border: 'border-amber-200 dark:border-amber-800/30' },
-  { id: 'afternoon', label: 'День',      range: '12:00–17:00', startH: 12, endH: 17, icon: Sun,      color: 'text-blue-500',   bg: 'bg-blue-50 dark:bg-blue-900/10',     border: 'border-blue-200 dark:border-blue-800/30' },
-  { id: 'evening',   label: 'Вечір',     range: '17:00–21:00', startH: 17, endH: 21, icon: Sunset,   color: 'text-orange-500', bg: 'bg-orange-50 dark:bg-orange-900/10', border: 'border-orange-200 dark:border-orange-800/30' },
-  { id: 'night',     label: 'Ніч',       range: '21:00–06:00', startH: 21, endH: 30, icon: Moon,     color: 'text-indigo-500', bg: 'bg-indigo-50 dark:bg-indigo-900/10', border: 'border-indigo-200 dark:border-indigo-800/30' },
+  { id: 'morning',   labelKey: 'planner.phaseMorning',   range: '06:00–12:00', startH: 6,  endH: 12, icon: Sunrise,  color: 'text-amber-500',  bg: 'bg-amber-50 dark:bg-amber-900/10',   border: 'border-amber-200 dark:border-amber-800/30' },
+  { id: 'afternoon', labelKey: 'planner.phaseAfternoon', range: '12:00–17:00', startH: 12, endH: 17, icon: Sun,      color: 'text-blue-500',   bg: 'bg-blue-50 dark:bg-blue-900/10',     border: 'border-blue-200 dark:border-blue-800/30' },
+  { id: 'evening',   labelKey: 'planner.phaseEvening',   range: '17:00–21:00', startH: 17, endH: 21, icon: Sunset,   color: 'text-orange-500', bg: 'bg-orange-50 dark:bg-orange-900/10', border: 'border-orange-200 dark:border-orange-800/30' },
+  { id: 'night',     labelKey: 'planner.phaseNight',     range: '21:00–06:00', startH: 21, endH: 30, icon: Moon,     color: 'text-indigo-500', bg: 'bg-indigo-50 dark:bg-indigo-900/10', border: 'border-indigo-200 dark:border-indigo-800/30' },
 ];
 
 const DURATION_OPTIONS = [15, 30, 45, 60, 90, 120];
@@ -65,32 +66,31 @@ function timeToMinutes(t: string) {
   return h * 60 + m;
 }
 
-const WEEKDAY_OPTIONS: { day: number; label: string }[] = [
-  { day: 1, label: 'Пн' },
-  { day: 2, label: 'Вт' },
-  { day: 3, label: 'Ср' },
-  { day: 4, label: 'Чт' },
-  { day: 5, label: 'Пт' },
-  { day: 6, label: 'Сб' },
-  { day: 0, label: 'Нд' },
-];
+const WEEKDAY_NUMS = [1, 2, 3, 4, 5, 6, 0];
 
-function formatRecurrenceLabel(ev: Pick<CalendarEvent, 'recurrence' | 'repeatIntervalDays' | 'repeatDaysOfWeek' | 'isHoliday'>): string {
+function formatRecurrenceLabel(
+  ev: Pick<CalendarEvent, 'recurrence' | 'repeatIntervalDays' | 'repeatDaysOfWeek' | 'isHoliday'>,
+  weekdaysMonSun: string[],
+  t: TranslateFn,
+): string {
   const rec = ev.recurrence || 'none';
-  if (rec === 'daily') return 'Щодня';
+  if (rec === 'daily') return t('planner.recurrenceDaily');
   if (rec === 'every_n_days') {
     const n = Math.max(2, Math.round(ev.repeatIntervalDays || 2));
-    return n === 2 ? 'Через 1 день (кожні 2 дні)' : `Кожні ${n} дн.`;
+    return n === 2 ? t('planner.recFormatEveryOther') : t('planner.recurrenceEveryNDaysLabel', { n });
   }
   if (rec === 'weekly_days') {
     const days = ev.repeatDaysOfWeek || [];
-    if (days.length === 0) return 'Щотижня';
-    const labels = WEEKDAY_OPTIONS.filter(w => days.includes(w.day)).map(w => w.label);
-    return `Щотижня (${labels.join(', ')})`;
+    if (days.length === 0) return t('planner.recFormatWeekly');
+    const labels = WEEKDAY_NUMS
+      .map((dayNum, idx) => ({ dayNum, label: weekdaysMonSun[idx] || '' }))
+      .filter(w => days.includes(w.dayNum))
+      .map(w => w.label);
+    return t('planner.recFormatWeeklyList', { days: labels.join(', ') });
   }
-  if (rec === 'monthly') return 'Щомісяця';
-  if (rec === 'yearly') return ev.isHoliday ? 'Постійне свято (щороку)' : 'Щороку';
-  return 'Одноразова';
+  if (rec === 'monthly') return t('planner.recOptMonthly');
+  if (rec === 'yearly') return ev.isHoliday ? t('planner.recFormatHolidayYearly') : t('planner.recFormatYearly');
+  return t('planner.recFormatOnce');
 }
 
 export function Planner() {
@@ -100,7 +100,8 @@ export function Planner() {
     strategicGoals, transactions, pomodoroLogs,
     dayNotes, addDayNote, removeDayNote, upsertDailySummaryNote,
   } = useAppContext();
-  const { dateLocale } = useLanguage();
+  const { t, dateLocale } = useLanguage();
+  const { weekdaysMonSun, monthsShort } = useMemo(() => getLocalizedDateUnits(dateLocale), [dateLocale]);
 
   const [viewMode, setViewMode] = useState<ViewMode>('day');
   const [activeDate, setActiveDate] = useState(new Date());
@@ -228,14 +229,14 @@ export function Planner() {
           ...existing,
           ...payload,
         });
-        toast.success('Подію оновлено');
+        toast.success(t('planner.eventUpdatedToast'));
       }
     } else {
       addCalendarEvent({
         ...payload,
         completed: false,
       });
-      toast.success(payload.recurrence !== 'none' ? 'Періодичну подію додано' : 'Подію додано');
+      toast.success(payload.recurrence !== 'none' ? t('planner.eventRecurringToast') : t('planner.eventAddedToast'));
     }
 
     setEditingEventId(null);
@@ -290,14 +291,14 @@ export function Planner() {
       <div className="md:sticky md:top-0 z-20 bg-white/95 dark:bg-[#121212]/95 backdrop-blur-xl border-b border-gray-200/50 dark:border-gray-800 px-4 sm:px-6 pt-4 pb-3">
         <div className="flex justify-between items-center mb-3 flex-wrap gap-2">
           <div className="flex items-center gap-2">
-            <h1 className="text-xl font-bold text-gray-900 dark:text-white">Планер</h1>
+            <h1 className="text-xl font-bold text-gray-900 dark:text-white">{t('planner.title')}</h1>
             <HelpTip
-              title="Планер дня, тижня та року"
-              description="Плануйте задачі по часових слотах, додавайте події дня, регулярні повторювані події (наприклад, тренування 3 рази на тиждень або через 1 день) та свята."
+              title={t('planner.helpTitle')}
+              description={t('planner.helpDesc')}
               tips={[
-                'Натисніть на порожній часовий слот, щоб запланувати задачу на конкретну годину.',
-                'При створенні події оберіть періодичність: вибрані дні тижня, інтервал через N днів або щомісяця.',
-                'У «Подіях дня» можна відмічати виконання та редагувати серію повторень.',
+                t('planner.helpTip1'),
+                t('planner.helpTip2'),
+                t('planner.helpTip3'),
               ]}
             />
           </div>
@@ -309,7 +310,7 @@ export function Planner() {
                 setAiPlanError('');
                 setAiPlanResult(null);
                 try {
-                  const backlog = tasks.filter(t => !t.completed && t.date !== todayStr);
+                  const backlog = tasks.filter(tk => !tk.completed && tk.date !== todayStr);
                   const res = await generatePlannerOptimization({
                     dateStr: todayStr,
                     dayTasks,
@@ -320,17 +321,17 @@ export function Planner() {
                   });
                   setAiPlanResult(res);
                 } catch (err) {
-                  setAiPlanError(err instanceof Error ? err.message : 'Помилка ШІ-планування');
+                  setAiPlanError(err instanceof Error ? err.message : t('planner.aiPlanErrToast'));
                 } finally {
                   setAiPlanLoading(false);
                 }
               }}
               className="flex h-9 items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900/40 dark:bg-indigo-900/20 dark:text-indigo-300"
             >
-              <Sparkles size={13} /> ШІ-план
+              <Sparkles size={13} /> {t('planner.aiPlanBtn')}
             </button>
             <button onClick={openNewEventModal} className="flex h-9 items-center gap-1.5 rounded-xl bg-blue-600 px-3 text-[11px] font-bold text-white hover:bg-blue-700">
-              <CalendarPlus size={14} /> Подія / Свято
+              <CalendarPlus size={14} /> {t('planner.eventHolidayBtn')}
             </button>
             <div className="flex items-center gap-1.5 bg-blue-50 dark:bg-blue-900/20 px-3 py-1 rounded-full">
               <CheckCircle2 size={12} className="text-blue-600 dark:text-blue-400" />
@@ -343,7 +344,7 @@ export function Planner() {
         <div className="flex bg-gray-100 dark:bg-gray-800 p-1 rounded-xl mb-3">
           {(['day', 'week', 'month', 'year'] as ViewMode[]).map(v => (
             <ViewTab key={v} active={viewMode === v} onClick={() => setViewMode(v)}
-              label={v === 'day' ? 'День' : v === 'week' ? 'Тиждень' : v === 'month' ? 'Місяць' : 'Рік'} />
+              label={v === 'day' ? t('planner.day') : v === 'week' ? t('planner.week') : v === 'month' ? t('planner.month') : t('planner.year')} />
           ))}
         </div>
 
@@ -401,7 +402,7 @@ export function Planner() {
             {/* Left / Timeline Column */}
             <div className="lg:col-span-7 space-y-4">
               {/* Day Phase Indicator */}
-              <DayPhaseIndicator isViewingToday={isViewingToday} currentPhaseId={currentPhaseId} />
+              <DayPhaseIndicator isViewingToday={isViewingToday} currentPhaseId={currentPhaseId} t={t} />
 
               {/* Load Indicator */}
               <div className="flex items-center gap-3 bg-blue-50 dark:bg-blue-900/10 p-3 rounded-2xl border border-blue-100 dark:border-blue-900/30">
@@ -415,10 +416,10 @@ export function Planner() {
                 </div>
                 <div>
                   <p className="text-xs font-bold text-blue-900 dark:text-blue-200 uppercase tracking-wider">
-                    Завантаженість {format(activeDate, 'd MMM', { locale: dateLocale })}
+                    {t('planner.loadDate', { date: format(activeDate, 'd MMM', { locale: dateLocale }) })}
                   </p>
                   <p className="text-sm text-blue-700 dark:text-blue-400">
-                    {dayTasks.length === 0 ? "День вільний — додайте задачі!" : dayTasks.length > 5 ? "Висока інтенсивність. Плануйте перерви." : "Оптимальне навантаження."}
+                    {dayTasks.length === 0 ? t('planner.free_day') : dayTasks.length > 5 ? t('planner.high_load') : t('planner.optimal_load')}
                   </p>
                 </div>
               </div>
@@ -473,7 +474,7 @@ export function Planner() {
                                   </span>
                                   <span className="text-[9px] text-gray-400 dark:text-gray-500 flex items-center gap-1 mt-0.5">
                                     <Clock size={8} />
-                                    {task.time} · {task.duration || 30} хв
+                                    {task.time} · {task.duration || 30} {t('common.min')}
                                   </span>
                                 </div>
                                 <button
@@ -485,7 +486,7 @@ export function Planner() {
                                       : 'bg-blue-50 text-blue-600 hover:bg-blue-100 dark:bg-blue-900/20 dark:text-blue-400'
                                   }`}
                                 >
-                                  {task.completed ? '✓ Виконано' : '✓'}
+                                  {task.completed ? `✓ ${t('common.completed')}` : '✓'}
                                 </button>
                               </div>
                             </div>
@@ -511,32 +512,32 @@ export function Planner() {
 
             {/* Right Column: Events of the Day + Notes */}
             <div className="lg:col-span-5 space-y-4">
-              {/* Події дня та свята з чекбоксами виконання */}
+              {/* Day Events & Holidays */}
               <section className="rounded-[22px] border border-purple-100 bg-purple-50/70 p-4 dark:border-purple-900/30 dark:bg-purple-900/10">
                 <div className="mb-3 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <div>
-                      <h3 className="text-sm font-bold text-gray-900 dark:text-white">Події дня та свята</h3>
+                      <h3 className="text-sm font-bold text-gray-900 dark:text-white">{t('planner.eventsTodayTitle')}</h3>
                       <p className="text-[10px] text-gray-500">
-                        {dayEvents.filter(ev => isEventCompletedOnDate(ev, todayStr)).length}/{dayEvents.length} виконано
+                        {t('planner.eventsDoneRatio', { done: dayEvents.filter(ev => isEventCompletedOnDate(ev, todayStr)).length, total: dayEvents.length })}
                       </p>
                     </div>
                     <HelpTip
-                      title="Події дня та постійні свята"
-                      description="Тут відображаються зустрічі, події та повторювані свята (наприклад, дні народження)."
+                      title={t('planner.eventsHelpTitle')}
+                      description={t('planner.eventsHelpDesc')}
                       tips={[
-                        'Натисніть на кружечок зліва, щоб відмітити подію як виконану або невиконану.',
-                        'У формі створення увімкніть «Постійне свято», щоб воно автоматично повторювалося щороку.',
+                        t('planner.eventsHelpTip1'),
+                        t('planner.eventsHelpTip2'),
                       ]}
                     />
                   </div>
-                  <button onClick={openNewEventModal} className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-purple-600 shadow-sm dark:bg-gray-800" aria-label="Додати подію">
+                  <button onClick={openNewEventModal} className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-purple-600 shadow-sm dark:bg-gray-800" aria-label={t('planner.addEvent')}>
                     <Plus size={16} />
                   </button>
                 </div>
                 {dayEvents.length === 0 ? (
                   <button onClick={openNewEventModal} className="w-full rounded-xl border border-dashed border-purple-200 py-4 text-xs font-bold text-purple-600 dark:border-purple-800">
-                    + Додати зустріч, регулярну подію або свято
+                    {t('planner.emptyEventsBtn')}
                   </button>
                 ) : (
                   <div className="space-y-2">
@@ -548,7 +549,7 @@ export function Planner() {
                           <button
                             type="button"
                             onClick={() => toggleCalendarEvent(event.id, todayStr)}
-                            aria-label={done ? 'Позначити невиконаним' : 'Позначити виконаним'}
+                            aria-label={done ? t('planner.markUndoneEvent') : t('planner.markDoneEvent')}
                             className={`shrink-0 transition-colors ${done ? 'text-emerald-500' : 'text-gray-300 hover:text-purple-500'}`}
                           >
                             {done ? <CheckCircle2 size={20} /> : <Circle size={20} />}
@@ -571,7 +572,7 @@ export function Planner() {
                               )}
                               {isRecurring && (
                                 <span className={`inline-flex items-center gap-1 font-semibold ${event.isHoliday ? 'text-rose-500' : 'text-purple-600 dark:text-purple-400'}`}>
-                                  <Repeat size={10} /> {formatRecurrenceLabel(event)}
+                                  <Repeat size={10} /> {formatRecurrenceLabel(event, weekdaysMonSun, t)}
                                 </span>
                               )}
                             </p>
@@ -589,10 +590,10 @@ export function Planner() {
                   <div className="flex items-center justify-between mb-3 text-amber-700 dark:text-amber-500">
                     <div className="flex items-center gap-2">
                       <FileText size={16} />
-                      <h3 className="font-bold text-sm uppercase tracking-wider">Нотатки дня</h3>
+                      <h3 className="font-bold text-sm uppercase tracking-wider">{t('planner.daily_notes')}</h3>
                     </div>
                     <span className="text-[10px] font-bold opacity-75">
-                      {dayNotes.filter(n => n.date === todayStr && n.source !== 'ai-summary').length} зап.
+                      {t('planner.notesCountSuffix', { count: dayNotes.filter(n => n.date === todayStr && n.source !== 'ai-summary').length })}
                     </span>
                   </div>
                   <div className="space-y-2 mb-3">
@@ -608,7 +609,7 @@ export function Planner() {
                               type="button"
                               onClick={() => removeDayNote(n.id)}
                               className="text-gray-400 hover:text-rose-500"
-                              aria-label="Видалити нотатку"
+                              aria-label={t('common.delete')}
                             >
                               <Trash2 size={12} />
                             </button>
@@ -620,32 +621,32 @@ export function Planner() {
                   <input
                     value={noteInputTitle}
                     onChange={e => setNoteInputTitle(e.target.value)}
-                    placeholder="Заголовок (опційно)"
+                    placeholder={t('planner.noteOptTitlePh')}
                     className="mb-2 w-full bg-white/70 dark:bg-black/20 rounded-xl px-3 py-2 text-xs text-gray-800 dark:text-gray-200 focus:outline-none"
                   />
                   <textarea
                     value={noteInputContent}
                     onChange={e => setNoteInputContent(e.target.value)}
                     className="w-full bg-white/70 dark:bg-black/20 rounded-xl p-3 text-sm text-gray-800 dark:text-gray-200 placeholder:text-amber-700/40 focus:outline-none focus:ring-2 focus:ring-amber-500/20 min-h-[80px] resize-none"
-                    placeholder="Ваші думки, ідеї, інсайти (ШІ автоматично враховує нотатки)..."
+                    placeholder={t('planner.noteAreaPh')}
                   />
                   <button
                     type="button"
                     onClick={() => {
                       if (!noteInputContent.trim()) return;
                       addDayNote({
-                        title: noteInputTitle.trim() || `Нотатка за ${todayStr}`,
+                        title: noteInputTitle.trim() || t('planner.noteFallbackTitle', { date: todayStr }),
                         content: noteInputContent.trim(),
                         date: todayStr,
                         source: 'manual',
                       });
                       setNoteInputTitle('');
                       setNoteInputContent('');
-                      toast.success('Нотатку дня збережено');
+                      toast.success(t('planner.noteSavedToast'));
                     }}
                     className="mt-2 w-full rounded-xl bg-amber-600 py-2 text-xs font-bold text-white hover:bg-amber-700"
                   >
-                    Зберегти нотатку
+                    {t('dash.saveNoteBtn')}
                   </button>
                 </div>
 
@@ -653,7 +654,7 @@ export function Planner() {
                   <div className="flex items-center justify-between gap-2 mb-3 text-indigo-700 dark:text-indigo-400">
                     <div className="flex items-center gap-2">
                       <CheckCircle2 size={16} />
-                      <h3 className="font-bold text-sm uppercase tracking-wider">Підсумок дня (ШІ)</h3>
+                      <h3 className="font-bold text-sm uppercase tracking-wider">{t('planner.aiSummaryHeading')}</h3>
                     </div>
                     <button
                       type="button"
@@ -679,9 +680,9 @@ export function Planner() {
                             nextDayFocus: res.nextDayFocus,
                             source: 'ai-summary',
                           });
-                          toast.success('Підсумок дня створено через ШІ');
+                          toast.success(t('dash.daySummaryDoneToast'));
                         } catch (err) {
-                          toast.error(err instanceof Error ? err.message : 'Помилка генерації підсумку');
+                          toast.error(err instanceof Error ? err.message : t('dash.summaryErrToast'));
                         } finally {
                           setDaySummaryLoading(false);
                         }
@@ -689,7 +690,7 @@ export function Planner() {
                       className="flex items-center gap-1 rounded-xl bg-indigo-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
                     >
                       {daySummaryLoading ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
-                      Підсумувати
+                      {t('planner.summarizeBtn')}
                     </button>
                   </div>
                   {(() => {
@@ -697,7 +698,7 @@ export function Planner() {
                     if (!summaryNote) {
                       return (
                         <p className="rounded-xl bg-white/60 dark:bg-black/20 p-3 text-xs text-indigo-900/70 dark:text-indigo-200/70">
-                          Натисніть «Підсумувати», щоб ШІ автоматично сформував підсумки дня за {todayStr} та передав їх у контекст наступного планування.
+                          {t('planner.summaryEmptyHint', { date: todayStr })}
                         </p>
                       );
                     }
@@ -727,7 +728,7 @@ export function Planner() {
                         )}
                         {summaryNote.nextDayFocus && summaryNote.nextDayFocus.length > 0 && (
                           <p className="text-[11px] text-indigo-700 dark:text-indigo-300">
-                            <b>На завтра:</b> {summaryNote.nextDayFocus.join(' · ')}
+                            <b>{t('planner.nextDayFocusLabel')}:</b> {summaryNote.nextDayFocus.join(' · ')}
                           </p>
                         )}
                       </div>
@@ -743,20 +744,20 @@ export function Planner() {
         {viewMode === 'week' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <div className="lg:col-span-7">
-              <WeekView tasks={tasks} events={calendarEvents} dateLocale={dateLocale} onSelectDay={(d) => { setActiveDate(d); setViewMode('day'); }} />
+              <WeekView tasks={tasks} events={calendarEvents} dateLocale={dateLocale} weekdaysMonSun={weekdaysMonSun} t={t} onSelectDay={(d) => { setActiveDate(d); setViewMode('day'); }} />
             </div>
             <section className="lg:col-span-5">
-              <h3 className="text-sm font-bold text-gray-900 dark:text-white mb-3 uppercase tracking-wider">Звички цього тижня</h3>
+              <h3 className="text-sm font-bold text-gray-900 dark:text-white mb-3 uppercase tracking-wider">{t('planner.habits_week')}</h3>
               <div className="bg-white dark:bg-gray-800 rounded-[24px] shadow-sm border border-gray-100 dark:border-gray-700/50 p-4 space-y-3">
                 {habits.length === 0 ? (
-                  <p className="text-xs text-gray-400 text-center py-4">Звичок поки немає</p>
+                  <p className="text-xs text-gray-400 text-center py-4">{t('dashboard.no_habits')}</p>
                 ) : habits.map(h => (
                   <div key={h.id} className="flex items-center gap-3">
                     <span className="text-xl w-8 text-center">{h.icon}</span>
                     <div className="flex-1">
                       <div className="flex justify-between items-center mb-1">
                         <span className="text-sm font-bold text-gray-800 dark:text-gray-200">{h.name}</span>
-                        <span className="flex items-center gap-1 text-[11px] font-bold text-amber-500"><Flame size={10} />{h.streak}д</span>
+                        <span className="flex items-center gap-1 text-[11px] font-bold text-amber-500"><Flame size={10} />{h.streak}{t('common.daysShort')}</span>
                       </div>
                       <div className="flex gap-1">
                         {h.history.map((done, i) => (
@@ -774,23 +775,23 @@ export function Planner() {
 
         {/* ── MONTH VIEW */}
         {viewMode === 'month' && (
-          <MonthView month={currentMonth} tasks={tasks} events={calendarEvents} onSelectDay={(d) => { setActiveDate(d); setViewMode('day'); }} />
+          <MonthView month={currentMonth} tasks={tasks} events={calendarEvents} weekdaysMonSun={weekdaysMonSun} t={t} onSelectDay={(d) => { setActiveDate(d); setViewMode('day'); }} />
         )}
 
         {/* ── YEAR VIEW */}
-        {viewMode === 'year' && <YearView tasks={tasks} events={calendarEvents} onSelectDay={(d) => { setActiveDate(d); setViewMode('day'); }} />}
+        {viewMode === 'year' && <YearView tasks={tasks} events={calendarEvents} monthsShort={monthsShort} t={t} onSelectDay={(d) => { setActiveDate(d); setViewMode('day'); }} />}
 
         <Watermark />
       </div>
 
       {/* Add Task Modal */}
-      <Modal isOpen={addModal} onClose={() => setAddModal(false)} title="Нова задача">
+      <Modal isOpen={addModal} onClose={() => setAddModal(false)} title={t('planner.add_task')}>
         <div className="space-y-4">
           <div>
-            <label className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5 block">Назва задачі</label>
+            <label className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5 block">{t('planner.task_name')}</label>
             <input
               className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-3 outline-none focus:ring-2 focus:ring-blue-500/20 text-gray-900 dark:text-white"
-              placeholder="Що потрібно зробити?"
+              placeholder={t('dashboard.task_title')}
               value={newTask.title}
               onChange={e => setNewTask(p => ({ ...p, title: e.target.value }))}
               onKeyDown={e => e.key === 'Enter' && handleAddTask()}
@@ -798,7 +799,7 @@ export function Planner() {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5 block">Час початку</label>
+              <label className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5 block">{t('planner.startTime')}</label>
               <input
                 type="time"
                 className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-3 outline-none text-gray-900 dark:text-white"
@@ -807,21 +808,21 @@ export function Planner() {
               />
             </div>
             <div>
-              <label className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5 block">Пріоритет</label>
+              <label className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5 block">{t('dashboard.task_priority')}</label>
               <select
                 className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-3 outline-none text-gray-900 dark:text-white"
                 value={newTask.priority}
                 onChange={e => setNewTask(p => ({ ...p, priority: e.target.value as "High" | "Medium" | "Low" }))}>
-                <option value="High">Високий 🔴</option>
-                <option value="Medium">Середній 🟡</option>
-                <option value="Low">Низький 🟢</option>
+                <option value="High">{t('common.high')} 🔴</option>
+                <option value="Medium">{t('common.medium')} 🟡</option>
+                <option value="Low">{t('common.low')} 🟢</option>
               </select>
             </div>
           </div>
 
           <div>
             <label className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2 block flex items-center gap-1.5">
-              <Clock size={12} /> Тривалість
+              <Clock size={12} /> {t('planner.durationLabel')}
             </label>
             <div className="flex gap-2 flex-wrap mb-2">
               {DURATION_OPTIONS.map(d => (
@@ -834,12 +835,12 @@ export function Planner() {
                       : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600'
                   }`}
                 >
-                  {d < 60 ? `${d} хв` : `${d / 60} год`}
+                  {d < 60 ? `${d} ${t('common.min')}` : `${d / 60} ${t('dash.hoursShort')}`}
                 </button>
               ))}
             </div>
             <div className="flex items-center gap-2">
-              <label className="text-xs text-gray-500 flex-shrink-0">Своя:</label>
+              <label className="text-xs text-gray-500 flex-shrink-0">{t('planner.customDuration')}</label>
               <div className="flex items-center gap-1 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2 flex-1">
                 <input
                   type="number"
@@ -850,22 +851,22 @@ export function Planner() {
                   value={newTask.duration}
                   onChange={e => setNewTask(p => ({ ...p, duration: Math.max(5, Math.min(480, Number(e.target.value))) }))}
                 />
-                <span className="text-xs text-gray-400">хв</span>
+                <span className="text-xs text-gray-400">{t('common.min')}</span>
               </div>
             </div>
           </div>
 
           <div>
-            <label className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5 block">Опис</label>
+            <label className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5 block">{t('planner.description')}</label>
             <textarea
               className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-3 outline-none min-h-[70px] resize-none text-gray-900 dark:text-white"
-              placeholder="Деталі..."
+              placeholder={t('planner.details')}
               value={newTask.desc}
               onChange={e => setNewTask(p => ({ ...p, desc: e.target.value }))}
             />
           </div>
           <button onClick={handleAddTask} className="w-full py-3.5 bg-blue-600 text-white font-bold rounded-xl hover:bg-blue-700 transition-colors">
-            Додати задачу
+            {t('planner.add_task')}
           </button>
         </div>
       </Modal>
@@ -876,24 +877,24 @@ export function Planner() {
           <div className="space-y-4">
             <div className="flex gap-2 flex-wrap">
               <span className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${taskDetailModal.completed ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300'}`}>
-                {taskDetailModal.completed ? "✓ Виконано" : "В процесі"}
+                {taskDetailModal.completed ? `✓ ${t('common.completed')}` : t('common.in_progress')}
               </span>
               {taskDetailModal.priority && (
                 <span className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${taskDetailModal.priority === 'High' ? 'bg-rose-100 text-rose-600' : 'bg-amber-100 text-amber-600'}`}>
-                  {taskDetailModal.priority}
+                  {taskDetailModal.priority === 'High' ? t('common.high') : taskDetailModal.priority === 'Medium' ? t('common.medium') : t('common.low')}
                 </span>
               )}
               {taskDetailModal.time && (
                 <span className="px-3 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-700 flex items-center gap-1">
-                  <Clock size={10} /> {taskDetailModal.time} · {taskDetailModal.duration || 30} хв
+                  <Clock size={10} /> {taskDetailModal.time} · {taskDetailModal.duration || 30} {t('common.min')}
                 </span>
               )}
-              {taskDetailModal.deadline && <span className="px-3 py-1 rounded-full text-xs font-bold bg-purple-50 text-purple-700">Дедлайн: {taskDetailModal.deadline}</span>}
+              {taskDetailModal.deadline && <span className="px-3 py-1 rounded-full text-xs font-bold bg-purple-50 text-purple-700">{t('dash.deadlineBadge', { val: taskDetailModal.deadline })}</span>}
             </div>
-            <p className="text-sm text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800 p-4 rounded-2xl leading-relaxed">{taskDetailModal.desc || "Опис не вказано"}</p>
+            <p className="text-sm text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800 p-4 rounded-2xl leading-relaxed">{taskDetailModal.desc || t('planner.noDesc')}</p>
             <div>
               <div className="flex justify-between text-xs font-bold text-gray-500 mb-2 uppercase">
-                <span>Прогрес</span><span>{taskDetailModal.progress}%</span>
+                <span>{t('strategy.progress')}</span><span>{taskDetailModal.progress}%</span>
               </div>
               <div className="h-3 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden">
                 <div className="h-full bg-blue-600 rounded-full" style={{ width: `${taskDetailModal.progress}%` }} />
@@ -908,7 +909,7 @@ export function Planner() {
                 }}
                 className={`flex-1 py-3.5 font-bold rounded-xl ${taskDetailModal.completed ? 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200' : 'bg-blue-600 text-white hover:bg-blue-700'}`}
               >
-                {taskDetailModal.completed ? "Відмінити виконання" : "Позначити виконаним ✓"}
+                {taskDetailModal.completed ? t('dashboard.cancel_done') : t('dashboard.mark_done')}
               </button>
               <button
                 onClick={() => handleDeleteTask(taskDetailModal.id)}
@@ -922,16 +923,16 @@ export function Planner() {
       </Modal>
 
       {/* Confirm Task Execution Time Modal (#25) */}
-      <Modal isOpen={!!confirmCompleteTask} onClose={() => setConfirmCompleteTask(null)} title="Підтвердження виконання">
+      <Modal isOpen={!!confirmCompleteTask} onClose={() => setConfirmCompleteTask(null)} title={t('planner.completionModalTitle')}>
         {confirmCompleteTask && (
           <div className="space-y-4">
             <div className="rounded-2xl bg-blue-50 p-3.5 dark:bg-blue-900/20">
               <p className="text-xs font-bold text-blue-800 dark:text-blue-200 mb-0.5">{confirmCompleteTask.title}</p>
-              <p className="text-[11px] text-blue-600 dark:text-blue-300">Підтвердьте фактичний час початку та тривалість операції для точної аналітики.</p>
+              <p className="text-[11px] text-blue-600 dark:text-blue-300">{t('planner.confirmCompleteHint')}</p>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <label className="text-xs font-bold text-gray-500 uppercase tracking-wider">
-                Час виконання
+                {t('planner.execTimeLabel')}
                 <input
                   type="time"
                   value={confirmTime}
@@ -940,7 +941,7 @@ export function Planner() {
                 />
               </label>
               <label className="text-xs font-bold text-gray-500 uppercase tracking-wider">
-                Тривалість (хв)
+                {t('planner.block_duration')}
                 <input
                   type="number"
                   min={5}
@@ -958,14 +959,14 @@ export function Planner() {
                 onClick={() => setConfirmCompleteTask(null)}
                 className="flex-1 rounded-xl bg-gray-100 py-3 text-sm font-bold text-gray-700 dark:bg-gray-700 dark:text-gray-200"
               >
-                Скасувати
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
                 onClick={submitConfirmedCompletion}
                 className="flex-1 rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white hover:bg-emerald-700"
               >
-                Підтвердити ✓
+                {t('planner.confirmCheckBtn')}
               </button>
             </div>
           </div>
@@ -976,13 +977,13 @@ export function Planner() {
       <Modal
         isOpen={eventModal}
         onClose={() => { setEventModal(false); setEditingEventId(null); }}
-        title={editingEventId !== null ? 'Редагувати подію' : 'Нова подія або регулярний розклад'}
+        title={editingEventId !== null ? t('planner.editEventTitle') : t('planner.newEventScheduleTitle')}
         size="lg"
       >
         <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
             <label className="text-xs font-bold text-gray-500">
-              Дата старту
+              {t('planner.startDateLabel')}
               <input
                 type="date"
                 value={newEvent.date}
@@ -1000,9 +1001,9 @@ export function Planner() {
               }`}
             >
               <span className="flex items-center gap-1.5 text-xs font-bold">
-                <PartyPopper size={15} /> Свято / ДН
+                <PartyPopper size={15} /> {t('planner.holidayBtn')}
               </span>
-              <span className="text-[10px] font-black">{newEvent.isHoliday ? 'ТАК' : 'НІ'}</span>
+              <span className="text-[10px] font-black uppercase">{newEvent.isHoliday ? t('common.yes') : t('common.no')}</span>
             </button>
           </div>
 
@@ -1010,39 +1011,39 @@ export function Planner() {
             autoFocus
             value={newEvent.title}
             onChange={event => setNewEvent(current => ({ ...current, title: event.target.value }))}
-            placeholder={newEvent.isHoliday ? "Наприклад: ДН Олени 🎂" : "Наприклад: Спортивна секція / Англійська"}
+            placeholder={newEvent.isHoliday ? t('planner.holidayPh') : t('planner.regularEventPh')}
             className="w-full rounded-xl bg-gray-50 p-3 text-sm dark:bg-gray-800 dark:text-white"
           />
 
           {!newEvent.isHoliday && (
             <div className="grid grid-cols-2 gap-3">
-              <label className="text-xs font-bold text-gray-500">Початок<input type="time" value={newEvent.time} onChange={event => setNewEvent(current => ({ ...current, time: event.target.value }))} className="mt-1.5 w-full rounded-xl bg-gray-50 p-3 dark:bg-gray-800 dark:text-white" /></label>
-              <label className="text-xs font-bold text-gray-500">Завершення<input type="time" value={newEvent.endTime} onChange={event => setNewEvent(current => ({ ...current, endTime: event.target.value }))} className="mt-1.5 w-full rounded-xl bg-gray-50 p-3 dark:bg-gray-800 dark:text-white" /></label>
+              <label className="text-xs font-bold text-gray-500">{t('planner.startTime')}<input type="time" value={newEvent.time} onChange={event => setNewEvent(current => ({ ...current, time: event.target.value }))} className="mt-1.5 w-full rounded-xl bg-gray-50 p-3 dark:bg-gray-800 dark:text-white" /></label>
+              <label className="text-xs font-bold text-gray-500">{t('planner.endTime')}<input type="time" value={newEvent.endTime} onChange={event => setNewEvent(current => ({ ...current, endTime: event.target.value }))} className="mt-1.5 w-full rounded-xl bg-gray-50 p-3 dark:bg-gray-800 dark:text-white" /></label>
             </div>
           )}
 
           {/* Periodic Recurrence Selector */}
           <div className="space-y-2.5 rounded-2xl border border-purple-100 bg-purple-50/50 p-3 dark:border-purple-900/30 dark:bg-purple-900/10">
             <label className="flex items-center gap-1.5 text-xs font-bold text-purple-900 dark:text-purple-200">
-              <Repeat size={14} /> Періодичність повторення
+              <Repeat size={14} /> {t('planner.recurrenceLabel')}
             </label>
             <select
               value={newEvent.recurrence}
               onChange={e => setNewEvent(c => ({ ...c, recurrence: e.target.value as EventRecurrence }))}
               className="w-full rounded-xl bg-white p-3 text-sm font-medium outline-none dark:bg-gray-800 dark:text-white"
             >
-              <option value="none">Одноразова подія (без повторення)</option>
-              <option value="daily">Щодня</option>
-              <option value="every_n_days">Через N днів (напр., через 1 день = кожні 2 дні)</option>
-              <option value="weekly_days">Вибрані дні тижня (напр., 3 рази на тиждень)</option>
-              <option value="monthly">Щомісяця</option>
-              <option value="yearly">Щороку (свято / дата)</option>
+              <option value="none">{t('planner.recOptNone')}</option>
+              <option value="daily">{t('planner.recurrenceDaily')}</option>
+              <option value="every_n_days">{t('planner.recOptEveryN')}</option>
+              <option value="weekly_days">{t('planner.recOptWeekly')}</option>
+              <option value="monthly">{t('planner.recOptMonthly')}</option>
+              <option value="yearly">{t('planner.recOptYearly')}</option>
             </select>
 
             {newEvent.recurrence === 'every_n_days' && (
               <div className="space-y-2 pt-1">
                 <div className="flex items-center gap-2">
-                  <span className="text-xs text-gray-600 dark:text-gray-300">Повторювати кожні</span>
+                  <span className="text-xs text-gray-600 dark:text-gray-300">{t('planner.repeatEveryPrefix')}</span>
                   <input
                     type="number"
                     min={2}
@@ -1051,13 +1052,13 @@ export function Planner() {
                     onChange={e => setNewEvent(c => ({ ...c, repeatIntervalDays: Math.max(2, Number(e.target.value) || 2) }))}
                     className="w-20 rounded-xl bg-white px-3 py-2 text-center text-sm font-bold dark:bg-gray-800 dark:text-white"
                   />
-                  <span className="text-xs text-gray-600 dark:text-gray-300">днів</span>
+                  <span className="text-xs text-gray-600 dark:text-gray-300">{t('planner.daysWord')}</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {[
-                    { n: 2, label: 'Через 1 день (2)' },
-                    { n: 3, label: 'Через 2 дні (3)' },
-                    { n: 4, label: 'Кожні 4 дні' },
+                    { n: 2, label: t('planner.presetEvery1Day') },
+                    { n: 3, label: t('planner.presetEvery2Days') },
+                    { n: 4, label: t('planner.presetEvery4Days') },
                   ].map(preset => (
                     <button
                       key={preset.n}
@@ -1079,18 +1080,18 @@ export function Planner() {
             {newEvent.recurrence === 'weekly_days' && (
               <div className="space-y-2 pt-1">
                 <div className="grid grid-cols-7 gap-1">
-                  {WEEKDAY_OPTIONS.map(wd => {
-                    const active = newEvent.repeatDaysOfWeek.includes(wd.day);
+                  {WEEKDAY_NUMS.map((dayNum, idx) => {
+                    const active = newEvent.repeatDaysOfWeek.includes(dayNum);
                     return (
                       <button
-                        key={wd.day}
+                        key={dayNum}
                         type="button"
                         onClick={() =>
                           setNewEvent(c => {
-                            const exists = c.repeatDaysOfWeek.includes(wd.day);
+                            const exists = c.repeatDaysOfWeek.includes(dayNum);
                             const next = exists
-                              ? c.repeatDaysOfWeek.filter(d => d !== wd.day)
-                              : [...c.repeatDaysOfWeek, wd.day];
+                              ? c.repeatDaysOfWeek.filter(d => d !== dayNum)
+                              : [...c.repeatDaysOfWeek, dayNum];
                             return { ...c, repeatDaysOfWeek: next };
                           })
                         }
@@ -1100,16 +1101,16 @@ export function Planner() {
                             : 'bg-white text-gray-600 hover:bg-gray-100 dark:bg-gray-800 dark:text-gray-300'
                         }`}
                       >
-                        {wd.label}
+                        {weekdaysMonSun[idx]}
                       </button>
                     );
                   })}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {[
-                    { label: 'Пн/Ср/Пт (3×)', days: [1, 3, 5] },
-                    { label: 'Вт/Чт/Сб (3×)', days: [2, 4, 6] },
-                    { label: 'Будні (Пн–Пт)', days: [1, 2, 3, 4, 5] },
+                    { label: t('planner.presetMonWedFri'), days: [1, 3, 5] },
+                    { label: t('planner.presetTueThuSat'), days: [2, 4, 6] },
+                    { label: t('planner.presetWeekdays'), days: [1, 2, 3, 4, 5] },
                   ].map(preset => (
                     <button
                       key={preset.label}
@@ -1127,7 +1128,7 @@ export function Planner() {
             {newEvent.recurrence !== 'none' && (
               <div className="pt-1">
                 <label className="text-[11px] font-bold text-gray-500">
-                  Діє до (опційно — залиште порожнім для безстроково)
+                  {t('planner.repeatUntilLabel')}
                   <input
                     type="date"
                     value={newEvent.repeatUntil}
@@ -1136,30 +1137,30 @@ export function Planner() {
                   />
                 </label>
                 <p className="mt-1.5 text-[11px] font-semibold text-purple-700 dark:text-purple-300">
-                  Підсумок: {formatRecurrenceLabel(newEvent)}
-                  {newEvent.repeatUntil ? ` · до ${newEvent.repeatUntil}` : ''}
+                  {t('planner.summaryPrefix')} {formatRecurrenceLabel(newEvent, weekdaysMonSun, t)}
+                  {newEvent.repeatUntil ? ` · ${t('planner.untilPrefix', { date: newEvent.repeatUntil })}` : ''}
                 </p>
               </div>
             )}
           </div>
 
-          <textarea value={newEvent.description} onChange={event => setNewEvent(current => ({ ...current, description: event.target.value }))} placeholder="Опис або нотатки" className="min-h-20 w-full resize-none rounded-xl bg-gray-50 p-3 text-sm dark:bg-gray-800 dark:text-white" />
+          <textarea value={newEvent.description} onChange={event => setNewEvent(current => ({ ...current, description: event.target.value }))} placeholder={t('planner.notesOrDescPh')} className="min-h-20 w-full resize-none rounded-xl bg-gray-50 p-3 text-sm dark:bg-gray-800 dark:text-white" />
           <div className="flex gap-2">
             {(['blue', 'emerald', 'amber', 'purple', 'rose'] as const).map(color => (
-              <button key={color} onClick={() => setNewEvent(current => ({ ...current, color }))} className={`h-9 flex-1 rounded-xl ${EVENT_COLORS[color]} ${newEvent.color === color ? 'ring-2 ring-offset-2 ring-gray-400' : ''}`} aria-label={`Колір ${color}`} />
+              <button key={color} onClick={() => setNewEvent(current => ({ ...current, color }))} className={`h-9 flex-1 rounded-xl ${EVENT_COLORS[color]} ${newEvent.color === color ? 'ring-2 ring-offset-2 ring-gray-400' : ''}`} aria-label={t('planner.colorAria', { color })} />
             ))}
           </div>
           <button onClick={handleSaveEvent} className="w-full rounded-xl bg-blue-600 py-3.5 font-bold text-white hover:bg-blue-700">
             {editingEventId !== null
-              ? 'Зберегти зміни'
+              ? t('common.saveChanges')
               : newEvent.isHoliday
-                ? 'Додати постійне свято'
-                : 'Зберегти подію'}
+                ? t('planner.addHolidayBtn')
+                : t('planner.saveEventBtn')}
           </button>
         </div>
       </Modal>
 
-      <Modal isOpen={!!selectedEvent} onClose={() => setSelectedEvent(null)} title={selectedEvent?.title || 'Подія'}>
+      <Modal isOpen={!!selectedEvent} onClose={() => setSelectedEvent(null)} title={selectedEvent?.title || t('planner.addEvent')}>
         {selectedEvent && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2">
@@ -1168,35 +1169,35 @@ export function Planner() {
               </p>
               {selectedEvent.recurrence && selectedEvent.recurrence !== 'none' && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-purple-100 px-2.5 py-0.5 text-[11px] font-bold text-purple-700 dark:bg-purple-900/30 dark:text-purple-300">
-                  <Repeat size={11} /> {formatRecurrenceLabel(selectedEvent)}
-                  {selectedEvent.repeatUntil ? ` · до ${selectedEvent.repeatUntil}` : ''}
+                  <Repeat size={11} /> {formatRecurrenceLabel(selectedEvent, weekdaysMonSun, t)}
+                  {selectedEvent.repeatUntil ? ` · ${t('planner.untilPrefix', { date: selectedEvent.repeatUntil })}` : ''}
                 </span>
               )}
               {selectedEvent.isHoliday && (
                 <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-[11px] font-bold text-rose-600">
-                  🎉 Свято
+                  {t('planner.holidayTag')}
                 </span>
               )}
             </div>
-            <p className="rounded-xl bg-gray-50 p-4 text-sm dark:bg-gray-800">{selectedEvent.description || 'Опис не вказано'}</p>
+            <p className="rounded-xl bg-gray-50 p-4 text-sm dark:bg-gray-800">{selectedEvent.description || t('planner.noDesc')}</p>
             <div className="flex flex-wrap gap-2">
               <button
                 onClick={() => { toggleCalendarEvent(selectedEvent.id, todayStr); setSelectedEvent(null); }}
                 className="flex-1 rounded-xl bg-blue-600 py-3 text-sm font-bold text-white"
               >
-                {isEventCompletedOnDate(selectedEvent, todayStr) ? 'Позначити невиконаним' : 'Позначити виконаним ✓'}
+                {isEventCompletedOnDate(selectedEvent, todayStr) ? t('planner.markUndoneEvent') : t('planner.markDoneEvent')}
               </button>
               <button
                 onClick={() => openEditEventModal(selectedEvent)}
                 className="flex items-center gap-1 rounded-xl bg-gray-100 px-4 py-3 text-sm font-bold text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200"
               >
-                <Pencil size={14} /> Редагувати
+                <Pencil size={14} /> {t('common.edit')}
               </button>
               <button
                 onClick={() => { removeCalendarEvent(selectedEvent.id); setSelectedEvent(null); }}
                 className="rounded-xl bg-rose-50 px-4 py-3 text-sm font-bold text-rose-600 dark:bg-rose-900/20"
               >
-                Видалити
+                {t('common.delete')}
               </button>
             </div>
           </div>
@@ -1204,11 +1205,11 @@ export function Planner() {
       </Modal>
 
       {/* AI Daily Planning Modal */}
-      <Modal isOpen={aiPlanOpen} onClose={() => setAiPlanOpen(false)} title={`ШІ-планування на ${todayStr}`} size="lg">
+      <Modal isOpen={aiPlanOpen} onClose={() => setAiPlanOpen(false)} title={t('planner.aiPlanDateTitle', { date: todayStr })} size="lg">
         {aiPlanLoading ? (
           <div className="flex flex-col items-center justify-center py-8 text-center">
             <Loader2 size={28} className="animate-spin text-indigo-600" />
-            <p className="mt-3 text-sm font-semibold text-gray-600 dark:text-gray-300">ШІ аналізує розклад і задачі...</p>
+            <p className="mt-3 text-sm font-semibold text-gray-600 dark:text-gray-300">{t('planner.aiAnalyzingSchedule')}</p>
           </div>
         ) : aiPlanError ? (
           <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs leading-relaxed text-rose-600 dark:border-rose-900/40 dark:bg-rose-900/20 dark:text-rose-400">
@@ -1222,7 +1223,7 @@ export function Planner() {
 
             {aiPlanResult.advice.length > 0 && (
               <div className="space-y-1.5">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Поради по розкладу</p>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">{t('planner.aiAdviceTitle')}</p>
                 {aiPlanResult.advice.map((tip, i) => (
                   <p key={i} className="rounded-xl bg-gray-50 px-3 py-2 text-xs text-gray-700 dark:bg-gray-800 dark:text-gray-300">
                     • {tip}
@@ -1233,32 +1234,32 @@ export function Planner() {
 
             {aiPlanResult.suggestedTasks.length > 0 && (
               <div className="space-y-2">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Запропоновані задачі</p>
-                {aiPlanResult.suggestedTasks.map((t, i) => (
+                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">{t('planner.aiSuggestedTasksTitle')}</p>
+                {aiPlanResult.suggestedTasks.map((st, i) => (
                   <div key={i} className="flex items-center justify-between gap-2 rounded-xl border border-gray-100 bg-white p-2.5 dark:border-gray-700 dark:bg-gray-800">
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-bold text-gray-900 dark:text-white">{t.title}</p>
-                      <p className="text-[11px] text-gray-400">{t.time} · {t.duration} хв · {t.priority}</p>
+                      <p className="truncate text-xs font-bold text-gray-900 dark:text-white">{st.title}</p>
+                      <p className="text-[11px] text-gray-400">{st.time} · {st.duration} {t('common.min')} · {st.priority === 'High' ? t('common.high') : st.priority === 'Medium' ? t('common.medium') : t('common.low')}</p>
                     </div>
                     <button
                       type="button"
                       onClick={() => {
                         addTask({
-                          title: t.title,
-                          time: t.time,
-                          duration: t.duration || 30,
-                          priority: t.priority,
-                          desc: t.desc,
+                          title: st.title,
+                          time: st.time,
+                          duration: st.duration || 30,
+                          priority: st.priority,
+                          desc: st.desc,
                           date: todayStr,
                           deadline: todayStr,
                           completed: false,
                           progress: 0,
                         });
-                        toast.success(`Задачу «${t.title}» додано`);
+                        toast.success(t('planner.taskAddedToast', { title: st.title }));
                       }}
                       className="flex shrink-0 items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-blue-700"
                     >
-                      <Check size={12} /> Додати
+                      <Check size={12} /> {t('common.add')}
                     </button>
                   </div>
                 ))}
@@ -1267,7 +1268,7 @@ export function Planner() {
 
             {aiPlanResult.suggestedEvents.length > 0 && (
               <div className="space-y-2">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Запропоновані події / фокус-блоки</p>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">{t('planner.aiSuggestedEventsTitle')}</p>
                 {aiPlanResult.suggestedEvents.map((ev, i) => (
                   <div key={i} className="flex items-center justify-between gap-2 rounded-xl border border-gray-100 bg-white p-2.5 dark:border-gray-700 dark:bg-gray-800">
                     <div className="min-w-0 flex-1">
@@ -1286,11 +1287,11 @@ export function Planner() {
                           color: ev.color,
                           completed: false,
                         });
-                        toast.success(`Подію «${ev.title}» додано`);
+                        toast.success(t('planner.eventAddedNamedToast', { title: ev.title }));
                       }}
                       className="flex shrink-0 items-center gap-1 rounded-lg bg-purple-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-purple-700"
                     >
-                      <Check size={12} /> Додати
+                      <Check size={12} /> {t('common.add')}
                     </button>
                   </div>
                 ))}
@@ -1304,7 +1305,7 @@ export function Planner() {
 }
 
 // ── Day Phase Indicator (Grid instead of horizontal scroll roller) ──────────────
-function DayPhaseIndicator({ isViewingToday, currentPhaseId }: { isViewingToday: boolean; currentPhaseId: string }) {
+function DayPhaseIndicator({ isViewingToday, currentPhaseId, t }: { isViewingToday: boolean; currentPhaseId: string; t: TranslateFn }) {
   return (
     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
       {DAY_PHASES.map(phase => {
@@ -1322,8 +1323,8 @@ function DayPhaseIndicator({ isViewingToday, currentPhaseId }: { isViewingToday:
             <Icon size={14} className={isActive ? phase.color : 'text-gray-400'} />
             <div className="min-w-0">
               <p className={`text-[10px] font-black uppercase tracking-wider leading-none truncate ${isActive ? phase.color : 'text-gray-400'}`}>
-                {phase.label}
-                {isActive && <span className="ml-1 text-[8px] font-bold opacity-70">● зараз</span>}
+                {t(phase.labelKey)}
+                {isActive && <span className="ml-1 text-[8px] font-bold opacity-70">{t('planner.phaseNow')}</span>}
               </p>
               <p className="text-[9px] text-gray-400 dark:text-gray-500 mt-0.5">{phase.range}</p>
             </div>
@@ -1335,27 +1336,41 @@ function DayPhaseIndicator({ isViewingToday, currentPhaseId }: { isViewingToday:
 }
 
 // ── Week View ─────────────────────────────────────────────────────────────────
-function WeekView({ tasks, events, dateLocale, onSelectDay }: { tasks: Task[]; events: CalendarEvent[]; dateLocale: Locale; onSelectDay: (d: Date) => void }) {
+function WeekView({
+  tasks,
+  events,
+  dateLocale,
+  weekdaysMonSun,
+  t,
+  onSelectDay,
+}: {
+  tasks: Task[];
+  events: CalendarEvent[];
+  dateLocale: Locale;
+  weekdaysMonSun: string[];
+  t: TranslateFn;
+  onSelectDay: (d: Date) => void;
+}) {
   const weekStart = startOfWeek(new Date(), { weekStartsOn: 1 });
   const weekDays = Array.from({ length: 7 }).map((_, i) => addDays(weekStart, i));
 
   const CATEGORIES = [
-    { label: "Заплановано", color: "bg-blue-500" },
-    { label: "Терміново", color: "bg-rose-500" },
-    { label: "Свято / Подія", color: "bg-purple-500" },
-    { label: "Виконано", color: "bg-emerald-400" },
+    { label: t('planner.catScheduled'), color: "bg-blue-500" },
+    { label: t('planner.catUrgent'), color: "bg-rose-500" },
+    { label: t('planner.catHolidayEvent'), color: "bg-purple-500" },
+    { label: t('planner.catDone'), color: "bg-emerald-400" },
   ];
 
   return (
     <div className="space-y-4">
       <div className="bg-white dark:bg-gray-800 rounded-[24px] shadow-sm border border-gray-100 dark:border-gray-700/50 p-4">
-        <h3 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-3">Огляд тижня</h3>
+        <h3 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-3">{t('planner.weekOverview')}</h3>
         <div className="grid grid-cols-7 gap-1.5">
           {weekDays.map((day, i) => {
             const dateStr = toDateStr(day);
-            const dayTasks = tasks.filter(t => t.date === dateStr);
+            const dayTasks = tasks.filter(tk => tk.date === dateStr);
             const dayEvs = events.filter(ev => eventMatchesDate(ev, dateStr));
-            const done = dayTasks.filter(t => t.completed).length;
+            const done = dayTasks.filter(tk => tk.completed).length;
             const isToday = isSameDay(day, new Date());
             return (
               <button key={i} onClick={() => onSelectDay(day)} className="flex flex-col items-center gap-1">
@@ -1366,8 +1381,8 @@ function WeekView({ tasks, events, dateLocale, onSelectDay }: { tasks: Task[]; e
                   {format(day, 'd')}
                 </div>
                 <div className="flex flex-col gap-0.5 w-full">
-                  {dayTasks.slice(0, 3).map((t, j) => (
-                    <div key={j} className={`h-1 rounded-full ${t.completed ? 'bg-emerald-400' : t.priority === 'High' ? 'bg-rose-400' : 'bg-blue-400'}`} />
+                  {dayTasks.slice(0, 3).map((tk, j) => (
+                    <div key={j} className={`h-1 rounded-full ${tk.completed ? 'bg-emerald-400' : tk.priority === 'High' ? 'bg-rose-400' : 'bg-blue-400'}`} />
                   ))}
                   {dayEvs.length > 0 && <div className="h-1 rounded-full bg-purple-400" />}
                   {dayTasks.length === 0 && dayEvs.length === 0 && <div className="h-1" />}
@@ -1391,11 +1406,11 @@ function WeekView({ tasks, events, dateLocale, onSelectDay }: { tasks: Task[]; e
       </div>
 
       <div>
-        <h3 className="text-sm font-bold text-gray-900 dark:text-white mb-3">Задачі та події тижня</h3>
+        <h3 className="text-sm font-bold text-gray-900 dark:text-white mb-3">{t('planner.tasksAndEventsWeek')}</h3>
         <div className="space-y-2">
           {weekDays.map(day => {
             const dateStr = toDateStr(day);
-            const dayTasks = tasks.filter(t => t.date === dateStr);
+            const dayTasks = tasks.filter(tk => tk.date === dateStr);
             const dayEvs = events.filter(ev => eventMatchesDate(ev, dateStr));
             if (dayTasks.length === 0 && dayEvs.length === 0) return null;
             return (
@@ -1408,7 +1423,7 @@ function WeekView({ tasks, events, dateLocale, onSelectDay }: { tasks: Task[]; e
                     {ev.isHoliday ? <PartyPopper size={14} className="text-rose-500 flex-shrink-0" /> : <Repeat size={14} className="text-purple-500 flex-shrink-0" />}
                     <span className="text-sm font-semibold text-purple-900 dark:text-purple-200">{ev.title}</span>
                     <span className="ml-auto text-[10px] text-purple-500">
-                      {ev.isHoliday ? 'Свято' : `${ev.time}${ev.recurrence && ev.recurrence !== 'none' ? ` · ${formatRecurrenceLabel(ev)}` : ''}`}
+                      {ev.isHoliday ? t('planner.holidayShort') : `${ev.time}${ev.recurrence && ev.recurrence !== 'none' ? ` · ${formatRecurrenceLabel(ev, weekdaysMonSun, t)}` : ''}`}
                     </span>
                   </div>
                 ))}
@@ -1416,7 +1431,7 @@ function WeekView({ tasks, events, dateLocale, onSelectDay }: { tasks: Task[]; e
                   <div key={task.id} className="flex items-center gap-3 p-3 bg-white dark:bg-gray-800 rounded-xl mb-1 border border-gray-100 dark:border-gray-700/50">
                     <div className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${task.completed ? 'bg-emerald-400' : task.priority === 'High' ? 'bg-rose-500' : 'bg-blue-400'}`} />
                     <span className={`text-sm font-medium ${task.completed ? 'line-through text-gray-400' : 'text-gray-800 dark:text-gray-200'}`}>{task.title}</span>
-                    {task.time && <span className="ml-auto text-[10px] text-gray-400 flex-shrink-0">{task.time} · {task.duration || 30}хв</span>}
+                    {task.time && <span className="ml-auto text-[10px] text-gray-400 flex-shrink-0">{task.time} · {task.duration || 30}{t('common.min')}</span>}
                   </div>
                 ))}
               </div>
@@ -1429,19 +1444,32 @@ function WeekView({ tasks, events, dateLocale, onSelectDay }: { tasks: Task[]; e
 }
 
 // ── Month View ────────────────────────────────────────────────────────────────
-function MonthView({ month, tasks, events, onSelectDay }: { month: Date; tasks: Task[]; events: CalendarEvent[]; onSelectDay: (d: Date) => void }) {
+function MonthView({
+  month,
+  tasks,
+  events,
+  weekdaysMonSun,
+  t,
+  onSelectDay,
+}: {
+  month: Date;
+  tasks: Task[];
+  events: CalendarEvent[];
+  weekdaysMonSun: string[];
+  t: TranslateFn;
+  onSelectDay: (d: Date) => void;
+}) {
   const monthStart = startOfMonth(month);
   const monthEnd = endOfMonth(month);
   const calStart = startOfWeek(monthStart, { weekStartsOn: 1 });
   const calEnd = endOfWeek(monthEnd, { weekStartsOn: 1 });
   const calDays = eachDayOfInterval({ start: calStart, end: calEnd });
-  const DAY_NAMES = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'];
 
   return (
     <div className="bg-white dark:bg-gray-800 rounded-[24px] shadow-sm border border-gray-100 dark:border-gray-700/50 p-4 max-w-2xl mx-auto">
       <div className="grid grid-cols-7 mb-2">
-        {DAY_NAMES.map(d => (
-          <div key={d} className="text-center text-[10px] font-bold text-gray-400 uppercase py-1">{d}</div>
+        {weekdaysMonSun.map((d, idx) => (
+          <div key={idx} className="text-center text-[10px] font-bold text-gray-400 uppercase py-1">{d}</div>
         ))}
       </div>
       <div className="grid grid-cols-7 gap-1">
@@ -1449,12 +1477,12 @@ function MonthView({ month, tasks, events, onSelectDay }: { month: Date; tasks: 
           const isCurrentMonth = day.getMonth() === month.getMonth();
           const isToday = isSameDay(day, new Date());
           const dateStr = toDateStr(day);
-          const dayTasks = tasks.filter(t => t.date === dateStr);
+          const dayTasks = tasks.filter(tk => tk.date === dateStr);
           const dayEvs = events.filter(event => eventMatchesDate(event, dateStr));
           const hasHolidays = dayEvs.some(ev => ev.isHoliday);
           const hasEvents = dayEvs.length > 0;
-          const hasHigh = dayTasks.some(t => t.priority === 'High' && !t.completed);
-          const allDone = dayTasks.length > 0 && dayTasks.every(t => t.completed);
+          const hasHigh = dayTasks.some(tk => tk.priority === 'High' && !tk.completed);
+          const allDone = dayTasks.length > 0 && dayTasks.every(tk => tk.completed);
           return (
             <button key={i} onClick={() => onSelectDay(day)}
               className={`aspect-square flex flex-col items-center justify-center rounded-xl relative transition-all ${!isCurrentMonth ? 'opacity-30' : ''} ${isToday ? 'bg-blue-600 text-white' : hasHolidays ? 'bg-rose-50 dark:bg-rose-900/20' : 'hover:bg-gray-50 dark:hover:bg-gray-700'}`}
@@ -1469,22 +1497,34 @@ function MonthView({ month, tasks, events, onSelectDay }: { month: Date; tasks: 
         })}
       </div>
       <div className="flex flex-wrap gap-3 mt-4 pt-3 border-t border-gray-100 dark:border-gray-700/50">
-        <div className="flex items-center gap-1.5"><div className="w-2 h-2 rounded-full bg-blue-400" /><span className="text-[10px] text-gray-500">Заплановано</span></div>
-        <div className="flex items-center gap-1.5"><div className="w-2 h-2 rounded-full bg-emerald-400" /><span className="text-[10px] text-gray-500">Виконано</span></div>
-        <div className="flex items-center gap-1.5"><div className="w-2 h-2 rounded-full bg-purple-500" /><span className="text-[10px] text-gray-500">Подія</span></div>
-        <div className="flex items-center gap-1.5"><div className="w-2 h-2 rounded-full bg-rose-500" /><span className="text-[10px] text-gray-500">Свято</span></div>
+        <div className="flex items-center gap-1.5"><div className="w-2 h-2 rounded-full bg-blue-400" /><span className="text-[10px] text-gray-500">{t('planner.catScheduled')}</span></div>
+        <div className="flex items-center gap-1.5"><div className="w-2 h-2 rounded-full bg-emerald-400" /><span className="text-[10px] text-gray-500">{t('planner.catDone')}</span></div>
+        <div className="flex items-center gap-1.5"><div className="w-2 h-2 rounded-full bg-purple-500" /><span className="text-[10px] text-gray-500">{t('planner.addEvent')}</span></div>
+        <div className="flex items-center gap-1.5"><div className="w-2 h-2 rounded-full bg-rose-500" /><span className="text-[10px] text-gray-500">{t('planner.holidayShort')}</span></div>
       </div>
     </div>
   );
 }
 
 // ── Year View ─────────────────────────────────────────────────────────────────
-function YearView({ tasks, events, onSelectDay }: { tasks: Task[]; events: CalendarEvent[]; onSelectDay: (d: Date) => void }) {
+function YearView({
+  tasks,
+  events,
+  monthsShort,
+  t,
+  onSelectDay,
+}: {
+  tasks: Task[];
+  events: CalendarEvent[];
+  monthsShort: string[];
+  t: TranslateFn;
+  onSelectDay: (d: Date) => void;
+}) {
   const quarters = [
-    { q: "1 кв.", months: ["Січ", "Лют", "Бер"], startM: 0 },
-    { q: "2 кв.", months: ["Квіт", "Трав", "Черв"], startM: 3 },
-    { q: "3 кв.", months: ["Лип", "Серп", "Вер"], startM: 6 },
-    { q: "4 кв.", months: ["Жовт", "Лист", "Груд"], startM: 9 },
+    { qNum: 1 as const, months: monthsShort.slice(0, 3), startM: 0 },
+    { qNum: 2 as const, months: monthsShort.slice(3, 6), startM: 3 },
+    { qNum: 3 as const, months: monthsShort.slice(6, 9), startM: 6 },
+    { qNum: 4 as const, months: monthsShort.slice(9, 12), startM: 9 },
   ];
   const currentQ = getQuarter(new Date());
   const currentYear = new Date().getFullYear();
@@ -1494,37 +1534,40 @@ function YearView({ tasks, events, onSelectDay }: { tasks: Task[]; events: Calen
     <div className="space-y-4">
       <div className="bg-white dark:bg-gray-800 rounded-[24px] shadow-sm border border-gray-100 dark:border-gray-700/50 p-4">
         <div className="flex justify-between items-center mb-3">
-          <h3 className="text-sm font-bold text-gray-900 dark:text-white">Прогрес {currentYear}</h3>
+          <h3 className="text-sm font-bold text-gray-900 dark:text-white">{t('planner.yearProgress', { year: currentYear })}</h3>
           <span className="text-sm font-bold text-blue-600">{yearProgress}%</span>
         </div>
         <div className="h-3 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden">
           <div className="h-full bg-gradient-to-r from-blue-500 to-indigo-500 rounded-full" style={{ width: `${yearProgress}%` }} />
         </div>
         <div className="flex justify-between mt-2">
-          {["1 кв.", "2 кв.", "3 кв.", "4 кв."].map((q, i) => (
-            <span key={q} className={`text-[10px] font-bold ${i + 1 === currentQ ? 'text-blue-600' : 'text-gray-400'}`}>{q}</span>
+          {([1, 2, 3, 4] as const).map(qNum => (
+            <span key={qNum} className={`text-[10px] font-bold ${qNum === currentQ ? 'text-blue-600' : 'text-gray-400'}`}>
+              {t('planner.quarterFull', { q: qNum })}
+            </span>
           ))}
         </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {quarters.map(({ q, months, startM }) => {
-          const isActive = parseInt(q[0]) === currentQ;
+        {quarters.map(({ qNum, months, startM }) => {
+          const isActive = qNum === currentQ;
+          const qLabel = t('planner.quarterFull', { q: qNum });
           return (
-            <div key={q} className={`rounded-[24px] p-4 border ${isActive ? 'bg-blue-50 dark:bg-blue-900/10 border-blue-200 dark:border-blue-900/30' : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700/50 shadow-sm'}`}>
+            <div key={qNum} className={`rounded-[24px] p-4 border ${isActive ? 'bg-blue-50 dark:bg-blue-900/10 border-blue-200 dark:border-blue-900/30' : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700/50 shadow-sm'}`}>
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-2">
-                  <span className={`text-sm font-bold px-2.5 py-0.5 rounded-lg ${isActive ? 'bg-blue-600 text-white' : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300'}`}>{q}</span>
+                  <span className={`text-sm font-bold px-2.5 py-0.5 rounded-lg ${isActive ? 'bg-blue-600 text-white' : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300'}`}>{qLabel}</span>
                   <span className="text-sm text-gray-500 dark:text-gray-400">{months.join(' · ')}</span>
                 </div>
-                {isActive && <span className="text-[10px] font-bold text-blue-600 bg-blue-100 dark:bg-blue-900/30 px-2 py-0.5 rounded uppercase">Зараз</span>}
+                {isActive && <span className="text-[10px] font-bold text-blue-600 bg-blue-100 dark:bg-blue-900/30 px-2 py-0.5 rounded uppercase">{t('planner.nowBadge')}</span>}
               </div>
               <div className="grid grid-cols-3 gap-2">
                 {months.map((m, mi) => {
                   const monthIdx = startM + mi;
-                  const monthTasks = tasks.filter(t => {
-                    if (!t.date) return false;
-                    return Number(t.date.slice(0, 4)) === currentYear && Number(t.date.slice(5, 7)) - 1 === monthIdx;
+                  const monthTasks = tasks.filter(tk => {
+                    if (!tk.date) return false;
+                    return Number(tk.date.slice(0, 4)) === currentYear && Number(tk.date.slice(5, 7)) - 1 === monthIdx;
                   });
                   const monthHolidays = events.filter(ev => {
                     if (!ev.isHoliday) return false;
@@ -1532,12 +1575,12 @@ function YearView({ tasks, events, onSelectDay }: { tasks: Task[]; events: Calen
                     return mNum === monthIdx;
                   });
                   return (
-                    <button key={m} onClick={() => onSelectDay(new Date(currentYear, monthIdx, 1))}
+                    <button key={monthIdx} onClick={() => onSelectDay(new Date(currentYear, monthIdx, 1))}
                       className={`p-2 rounded-xl text-center transition-all ${monthIdx === new Date().getMonth() ? 'bg-blue-600 text-white' : 'bg-white/60 dark:bg-gray-700/50 text-gray-700 dark:text-gray-300 hover:bg-blue-50 dark:hover:bg-blue-900/20'}`}
                     >
                       <p className="text-xs font-bold">{m}</p>
                       <p className={`text-[9px] mt-0.5 ${monthIdx === new Date().getMonth() ? 'text-blue-100' : 'text-gray-400'}`}>
-                        {monthTasks.length} задач{monthHolidays.length > 0 ? ` · 🎉${monthHolidays.length}` : ''}
+                        {t('planner.tasksShortCount', { count: monthTasks.length })}{monthHolidays.length > 0 ? ` · 🎉${monthHolidays.length}` : ''}
                       </p>
                     </button>
                   );

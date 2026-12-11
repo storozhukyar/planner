@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { Check, Crop, RotateCcw } from 'lucide-react';
+import { useLanguage } from '../i18n/LanguageContext';
 
 interface CropBox {
   x: number; // 0..1
@@ -27,6 +28,7 @@ function clamp(val: number, min: number, max: number): number {
 }
 
 export function ImageCropper({ src, onApply, onCancel }: ImageCropperProps) {
+  const { t } = useLanguage();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const [box, setBox] = useState<CropBox>(FULL_BOX);
@@ -116,14 +118,14 @@ export function ImageCropper({ src, onApply, onCancel }: ImageCropperProps) {
     <div className="space-y-2.5 rounded-2xl border border-blue-200 bg-blue-50/40 p-3 dark:border-blue-900/40 dark:bg-blue-950/20">
       <div className="flex items-center justify-between text-[11px] font-bold text-blue-800 dark:text-blue-200">
         <span className="flex items-center gap-1.5">
-          <Crop size={13} /> Перетягніть рамку або кути для вибору частини фото
+          <Crop size={13} /> {t('cropper.hint')}
         </span>
         <button
           type="button"
           onClick={() => setBox({ x: 0, y: 0, w: 1, h: 1 })}
           className="flex items-center gap-1 rounded-lg bg-white px-2 py-1 text-[10px] font-bold text-gray-600 shadow-sm hover:bg-gray-100 dark:bg-gray-800 dark:text-gray-300"
         >
-          <RotateCcw size={10} /> Усе фото
+          <RotateCcw size={10} /> {t('cropper.fullPhoto')}
         </button>
       </div>
 
@@ -137,7 +139,7 @@ export function ImageCropper({ src, onApply, onCancel }: ImageCropperProps) {
         <img
           ref={imgRef}
           src={src}
-          alt="Вибір області"
+          alt={t('cropper.title')}
           draggable={false}
           className="block max-h-[42dvh] sm:max-h-64 max-w-full object-contain opacity-45"
         />
@@ -192,14 +194,14 @@ export function ImageCropper({ src, onApply, onCancel }: ImageCropperProps) {
           onClick={() => applyCrop(false)}
           className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-600 py-2 text-xs font-bold text-white hover:bg-blue-700"
         >
-          <Check size={14} /> Застосувати фрагмент
+          <Check size={14} /> {t('cropper.applyCrop')}
         </button>
         <button
           type="button"
           onClick={() => applyCrop(true)}
           className="rounded-xl bg-white px-3 py-2 text-xs font-bold text-gray-700 shadow-sm hover:bg-gray-100 dark:bg-gray-800 dark:text-gray-200"
         >
-          Взяти все фото
+          {t('cropper.useFull')}
         </button>
         {onCancel && (
           <button
@@ -207,7 +209,7 @@ export function ImageCropper({ src, onApply, onCancel }: ImageCropperProps) {
             onClick={onCancel}
             className="rounded-xl px-2.5 py-2 text-xs font-semibold text-gray-500 hover:bg-gray-200/60 dark:hover:bg-gray-800"
           >
-            Скасувати
+            {t('common.cancel')}
           </button>
         )}
       </div>

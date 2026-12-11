@@ -57,8 +57,15 @@ import {
 import { toDateStr } from '../utils/date';
 import { generateSystemAnalyticsAudit, type AIAnalyticsAudit } from '../ai/nexosAi';
 import { generateAnalyticsDocxBlob, triggerBlobDownload } from '../utils/docxExport';
+import { useLanguage } from '../i18n/LanguageContext';
+import {
+  getLocalizedDateUnits,
+  translateAiStyle,
+  translateBuiltInCategory,
+  translateRiskLevel,
+} from '../i18n/helpers';
 
-type MetricKey = 'Задачі' | 'Фокус' | 'Продуктивність';
+type MetricKey = 'tasks' | 'focus' | 'productivity';
 type ChartPeriod = 'week' | 'month';
 type ActivityPeriod = 'day' | 'month' | 'year';
 
@@ -69,15 +76,15 @@ const BADGE: Record<string, string> = {
   purple: 'bg-purple-50 text-purple-600 dark:bg-purple-900/20 dark:text-purple-400',
 };
 
-const WIDGET_LABELS: Record<AnalyticsWidgetId, { title: string; icon: string }> = {
-  productivity: { title: 'Продуктивність задач', icon: '✅' },
-  habits: { title: 'Аналітика та зміни звичок', icon: '🔥' },
-  charts: { title: 'Графік виконання і фокусу', icon: '📊' },
-  activity: { title: 'Активність (Дні / Місяці / Роки)', icon: '📅' },
-  financeChart: { title: 'Фінанси: доходи, витрати, резерви, результат', icon: '💰' },
-  strategyProgress: { title: 'Прогрес стратегії та цілей', icon: '🎯' },
-  scenarios: { title: 'Сценарне моделювання', icon: '🔮' },
-  riskSummary: { title: 'Індекс ризиків системи', icon: '🛡️' },
+const WIDGET_LABELS: Record<AnalyticsWidgetId, { titleKey: string; icon: string }> = {
+  productivity: { titleKey: 'analytics.widgetProdTitle', icon: '✅' },
+  habits: { titleKey: 'analytics.widgetHabitsTitle', icon: '🔥' },
+  charts: { titleKey: 'analytics.widgetChartsTitle', icon: '📊' },
+  activity: { titleKey: 'analytics.widgetActivityTitle', icon: '📅' },
+  financeChart: { titleKey: 'analytics.widgetFinanceTitle', icon: '💰' },
+  strategyProgress: { titleKey: 'analytics.widgetStrategyTitle', icon: '🎯' },
+  scenarios: { titleKey: 'analytics.widgetScenariosTitle', icon: '🔮' },
+  riskSummary: { titleKey: 'analytics.widgetRiskTitle', icon: '🛡️' },
 };
 
 export function Analytics() {
@@ -101,9 +108,10 @@ export function Analytics() {
     pomodoroLogs,
     financeAccounts,
   } = useAppContext();
+  const { t, dateLocale, intlLocale } = useLanguage();
   const navigate = useNavigate();
 
-  const [metricType, setMetricType] = useState<MetricKey>('Продуктивність');
+  const [metricType, setMetricType] = useState<MetricKey>('productivity');
   const [chartPeriod, setChartPeriod] = useState<ChartPeriod>('week');
   const [activityPeriod, setActivityPeriod] = useState<ActivityPeriod>(analyticsConfig.defaultActivityPeriod || 'day');
   const [activityYear, setActivityYear] = useState(new Date().getFullYear());
@@ -117,11 +125,11 @@ export function Analytics() {
 
   // Сценарне моделювання — працюючий фінансовий симулятор (лише операційні UAH без внутрішніх переказів)
   const operatingUah = useMemo(
-    () => transactions.filter(t => (t.currency || 'UAH') === 'UAH' && !isInternalTransfer(t)),
+    () => transactions.filter(txItem => (txItem.currency || 'UAH') === 'UAH' && !isInternalTransfer(txItem)),
     [transactions]
   );
-  const incomeTotal = operatingUah.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
-  const expenseTotal = operatingUah.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+  const incomeTotal = operatingUah.filter(txItem => txItem.type === 'income').reduce((s, txItem) => s + txItem.amount, 0);
+  const expenseTotal = operatingUah.filter(txItem => txItem.type === 'expense').reduce((s, txItem) => s + txItem.amount, 0);
   const totalReserves = savingsGoals.reduce((s, g) => s + g.current, 0);
   const defaultBaseIncome = userProfile.monthlyIncome > 0 ? userProfile.monthlyIncome : Math.max(incomeTotal, 25000);
   const defaultBaseExpense = userProfile.monthlyExpenseLimit > 0 ? userProfile.monthlyExpenseLimit : Math.max(expenseTotal, 15000);
@@ -138,33 +146,35 @@ export function Analytics() {
 
   // Задачі та фокус
   const totalTasksAll = tasks.length;
-  const completedTasks = tasks.filter(t => t.completed).length;
+  const completedTasks = tasks.filter(taskItem => taskItem.completed).length;
   const completionRate = totalTasksAll > 0 ? Math.round((completedTasks / totalTasksAll) * 100) : 0;
-  const weeklyData = useMemo(() => weeklyStats(tasks), [tasks]);
+  const todayText = t('common.today');
+  const weeklyData = useMemo(() => weeklyStats(tasks, undefined, dateLocale), [tasks, dateLocale]);
   const monthlyData = useMemo(() => monthlyStats(tasks), [tasks]);
   const heatmapData = useMemo(() => heatmap(tasks), [tasks]);
   const chartData = chartPeriod === 'week' ? weeklyData : monthlyData;
   const avgPerDay = Math.round((weeklyData.reduce((sum, d) => sum + d.done, 0) / 7) * 10) / 10;
-  const deepWorkHours = Math.round(tasks.reduce((sum, t) => sum + deepWorkMinutes(t), 0) / 6) / 10;
+  const deepWorkHours = Math.round(tasks.reduce((sum, taskItem) => sum + deepWorkMinutes(taskItem), 0) / 6) / 10;
 
   // Звички та зміни звичок
-  const habitSummary = useMemo(() => habitAnalytics(habits), [habits]);
+  const habitSummary = useMemo(() => habitAnalytics(habits, undefined, todayText), [habits, todayText]);
   const maxStreak = habits.length > 0 ? Math.max(...habits.map(h => h.streak)) : 0;
   const avgStreak = habits.length > 0 ? Math.round(habits.reduce((s, h) => s + h.streak, 0) / habits.length) : 0;
 
   // Активність за Днями / Місяцями / Роками
   const activitySeries = useMemo(
-    () => activityStats(tasks, habits, activityPeriod, activityYear),
-    [tasks, habits, activityPeriod, activityYear]
+    () => activityStats(tasks, habits, activityPeriod, activityYear, undefined, dateLocale, todayText),
+    [tasks, habits, activityPeriod, activityYear, dateLocale, todayText]
   );
 
   // Фінансовий графік: доходи, витрати, резерви, фін. результат
   const financeSeries = useMemo(
-    () => financialChartData(transactions, savingsGoals),
-    [transactions, savingsGoals]
+    () => financialChartData(transactions, savingsGoals, undefined, dateLocale),
+    [transactions, savingsGoals, dateLocale]
   );
 
   // Розрахунок сценарного моделювання
+  const nowLabel = t('analytics.nowLabel');
   const scenarioCalc = useMemo(() => {
     const modeledIncome = Math.round((baseIncomeInput * incomeMultiplier) / 100);
     const modeledExpense = Math.round((baseExpenseInput * expenseMultiplier) / 100);
@@ -176,7 +186,7 @@ export function Analytics() {
     const cushionMonths = modeledExpense > 0 ? Math.round((projectedReserves / modeledExpense) * 10) / 10 : 0;
 
     const timeline = Array.from({ length: horizonMonths + 1 }, (_, m) => ({
-      month: m === 0 ? 'Зараз' : `+${m}м`,
+      month: m === 0 ? nowLabel : t('analytics.plusMonths', { m }),
       base: Math.max(0, Math.round(totalReserves + baseNet * m)),
       modeled: Math.max(0, Math.round(totalReserves + modeledNet * m)),
     }));
@@ -192,7 +202,7 @@ export function Analytics() {
       cushionMonths,
       timeline,
     };
-  }, [baseIncomeInput, baseExpenseInput, incomeMultiplier, expenseMultiplier, extraMonthlySave, horizonMonths, totalReserves]);
+  }, [baseIncomeInput, baseExpenseInput, incomeMultiplier, expenseMultiplier, extraMonthlySave, horizonMonths, totalReserves, nowLabel, t]);
 
   // Стратегічний прогрес
   const strategySummary = useMemo(() => {
@@ -237,11 +247,13 @@ export function Analytics() {
 
   const selectedDayInfo = useMemo(() => {
     if (!selectedHeatmapDate) return null;
-    const dayTasks = tasks.filter(t => t.date === selectedHeatmapDate);
-    const doneTasks = dayTasks.filter(t => t.completed).length;
+    const dayTasks = tasks.filter(taskItem => taskItem.date === selectedHeatmapDate);
+    const doneTasks = dayTasks.filter(taskItem => taskItem.completed).length;
     const doneHabits = habits.filter(h => h.completedDates?.includes(selectedHeatmapDate)).length;
     return { date: selectedHeatmapDate, totalTasks: dayTasks.length, doneTasks, doneHabits };
   }, [selectedHeatmapDate, tasks, habits]);
+
+  const localizedWeekdays = useMemo(() => getLocalizedDateUnits(dateLocale).weekdaysMonSun, [dateLocale]);
 
   const axisTickColor = isDarkMode ? '#9ca3af' : '#6b7280';
   const tooltipStyle = {
@@ -258,18 +270,18 @@ export function Analytics() {
         return (
           <section key={id} className="lg:col-span-6">
             <div className="mb-3 flex items-center gap-2">
-              <h2 className="text-base font-bold text-gray-900 dark:text-white">Продуктивність задач</h2>
+              <h2 className="text-base font-bold text-gray-900 dark:text-white">{t('analytics.widgetProdTitle')}</h2>
               <HelpTip
-                title="Продуктивність"
-                description="Відображає кількість виконаних задач, середній темп на день, відсоток завершення та години глибокої роботи."
+                title={t('analytics.widgetProductivity')}
+                description={t('analytics.prodHelpDesc')}
               />
             </div>
             <div className="grid grid-cols-2 gap-3">
               {[
-                { label: 'Виконано задач', value: completedTasks, sub: `${totalTasksAll} усього`, icon: '✅', color: 'blue' },
-                { label: 'Рівень виконання', value: `${completionRate}%`, sub: 'від усіх задач', icon: '📈', color: 'emerald' },
-                { label: 'Середнє за день', value: avgPerDay, sub: 'задач/день (тиж.)', icon: '📅', color: 'amber' },
-                { label: 'Глибока робота', value: `${deepWorkHours} год`, sub: 'фокус ≥ 60 хв', icon: '🧠', color: 'purple' },
+                { label: t('analytics.tasks_done'), value: completedTasks, sub: t('analytics.totalCountSub', { count: totalTasksAll }), icon: '✅', color: 'blue' },
+                { label: t('analytics.completion_rate'), value: `${completionRate}%`, sub: t('analytics.ofAllTasks'), icon: '📈', color: 'emerald' },
+                { label: t('analytics.avg_per_day'), value: avgPerDay, sub: t('analytics.tasksPerDayWeek'), icon: '📅', color: 'amber' },
+                { label: t('analytics.deepWorkLabel'), value: `${deepWorkHours} ${t('analytics.hours')}`, sub: t('analytics.focusGe60'), icon: '🧠', color: 'purple' },
               ].map(metric => (
                 <div key={metric.label} className="rounded-[20px] border border-gray-100 bg-white p-4 shadow-sm dark:border-gray-700/50 dark:bg-gray-800">
                   <div className="mb-2 flex items-start justify-between">
@@ -289,10 +301,10 @@ export function Analytics() {
           <section key={id} className="min-w-0 lg:col-span-6">
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold text-gray-900 dark:text-white">Аналітика та зміни звичок</h2>
+                <h2 className="text-base font-bold text-gray-900 dark:text-white">{t('analytics.widgetHabitsTitle')}</h2>
                 <HelpTip
-                  title="Аналітика звичок"
-                  description="Показує стабільність звичок за останні 7 днів, порівняння з попереднім тижнем, динаміку за 14 днів та прогрес по кожній звичці."
+                  title={t('analytics.widgetHabits')}
+                  description={t('analytics.habitsHelpDesc')}
                 />
               </div>
               <span
@@ -305,7 +317,7 @@ export function Analytics() {
                 }`}
               >
                 {habitSummary.deltaPercent > 0 ? <TrendingUp size={13} /> : habitSummary.deltaPercent < 0 ? <TrendingDown size={13} /> : null}
-                {habitSummary.deltaPercent > 0 ? `+${habitSummary.deltaPercent}%` : `${habitSummary.deltaPercent}%`} за тиждень
+                {habitSummary.deltaPercent > 0 ? `+${habitSummary.deltaPercent}%` : `${habitSummary.deltaPercent}%`} {t('analytics.perWeekDelta')}
               </span>
             </div>
 
@@ -313,31 +325,31 @@ export function Analytics() {
               <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
                 <div className="rounded-xl bg-amber-50 p-2.5 dark:bg-amber-900/15">
                   <p className="text-lg font-black text-amber-500">{maxStreak}</p>
-                  <p className="text-[10px] text-gray-500">Макс серія</p>
+                  <p className="text-[10px] text-gray-500">{t('analytics.maxStreakLabel')}</p>
                 </div>
                 <div className="rounded-xl bg-blue-50 p-2.5 dark:bg-blue-900/15">
                   <p className="text-lg font-black text-blue-500">{avgStreak}</p>
-                  <p className="text-[10px] text-gray-500">Середня серія</p>
+                  <p className="text-[10px] text-gray-500">{t('analytics.avgStreakLabel')}</p>
                 </div>
                 <div className="rounded-xl bg-emerald-50 p-2.5 dark:bg-emerald-900/15">
                   <p className="text-lg font-black text-emerald-600">{habitSummary.overallRate7d}%</p>
-                  <p className="text-[10px] text-gray-500">За 7 днів</p>
+                  <p className="text-[10px] text-gray-500">{t('analytics.last7Days')}</p>
                 </div>
                 <div className="rounded-xl bg-purple-50 p-2.5 dark:bg-purple-900/15">
                   <p className="text-lg font-black text-purple-600">{habitSummary.totalCheckins7d}</p>
-                  <p className="text-[10px] text-gray-500">Відміток / 7д</p>
+                  <p className="text-[10px] text-gray-500">{t('analytics.checkins7d')}</p>
                 </div>
               </div>
 
               {habits.length === 0 ? (
-                <p className="py-4 text-center text-xs text-gray-400">Додайте звички на головному екрані, щоб бачити їх динаміку та зміни.</p>
+                <p className="py-4 text-center text-xs text-gray-400">{t('analytics.noHabitsHint')}</p>
               ) : (
                 <>
                   <div className="h-[135px]">
                     <ResponsiveContainer width="100%" height="100%">
                       <AreaChart data={habitSummary.dailyTrend}>
                         <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: axisTickColor, fontSize: 10 }} />
-                        <Tooltip contentStyle={tooltipStyle} formatter={(val: number) => [`${val} звичок`, 'Виконано']} />
+                        <Tooltip contentStyle={tooltipStyle} formatter={(val: number) => [t('analytics.habitsCountVal', { count: val }), t('common.completed')]} />
                         <Area type="monotone" dataKey="completed" stroke="#f59e0b" fill="#f59e0b" fillOpacity={0.18} strokeWidth={2.5} />
                       </AreaChart>
                     </ResponsiveContainer>
@@ -351,7 +363,7 @@ export function Analytics() {
                           <div className="min-w-0">
                             <p className="truncate text-xs font-bold text-gray-900 dark:text-white">{h.name}</p>
                             <p className="flex items-center gap-1 text-[10px] text-gray-400">
-                              <Flame size={10} className="text-amber-500" /> {h.streak} дн · {h.rate7d}% за тиждень
+                              <Flame size={10} className="text-amber-500" /> {t('analytics.streakAndRate', { streak: h.streak, rate: h.rate7d })}
                             </p>
                           </div>
                         </div>
@@ -390,10 +402,10 @@ export function Analytics() {
           <section key={id} className="min-w-0 lg:col-span-6">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold text-gray-900 dark:text-white">Динаміка задач та фокусу</h2>
+                <h2 className="text-base font-bold text-gray-900 dark:text-white">{t('analytics.taskFocusDynamics')}</h2>
                 <HelpTip
-                  title="Графік виконання"
-                  description="Перемикайте між кількістю задач, годинами глибокої роботи та відсотком продуктивності за тиждень або місяць."
+                  title={t('analytics.executionChartTitle')}
+                  description={t('analytics.executionChartDesc')}
                 />
               </div>
               <div className="flex gap-1">
@@ -403,21 +415,25 @@ export function Analytics() {
                     onClick={() => setChartPeriod(p)}
                     className={`rounded-lg px-2.5 py-1 text-xs font-bold ${chartPeriod === p ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-gray-600'}`}
                   >
-                    {p === 'week' ? 'Тиждень' : 'Місяць'}
+                    {p === 'week' ? t('common.week') : t('common.month')}
                   </button>
                 ))}
               </div>
             </div>
             <div className="mb-3 flex flex-wrap gap-2">
-              {(['Задачі', 'Фокус', 'Продуктивність'] as MetricKey[]).map(m => (
+              {([
+                { key: 'tasks' as MetricKey, label: t('analytics.metricTasks') },
+                { key: 'focus' as MetricKey, label: t('analytics.metricFocus') },
+                { key: 'productivity' as MetricKey, label: t('analytics.metricProductivity') },
+              ]).map(m => (
                 <button
-                  key={m}
-                  onClick={() => setMetricType(m)}
+                  key={m.key}
+                  onClick={() => setMetricType(m.key)}
                   className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
-                    metricType === m ? 'bg-gray-900 text-white dark:bg-white dark:text-gray-900' : 'bg-gray-100 text-gray-500 dark:bg-gray-800'
+                    metricType === m.key ? 'bg-gray-900 text-white dark:bg-white dark:text-gray-900' : 'bg-gray-100 text-gray-500 dark:bg-gray-800'
                   }`}
                 >
-                  {m}
+                  {m.label}
                 </button>
               ))}
             </div>
@@ -426,7 +442,7 @@ export function Analytics() {
                 <BarChart data={chartData} barSize={24} barCategoryGap="28%">
                   <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: axisTickColor, fontSize: 10, fontWeight: 600 }} />
                   <Tooltip contentStyle={tooltipStyle} />
-                  <Bar dataKey={metricType === 'Задачі' ? 'tasks' : metricType === 'Фокус' ? 'deepWork' : 'productivity'} radius={[8, 8, 0, 0]}>
+                  <Bar dataKey={metricType === 'tasks' ? 'tasks' : metricType === 'focus' ? 'deepWork' : 'productivity'} radius={[8, 8, 0, 0]}>
                     {chartData.map((entry, index) => (
                       <Cell key={index} fill={entry.active ? '#2563eb' : isDarkMode ? '#374151' : '#e5e7eb'} />
                     ))}
@@ -442,17 +458,17 @@ export function Analytics() {
           <section key={id} className="min-w-0 lg:col-span-6">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold text-gray-900 dark:text-white">Активність</h2>
+                <h2 className="text-base font-bold text-gray-900 dark:text-white">{t('analytics.activityHeading')}</h2>
                 <HelpTip
-                  title="Фільтр активності"
-                  description="Переглядайте сумарну активність задач та звичок за днями, по місяцях обраного року або порівняння по роках."
+                  title={t('analytics.activityFilterTitle')}
+                  description={t('analytics.activityFilterDesc')}
                 />
               </div>
               <div className="flex items-center gap-1 rounded-xl bg-gray-100 p-1 dark:bg-gray-800">
                 {([
-                  ['day', 'День'],
-                  ['month', 'Місяць'],
-                  ['year', 'Рік'],
+                  ['day', t('common.day')],
+                  ['month', t('common.month')],
+                  ['year', t('common.year')],
                 ] as const).map(([key, label]) => (
                   <button
                     key={key}
@@ -473,15 +489,15 @@ export function Analytics() {
                   <button
                     onClick={() => setActivityYear(y => y - 1)}
                     className="rounded-lg p-1 text-gray-500 hover:bg-white dark:hover:bg-gray-700"
-                    aria-label="Попередній рік"
+                    aria-label={t('analytics.prevYear')}
                   >
                     <ChevronLeft size={16} />
                   </button>
-                  <span className="text-xs font-bold text-gray-800 dark:text-gray-200">{activityYear} рік</span>
+                  <span className="text-xs font-bold text-gray-800 dark:text-gray-200">{t('analytics.yearLabel', { year: activityYear })}</span>
                   <button
                     onClick={() => setActivityYear(y => y + 1)}
                     className="rounded-lg p-1 text-gray-500 hover:bg-white dark:hover:bg-gray-700"
-                    aria-label="Наступний рік"
+                    aria-label={t('analytics.nextYear')}
                   >
                     <ChevronRight size={16} />
                   </button>
@@ -494,8 +510,8 @@ export function Analytics() {
                     <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fill: axisTickColor, fontSize: 10 }} />
                     <Tooltip contentStyle={tooltipStyle} />
                     <Legend wrapperStyle={{ fontSize: 11 }} />
-                    <Bar dataKey="tasksDone" name="Задачі" stackId="act" fill="#2563eb" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="habitsDone" name="Звички" stackId="act" fill="#10b981" radius={[6, 6, 0, 0]} />
+                    <Bar dataKey="tasksDone" name={t('history.tasks')} stackId="act" fill="#2563eb" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="habitsDone" name={t('dashboard.habits')} stackId="act" fill="#10b981" radius={[6, 6, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -503,10 +519,10 @@ export function Analytics() {
               {activityPeriod === 'day' && (
                 <div className="border-t border-gray-100 pt-3 dark:border-gray-700">
                   <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                    Теплова карта за 5 тижнів (натисніть на день)
+                    {t('analytics.heatmapTitle')}
                   </p>
                   <div className="mb-1.5 grid grid-cols-7 gap-1.5">
-                    {['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'].map(d => (
+                    {localizedWeekdays.map(d => (
                       <span key={d} className="text-center text-[9px] font-bold text-gray-400">
                         {d}
                       </span>
@@ -518,7 +534,7 @@ export function Analytics() {
                         key={cell.day}
                         type="button"
                         onClick={() => setSelectedHeatmapDate(cell.date)}
-                        title={`${cell.date}: ${cell.doneCount} задач`}
+                        title={t('analytics.heatmapCellTitle', { date: cell.date, count: cell.doneCount })}
                         className={`h-6 w-full rounded-md transition-transform hover:scale-105 ${
                           ['bg-gray-100 dark:bg-gray-700', 'bg-blue-200 dark:bg-blue-900/40', 'bg-blue-400 dark:bg-blue-700', 'bg-blue-600', 'bg-blue-800'][
                             cell.value
@@ -531,7 +547,11 @@ export function Analytics() {
                     <div className="mt-2.5 flex items-center justify-between rounded-xl bg-blue-50 px-3 py-2 text-xs dark:bg-blue-900/20">
                       <span className="font-bold text-blue-900 dark:text-blue-200">{selectedDayInfo.date}</span>
                       <span className="text-blue-700 dark:text-blue-300">
-                        Задач: {selectedDayInfo.doneTasks}/{selectedDayInfo.totalTasks} · Звичок: {selectedDayInfo.doneHabits}
+                        {t('analytics.heatmapDayInfo', {
+                          done: selectedDayInfo.doneTasks,
+                          total: selectedDayInfo.totalTasks,
+                          habits: selectedDayInfo.doneHabits,
+                        })}
                       </span>
                     </div>
                   )}
@@ -545,33 +565,33 @@ export function Analytics() {
         return (
           <section key={id} className="min-w-0 lg:col-span-12">
             <div className="mb-3 flex items-center gap-2">
-              <h2 className="text-base font-bold text-gray-900 dark:text-white">Фінансовий стан: доходи, витрати, резерви та результат</h2>
+              <h2 className="text-base font-bold text-gray-900 dark:text-white">{t('analytics.financeStateHeading')}</h2>
               <HelpTip
-                title="Фінансовий графік"
-                description="Показує динаміку за 6 місяців: сукупні доходи, витрати, обсяг резервів та загальний фінансовий результат (Дохід мінус Витрати)."
+                title={t('analytics.financeChartTipTitle')}
+                description={t('analytics.financeChartTipDesc')}
               />
             </div>
 
             <div className="rounded-[24px] border border-gray-100 bg-white p-4 shadow-sm dark:border-gray-700/50 dark:bg-gray-800">
               <div className="mb-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                 <div className="rounded-2xl bg-emerald-50 p-3 dark:bg-emerald-900/15">
-                  <p className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-300">Доходи</p>
-                  <p className="mt-1 text-lg font-black text-emerald-600 dark:text-emerald-400">₴{incomeTotal.toLocaleString('uk')}</p>
+                  <p className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-300">{t('analytics.incomesLabel')}</p>
+                  <p className="mt-1 text-lg font-black text-emerald-600 dark:text-emerald-400">₴{incomeTotal.toLocaleString(intlLocale)}</p>
                 </div>
                 <div className="rounded-2xl bg-rose-50 p-3 dark:bg-rose-900/15">
-                  <p className="text-[10px] font-bold uppercase text-rose-700 dark:text-rose-300">Витрати</p>
-                  <p className="mt-1 text-lg font-black text-rose-600 dark:text-rose-400">₴{expenseTotal.toLocaleString('uk')}</p>
+                  <p className="text-[10px] font-bold uppercase text-rose-700 dark:text-rose-300">{t('analytics.expensesLabel')}</p>
+                  <p className="mt-1 text-lg font-black text-rose-600 dark:text-rose-400">₴{expenseTotal.toLocaleString(intlLocale)}</p>
                 </div>
                 <div className="rounded-2xl bg-blue-50 p-3 dark:bg-blue-900/15">
-                  <p className="text-[10px] font-bold uppercase text-blue-700 dark:text-blue-300">Резерви</p>
-                  <p className="mt-1 text-lg font-black text-blue-600 dark:text-blue-400">₴{totalReserves.toLocaleString('uk')}</p>
+                  <p className="text-[10px] font-bold uppercase text-blue-700 dark:text-blue-300">{t('analytics.reservesLabel')}</p>
+                  <p className="mt-1 text-lg font-black text-blue-600 dark:text-blue-400">₴{totalReserves.toLocaleString(intlLocale)}</p>
                 </div>
                 <div className="rounded-2xl bg-violet-50 p-3 dark:bg-violet-900/15">
-                  <p className="text-[10px] font-bold uppercase text-violet-700 dark:text-violet-300">Загальний результат</p>
+                  <p className="text-[10px] font-bold uppercase text-violet-700 dark:text-violet-300">{t('analytics.netResultLabel')}</p>
                   <p className={`mt-1 text-lg font-black ${netResultTotal >= 0 ? 'text-violet-600 dark:text-violet-300' : 'text-rose-600'}`}>
-                    {netResultTotal >= 0 ? '+' : ''}₴{netResultTotal.toLocaleString('uk')}
+                    {netResultTotal >= 0 ? '+' : ''}₴{netResultTotal.toLocaleString(intlLocale)}
                   </p>
-                  <p className="text-[10px] text-gray-400">Ощадність: {savingsRate}%</p>
+                  <p className="text-[10px] text-gray-400">{t('analytics.savingsRatePct', { rate: savingsRate })}</p>
                 </div>
               </div>
 
@@ -583,13 +603,13 @@ export function Analytics() {
                     <YAxis axisLine={false} tickLine={false} tick={{ fill: axisTickColor, fontSize: 10 }} width={48} />
                     <Tooltip
                       contentStyle={tooltipStyle}
-                      formatter={(val: number, name: string) => [`₴${Number(val).toLocaleString('uk')}`, name]}
+                      formatter={(val: number, name: string) => [`₴${Number(val).toLocaleString(intlLocale)}`, name]}
                     />
                     <Legend wrapperStyle={{ fontSize: 11 }} />
-                    <Bar dataKey="income" name="Доходи" fill="#10b981" radius={[6, 6, 0, 0]} />
-                    <Bar dataKey="expenses" name="Витрати" fill="#f43f5e" radius={[6, 6, 0, 0]} />
-                    <Bar dataKey="reserves" name="Резерви" fill="#3b82f6" radius={[6, 6, 0, 0]} />
-                    <Line type="monotone" dataKey="netResult" name="Фін. результат" stroke="#8b5cf6" strokeWidth={3} dot={{ r: 4 }} />
+                    <Bar dataKey="income" name={t('analytics.incomesLabel')} fill="#10b981" radius={[6, 6, 0, 0]} />
+                    <Bar dataKey="expenses" name={t('analytics.expensesLabel')} fill="#f43f5e" radius={[6, 6, 0, 0]} />
+                    <Bar dataKey="reserves" name={t('analytics.reservesLabel')} fill="#3b82f6" radius={[6, 6, 0, 0]} />
+                    <Line type="monotone" dataKey="netResult" name={t('analytics.finResultShort')} stroke="#8b5cf6" strokeWidth={3} dot={{ r: 4 }} />
                   </ComposedChart>
                 </ResponsiveContainer>
               </div>
@@ -602,10 +622,10 @@ export function Analytics() {
           <section key={id} className="min-w-0 lg:col-span-12">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold text-gray-900 dark:text-white">Сценарне моделювання</h2>
+                <h2 className="text-base font-bold text-gray-900 dark:text-white">{t('analytics.scenarios')}</h2>
                 <HelpTip
-                  title="Сценарне моделювання"
-                  description="Моделюйте зміну доходів, витрат і щомісячних відрахувань на горизонт 3–24 місяці, щоб побачити майбутній стан фінансової подушки."
+                  title={t('analytics.scenarios')}
+                  description={t('analytics.scenariosHelpDesc')}
                 />
               </div>
               <div className="flex gap-1.5">
@@ -616,7 +636,7 @@ export function Analytics() {
                   }}
                   className="rounded-lg bg-gray-100 px-2.5 py-1 text-[11px] font-bold text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200"
                 >
-                  З факту
+                  {t('analytics.fromActual')}
                 </button>
                 <button
                   onClick={() => {
@@ -625,7 +645,7 @@ export function Analytics() {
                   }}
                   className="rounded-lg bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-600 hover:bg-blue-100 dark:bg-blue-900/25 dark:text-blue-300"
                 >
-                  З плану
+                  {t('analytics.fromPlan')}
                 </button>
               </div>
             </div>
@@ -634,7 +654,7 @@ export function Analytics() {
               <div className="space-y-4 lg:col-span-5">
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <label className="block text-[10px] font-bold uppercase text-gray-500">
-                    Базовий дохід/міс, ₴
+                    {t('analytics.baseIncomeMonth')}
                     <input
                       type="number"
                       min="0"
@@ -644,7 +664,7 @@ export function Analytics() {
                     />
                   </label>
                   <label className="block text-[10px] font-bold uppercase text-gray-500">
-                    Базові витрати/міс, ₴
+                    {t('analytics.baseExpenseMonth')}
                     <input
                       type="number"
                       min="0"
@@ -657,9 +677,9 @@ export function Analytics() {
 
                 <div>
                   <div className="mb-1 flex justify-between">
-                    <span className="text-xs font-bold text-gray-600 dark:text-gray-300">📈 Зміна доходу</span>
+                    <span className="text-xs font-bold text-gray-600 dark:text-gray-300">{t('analytics.incomeChange')}</span>
                     <span className="text-xs font-black text-emerald-600">
-                      {incomeMultiplier}% (₴{scenarioCalc.modeledIncome.toLocaleString('uk')})
+                      {incomeMultiplier}% (₴{scenarioCalc.modeledIncome.toLocaleString(intlLocale)})
                     </span>
                   </div>
                   <input
@@ -675,9 +695,9 @@ export function Analytics() {
 
                 <div>
                   <div className="mb-1 flex justify-between">
-                    <span className="text-xs font-bold text-gray-600 dark:text-gray-300">📉 Зміна витрат</span>
+                    <span className="text-xs font-bold text-gray-600 dark:text-gray-300">{t('analytics.expenseChange')}</span>
                     <span className="text-xs font-black text-rose-500">
-                      {expenseMultiplier}% (₴{scenarioCalc.modeledExpense.toLocaleString('uk')})
+                      {expenseMultiplier}% (₴{scenarioCalc.modeledExpense.toLocaleString(intlLocale)})
                     </span>
                   </div>
                   <input
@@ -693,8 +713,8 @@ export function Analytics() {
 
                 <div>
                   <div className="mb-1 flex justify-between">
-                    <span className="text-xs font-bold text-gray-600 dark:text-gray-300">🏦 Додатково в резерв/міс</span>
-                    <span className="text-xs font-black text-blue-600">+₴{extraMonthlySave.toLocaleString('uk')}</span>
+                    <span className="text-xs font-bold text-gray-600 dark:text-gray-300">{t('analytics.extraReserveMonth')}</span>
+                    <span className="text-xs font-black text-blue-600">+₴{extraMonthlySave.toLocaleString(intlLocale)}</span>
                   </div>
                   <input
                     type="range"
@@ -708,7 +728,7 @@ export function Analytics() {
                 </div>
 
                 <div>
-                  <p className="mb-1.5 text-[10px] font-bold uppercase text-gray-400">Горизонт моделювання</p>
+                  <p className="mb-1.5 text-[10px] font-bold uppercase text-gray-400">{t('analytics.modelingHorizon')}</p>
                   <div className="grid grid-cols-4 gap-1.5">
                     {([3, 6, 12, 24] as const).map(m => (
                       <button
@@ -718,7 +738,7 @@ export function Analytics() {
                           horizonMonths === m ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300'
                         }`}
                       >
-                        {m} міс
+                        {m} {t('analytics.moShort')}
                       </button>
                     ))}
                   </div>
@@ -728,24 +748,24 @@ export function Analytics() {
               <div className="flex flex-col justify-between gap-4 lg:col-span-7">
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                   <div className="rounded-xl bg-blue-50 p-3 dark:bg-blue-900/20">
-                    <p className="text-[10px] font-bold text-blue-700 dark:text-blue-300">Потік / міс</p>
+                    <p className="text-[10px] font-bold text-blue-700 dark:text-blue-300">{t('analytics.flowPerMonth')}</p>
                     <p className={`mt-1 text-base font-black ${scenarioCalc.modeledNet >= 0 ? 'text-blue-600 dark:text-blue-300' : 'text-rose-600'}`}>
-                      {scenarioCalc.modeledNet >= 0 ? '+' : ''}₴{scenarioCalc.modeledNet.toLocaleString('uk')}
+                      {scenarioCalc.modeledNet >= 0 ? '+' : ''}₴{scenarioCalc.modeledNet.toLocaleString(intlLocale)}
                     </p>
                   </div>
                   <div className="rounded-xl bg-emerald-50 p-3 dark:bg-emerald-900/20">
-                    <p className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">Ощадність</p>
+                    <p className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">{t('analytics.savingsShort')}</p>
                     <p className="mt-1 text-base font-black text-emerald-600 dark:text-emerald-300">{scenarioCalc.modeledSavingsRate}%</p>
                   </div>
                   <div className="rounded-xl bg-violet-50 p-3 dark:bg-violet-900/20">
-                    <p className="text-[10px] font-bold text-violet-700 dark:text-violet-300">Через {horizonMonths} міс</p>
+                    <p className="text-[10px] font-bold text-violet-700 dark:text-violet-300">{t('analytics.inMonths', { m: horizonMonths })}</p>
                     <p className="mt-1 text-base font-black text-violet-600 dark:text-violet-300">
-                      ₴{scenarioCalc.projectedReserves.toLocaleString('uk')}
+                      ₴{scenarioCalc.projectedReserves.toLocaleString(intlLocale)}
                     </p>
                   </div>
                   <div className="rounded-xl bg-amber-50 p-3 dark:bg-amber-900/20">
-                    <p className="text-[10px] font-bold text-amber-700 dark:text-amber-300">Подушка</p>
-                    <p className="mt-1 text-base font-black text-amber-600 dark:text-amber-300">{scenarioCalc.cushionMonths} міс</p>
+                    <p className="text-[10px] font-bold text-amber-700 dark:text-amber-300">{t('analytics.cushionShort')}</p>
+                    <p className="mt-1 text-base font-black text-amber-600 dark:text-amber-300">{scenarioCalc.cushionMonths} {t('analytics.moShort')}</p>
                   </div>
                 </div>
 
@@ -757,11 +777,11 @@ export function Analytics() {
                       <YAxis axisLine={false} tickLine={false} tick={{ fill: axisTickColor, fontSize: 10 }} width={48} />
                       <Tooltip
                         contentStyle={tooltipStyle}
-                        formatter={(val: number, name: string) => [`₴${Number(val).toLocaleString('uk')}`, name]}
+                        formatter={(val: number, name: string) => [`₴${Number(val).toLocaleString(intlLocale)}`, name]}
                       />
                       <Legend wrapperStyle={{ fontSize: 11 }} />
-                      <Area type="monotone" dataKey="base" name="Базовий план" stroke="#94a3b8" fill="#94a3b8" fillOpacity={0.12} strokeWidth={2} />
-                      <Area type="monotone" dataKey="modeled" name="Сценарій" stroke="#2563eb" fill="#2563eb" fillOpacity={0.22} strokeWidth={2.5} />
+                      <Area type="monotone" dataKey="base" name={t('analytics.basePlan')} stroke="#94a3b8" fill="#94a3b8" fillOpacity={0.12} strokeWidth={2} />
+                      <Area type="monotone" dataKey="modeled" name={t('analytics.scenarioLine')} stroke="#2563eb" fill="#2563eb" fillOpacity={0.22} strokeWidth={2.5} />
                     </AreaChart>
                   </ResponsiveContainer>
                 </div>
@@ -774,27 +794,27 @@ export function Analytics() {
         return (
           <section key={id} className="lg:col-span-6">
             <div className="mb-3 flex items-center gap-2">
-              <h2 className="text-base font-bold text-gray-900 dark:text-white">Прогрес стратегії</h2>
+              <h2 className="text-base font-bold text-gray-900 dark:text-white">{t('analytics.strategyProgress')}</h2>
               <HelpTip
-                title="Стратегічна аналітика"
-                description="Показує виконання кроків по всіх стратегічних цілях."
+                title={t('analytics.strategyAnalyticsTitle')}
+                description={t('analytics.strategyAnalyticsDesc')}
               />
             </div>
             <div className="rounded-[24px] border border-gray-100 bg-white p-4 shadow-sm dark:border-gray-700/50 dark:bg-gray-800">
               <div className="mb-4 grid grid-cols-3 gap-2 text-center">
                 <div className="rounded-xl bg-blue-50 p-2.5 dark:bg-blue-900/15">
                   <p className="text-lg font-black text-blue-600">{strategySummary.totalGoals}</p>
-                  <p className="text-[10px] text-gray-500">Цілей</p>
+                  <p className="text-[10px] text-gray-500">{t('analytics.goalsCountLabel')}</p>
                 </div>
                 <div className="rounded-xl bg-emerald-50 p-2.5 dark:bg-emerald-900/15">
                   <p className="text-lg font-black text-emerald-600">
                     {strategySummary.doneSteps}/{strategySummary.totalSteps}
                   </p>
-                  <p className="text-[10px] text-gray-500">Кроків</p>
+                  <p className="text-[10px] text-gray-500">{t('analytics.stepsCountLabel')}</p>
                 </div>
                 <div className="rounded-xl bg-purple-50 p-2.5 dark:bg-purple-900/15">
                   <p className="text-lg font-black text-purple-600">{strategySummary.avgProgress}%</p>
-                  <p className="text-[10px] text-gray-500">Середній %</p>
+                  <p className="text-[10px] text-gray-500">{t('analytics.avgPctLabel')}</p>
                 </div>
               </div>
 
@@ -803,7 +823,7 @@ export function Analytics() {
                   onClick={() => navigate('/strategy')}
                   className="w-full rounded-xl border border-dashed border-gray-200 py-4 text-xs font-bold text-blue-600 dark:border-gray-700"
                 >
-                  Перейти до створення стратегічних цілей →
+                  {t('analytics.goToCreateGoals')}
                 </button>
               ) : (
                 <div className="space-y-2.5">
@@ -833,15 +853,15 @@ export function Analytics() {
         return (
           <section key={id} className="lg:col-span-6">
             <div className="mb-3 flex items-center gap-2">
-              <h2 className="text-base font-bold text-gray-900 dark:text-white">Індекс ризиків системи</h2>
+              <h2 className="text-base font-bold text-gray-900 dark:text-white">{t('analytics.widgetRiskTitle')}</h2>
               <HelpTip
-                title="Оцінка ризиків"
-                description="Автоматично оцінює прострочені задачі, стабільність звичок і навантаження на бюджет."
+                title={t('analytics.riskEvalTitle')}
+                description={t('analytics.riskEvalDesc')}
               />
             </div>
             <div className="rounded-[24px] border border-gray-100 bg-white p-4 shadow-sm dark:border-gray-700/50 dark:bg-gray-800">
               <div className="mb-3 flex items-center justify-between">
-                <span className="text-xs font-bold text-gray-500">Загальний індекс</span>
+                <span className="text-xs font-bold text-gray-500">{t('analytics.overallIndex')}</span>
                 <span
                   className={`rounded-lg px-2.5 py-1 text-xs font-black ${
                     riskScore.level === 'low'
@@ -851,7 +871,7 @@ export function Analytics() {
                         : 'bg-rose-50 text-rose-600 dark:bg-rose-900/25 dark:text-rose-300'
                   }`}
                 >
-                  {riskScore.total}/100 ({riskScore.level === 'low' ? 'Низький' : riskScore.level === 'medium' ? 'Середній' : 'Високий'})
+                  {riskScore.total}/100 ({translateRiskLevel(riskScore.level, t)})
                 </span>
               </div>
               <div className="space-y-2.5">
@@ -885,25 +905,25 @@ export function Analytics() {
         <header className="mb-5 mt-2 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <div>
-              <h1 className="text-2xl font-bold text-gray-900 dark:text-white lg:text-3xl">Аналітика</h1>
-              <p className="text-sm text-gray-500">Продуктивність, звички, фінанси та моделювання</p>
+              <h1 className="text-2xl font-bold text-gray-900 dark:text-white lg:text-3xl">{t('analytics.title')}</h1>
+              <p className="text-sm text-gray-500">{t('analytics.headerSub')}</p>
             </div>
             <HelpTip
-              title="Налаштування аналітики"
-              description="Ця вкладка збирає ключові показники з усіх модулів. Ви можете змінювати порядок блоків або приховувати зайві під себе."
+              title={t('analytics.headerHelpTitle')}
+              description={t('analytics.headerHelpDesc')}
             />
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <select
-              aria-label="Стиль ШІ"
+              aria-label={t('analytics.aiStyleAria')}
               value={uiPreferences.aiStyle || 'friendly'}
               onChange={e => updateUIPreferences({ aiStyle: e.target.value as AIStyle })}
               className="min-h-[36px] rounded-xl border border-indigo-200 bg-white px-2.5 py-1.5 text-xs font-bold text-gray-700 outline-none dark:border-indigo-900/40 dark:bg-gray-800 dark:text-gray-200"
             >
               {(Object.keys(AI_STYLES) as AIStyle[]).map(styleKey => (
                 <option key={styleKey} value={styleKey}>
-                  {AI_STYLES[styleKey].emoji} {AI_STYLES[styleKey].label}
+                  {AI_STYLES[styleKey].emoji} {translateAiStyle(styleKey, t).label}
                 </option>
               ))}
             </select>
@@ -930,9 +950,9 @@ export function Analytics() {
                     financeAccounts,
                   });
                   setAiAudit(res);
-                  toast.success('ШІ-аудит системи сформовано');
+                  toast.success(t('analytics.aiAuditDoneToast'));
                 } catch (err) {
-                  setAiAuditError(err instanceof Error ? err.message : 'Помилка ШІ-аналітики');
+                  setAiAuditError(err instanceof Error ? err.message : t('aiErr.generic'));
                 } finally {
                   setAiAuditLoading(false);
                 }
@@ -940,7 +960,7 @@ export function Analytics() {
               className="flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
             >
               {aiAuditLoading ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-              {aiAuditLoading ? 'Аналіз...' : 'ШІ-аудит'}
+              {aiAuditLoading ? t('analytics.runningAudit') : t('analytics.runAiAudit')}
             </button>
 
             <button
@@ -969,7 +989,7 @@ export function Analytics() {
                     aiAudit
                   );
                   triggerBlobDownload(blob, `nexos-analytics-${todayStr}.docx`);
-                  toast.success('Файл .docx сформовано');
+                  toast.success(t('analytics.docxDoneToast'));
                 } finally {
                   setDocxExporting(false);
                 }
@@ -977,14 +997,14 @@ export function Analytics() {
               className="flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-700 shadow-sm hover:bg-blue-100 disabled:opacity-50 dark:border-blue-900/40 dark:bg-blue-900/20 dark:text-blue-300"
             >
               {docxExporting ? <Loader2 size={14} className="animate-spin" /> : <FileDown size={14} />}
-              Звіт .docx
+              {t('analytics.exportDocx')}
             </button>
 
             <button
               onClick={() => setCustomizeOpen(true)}
               className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3.5 py-2 text-xs font-bold text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
             >
-              <SlidersHorizontal size={15} /> Налаштувати
+              <SlidersHorizontal size={15} /> {t('analytics.customizeBtn')}
             </button>
           </div>
         </header>
@@ -1000,10 +1020,10 @@ export function Analytics() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Sparkles size={18} className="text-indigo-600" />
-                <h2 className="text-base font-bold text-gray-900 dark:text-white">ШІ-аудит, критичні точки та поради</h2>
+                <h2 className="text-base font-bold text-gray-900 dark:text-white">{t('analytics.aiAuditSectionTitle')}</h2>
               </div>
               <span className="rounded-xl bg-indigo-50 px-3 py-1 text-xs font-black text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
-                Стан системи: {aiAudit.healthScore}/100
+                {t('analytics.systemHealthScore', { score: aiAudit.healthScore })}
               </span>
             </div>
 
@@ -1013,7 +1033,7 @@ export function Analytics() {
 
             {aiAudit.criticalPoints.length > 0 && (
               <div>
-                <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-gray-500">Критичні точки та недоліки</p>
+                <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-gray-500">{t('analytics.criticalPointsTitle')}</p>
                 <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
                   {aiAudit.criticalPoints.map((cp, i) => (
                     <div
@@ -1045,7 +1065,7 @@ export function Analytics() {
 
             {aiAudit.budgetOptimizations.length > 0 && (
               <div>
-                <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-gray-500">Покращення планування витрат</p>
+                <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-gray-500">{t('analytics.budgetOptTitle')}</p>
                 <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
                   {aiAudit.budgetOptimizations.map((b, i) => {
                     const matched = budgetCategories.find(c => c.name.toLowerCase() === b.category.toLowerCase());
@@ -1053,9 +1073,9 @@ export function Analytics() {
                       <div key={i} className="rounded-2xl border border-gray-100 bg-gray-50 p-3 dark:border-gray-700 dark:bg-gray-900/40">
                         <div className="flex items-center justify-between gap-2">
                           <div>
-                            <p className="text-xs font-bold text-gray-900 dark:text-white">{b.category}</p>
+                            <p className="text-xs font-bold text-gray-900 dark:text-white">{translateBuiltInCategory(b.category, t)}</p>
                             <p className="text-[11px] text-gray-500">
-                              Ліміт: ₴{b.currentLimit.toLocaleString('uk')} → <b className="text-emerald-600">₴{b.recommendedLimit.toLocaleString('uk')}</b>
+                              {t('analytics.limitPrefix')} ₴{b.currentLimit.toLocaleString(intlLocale)} → <b className="text-emerald-600">₴{b.recommendedLimit.toLocaleString(intlLocale)}</b>
                             </p>
                           </div>
                           {matched && (
@@ -1063,11 +1083,11 @@ export function Analytics() {
                               type="button"
                               onClick={() => {
                                 updateBudgetCategory({ ...matched, limit: Math.max(0, Math.round(b.recommendedLimit)) });
-                                toast.success(`Ліміт «${matched.name}» оновлено`);
+                                toast.success(t('analytics.limitUpdatedToast', { name: translateBuiltInCategory(matched.name, t) }));
                               }}
                               className="flex shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700"
                             >
-                              <Check size={12} /> Застосувати
+                              <Check size={12} /> {t('common.apply')}
                             </button>
                           )}
                         </div>
@@ -1081,7 +1101,7 @@ export function Analytics() {
 
             {aiAudit.actionPlan7Days.length > 0 && (
               <div>
-                <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-gray-500">План дій на 7 днів</p>
+                <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-gray-500">{t('analytics.plan7DaysTitle')}</p>
                 <div className="space-y-1.5">
                   {aiAudit.actionPlan7Days.map((step, i) => (
                     <p key={i} className="rounded-xl bg-gray-50 px-3 py-2 text-xs text-gray-700 dark:bg-gray-900/40 dark:text-gray-300">
@@ -1094,7 +1114,7 @@ export function Analytics() {
 
             {aiAudit.historicalAnalysis && aiAudit.historicalAnalysis.length > 0 && (
               <div>
-                <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-gray-500">Аналітика минулих періодів</p>
+                <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-gray-500">{t('analytics.pastAnalysisTitle')}</p>
                 <div className="space-y-1.5">
                   {aiAudit.historicalAnalysis.map((line, i) => (
                     <p key={i} className="rounded-xl bg-blue-50/70 px-3 py-2 text-xs text-blue-950 dark:bg-blue-900/20 dark:text-blue-200">
@@ -1107,7 +1127,7 @@ export function Analytics() {
 
             {aiAudit.systemProposals && aiAudit.systemProposals.length > 0 && (
               <div>
-                <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-gray-500">Пропозиції покращення системи</p>
+                <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-gray-500">{t('analytics.systemProposalsTitle')}</p>
                 <div className="space-y-1.5">
                   {aiAudit.systemProposals.map((line, i) => (
                     <p key={i} className="rounded-xl bg-emerald-50/70 px-3 py-2 text-xs text-emerald-950 dark:bg-emerald-900/20 dark:text-emerald-200">
@@ -1120,7 +1140,7 @@ export function Analytics() {
 
             {aiAudit.strategicDirections && aiAudit.strategicDirections.length > 0 && (
               <div>
-                <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-gray-500">Поради та стратегічні напрямки</p>
+                <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-gray-500">{t('analytics.strategicDirsTitle')}</p>
                 <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
                   {aiAudit.strategicDirections.map((dir, i) => (
                     <div key={i} className="rounded-2xl border border-indigo-100 bg-indigo-50/40 p-3 dark:border-indigo-900/30 dark:bg-indigo-900/10">
@@ -1148,12 +1168,12 @@ export function Analytics() {
 
         {orderedWidgets.length === 0 ? (
           <div className="rounded-[24px] border border-dashed border-gray-300 bg-white p-10 text-center dark:border-gray-700 dark:bg-gray-800">
-            <p className="text-sm font-bold text-gray-700 dark:text-gray-200">Усі блоки приховано</p>
+            <p className="text-sm font-bold text-gray-700 dark:text-gray-200">{t('analytics.allHiddenTitle')}</p>
             <button
               onClick={() => updateAnalyticsConfig(DEFAULT_ANALYTICS_CONFIG)}
               className="mt-3 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white"
             >
-              Відновити стандартну аналітику
+              {t('analytics.restoreDefaultBtn')}
             </button>
           </div>
         ) : (
@@ -1164,21 +1184,21 @@ export function Analytics() {
       </div>
 
       {/* Customize Analytics Per User Modal */}
-      <Modal isOpen={customizeOpen} onClose={() => setCustomizeOpen(false)} title="Персоналізація аналітики">
+      <Modal isOpen={customizeOpen} onClose={() => setCustomizeOpen(false)} title={t('analytics.customizeTitle')}>
         <div className="space-y-4">
           <p className="rounded-xl bg-blue-50 p-3 text-xs text-blue-800 dark:bg-blue-900/20 dark:text-blue-300">
-            Оберіть, які аналітичні блоки відображати та в якому порядку їх показувати саме для вашого профілю.
+            {t('analytics.customizeModalDesc')}
           </p>
 
           <div>
             <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-gray-400">
-              Період активності за замовчуванням
+              {t('analytics.defaultActivityPeriod')}
             </p>
             <div className="grid grid-cols-3 gap-2">
               {([
-                ['day', 'День'],
-                ['month', 'Місяць'],
-                ['year', 'Рік'],
+                ['day', t('common.day')],
+                ['month', t('common.month')],
+                ['year', t('common.year')],
               ] as const).map(([key, label]) => (
                 <button
                   key={key}
@@ -1212,12 +1232,12 @@ export function Analytics() {
                   }`}
                 >
                   <span className="text-base">{meta.icon}</span>
-                  <span className="min-w-0 flex-1 truncate text-xs font-bold text-gray-800 dark:text-gray-200">{meta.title}</span>
+                  <span className="min-w-0 flex-1 truncate text-xs font-bold text-gray-800 dark:text-gray-200">{t(meta.titleKey)}</span>
                   <button
                     onClick={() => moveWidget(id, -1)}
                     disabled={idx === 0}
                     className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 disabled:opacity-30 dark:hover:bg-gray-700"
-                    title="Вище"
+                    title={t('analytics.moveUp')}
                   >
                     <ArrowUp size={13} />
                   </button>
@@ -1225,7 +1245,7 @@ export function Analytics() {
                     onClick={() => moveWidget(id, 1)}
                     disabled={idx === analyticsConfig.order.length - 1}
                     className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 disabled:opacity-30 dark:hover:bg-gray-700"
-                    title="Нижче"
+                    title={t('analytics.moveDown')}
                   >
                     <ArrowDown size={13} />
                   </button>
@@ -1234,7 +1254,7 @@ export function Analytics() {
                     className={`rounded-lg p-1.5 ${
                       hidden ? 'bg-gray-200 text-gray-500 dark:bg-gray-700' : 'bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-300'
                     }`}
-                    title={hidden ? 'Показати' : 'Приховати'}
+                    title={hidden ? t('analytics.showWidget') : t('analytics.hideWidget')}
                   >
                     {hidden ? <EyeOff size={14} /> : <Eye size={14} />}
                   </button>
@@ -1251,10 +1271,10 @@ export function Analytics() {
               }}
               className="flex items-center justify-center gap-1.5 rounded-xl bg-gray-100 px-3 py-3 text-xs font-bold text-gray-700 dark:bg-gray-700 dark:text-gray-200"
             >
-              <RotateCcw size={14} /> Скинути
+              <RotateCcw size={14} /> {t('common.reset')}
             </button>
             <button onClick={() => setCustomizeOpen(false)} className="flex-1 rounded-xl bg-blue-600 py-3 text-sm font-bold text-white">
-              Готово
+              {t('common.done')}
             </button>
           </div>
         </div>

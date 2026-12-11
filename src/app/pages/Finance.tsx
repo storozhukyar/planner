@@ -42,11 +42,14 @@ import {
 } from '../context/AppContext';
 import { toDateStr } from '../utils/date';
 import { generateFinanceOptimization, type FinanceOptimizationResult } from '../ai/nexosAi';
+import { useLanguage, type TranslateFn } from '../i18n/LanguageContext';
+import { translateBuiltInCategory, translateCurrencyLabel } from '../i18n/helpers';
 
 const COLORS = ['bg-blue-500', 'bg-emerald-500', 'bg-violet-500', 'bg-amber-500', 'bg-rose-500'];
 const CURRENCIES: CurrencyCode[] = ['UAH', 'USD', 'EUR', 'PLN', 'GBP'];
 
 export function Finance() {
+  const { t, language, intlLocale } = useLanguage();
   const {
     transactions,
     addTransaction,
@@ -219,6 +222,7 @@ export function Finance() {
         const hay = [
           tx.title,
           tx.category,
+          translateBuiltInCategory(tx.category, t),
           tx.merchant || '',
           tx.note || '',
           ...(tx.items || []).map(it => it.name),
@@ -229,22 +233,22 @@ export function Finance() {
       }
       return true;
     });
-  }, [transactions, txTypeFilter, txCatFilter, txAccountFilter, txCurrencyFilter, txSearch]);
+  }, [transactions, txTypeFilter, txCatFilter, txAccountFilter, txCurrencyFilter, txSearch, t]);
 
   const splitStats = useMemo(() => {
     const cur = txCurrencyFilter === 'all' ? 'UAH' : txCurrencyFilter;
     const operatingRelevant = filteredTransactions.filter(
       tx => (tx.currency || 'UAH') === cur && !isInternalTransfer(tx)
     );
-    const inc = operatingRelevant.filter(tx => tx.type === 'income').reduce((s, t) => s + t.amount, 0);
-    const exp = operatingRelevant.filter(tx => tx.type === 'expense').reduce((s, t) => s + t.amount, 0);
+    const inc = operatingRelevant.filter(tx => tx.type === 'income').reduce((s, txItem) => s + txItem.amount, 0);
+    const exp = operatingRelevant.filter(tx => tx.type === 'expense').reduce((s, txItem) => s + txItem.amount, 0);
     const transferCount = filteredTransactions.filter(tx => isInternalTransfer(tx)).length;
     return {
       currency: cur,
       incomeTotal: inc,
       expenseTotal: exp,
-      incomeCount: filteredTransactions.filter(t => t.type === 'income').length,
-      expenseCount: filteredTransactions.filter(t => t.type === 'expense').length,
+      incomeCount: filteredTransactions.filter(txItem => txItem.type === 'income').length,
+      expenseCount: filteredTransactions.filter(txItem => txItem.type === 'expense').length,
       transferCount,
     };
   }, [filteredTransactions, txCurrencyFilter]);
@@ -314,10 +318,10 @@ export function Finance() {
     };
     if (editingTx) {
       updateTransaction({ ...editingTx, ...payload });
-      toast.success('Операцію оновлено');
+      toast.success(t('finance.opUpdatedToast'));
     } else {
       addTransaction(payload);
-      toast.success('Операцію збережено');
+      toast.success(t('finance.opSavedToast'));
     }
     setEditingTx(null);
     setNewTx({ title: '', amount: '', type: 'expense', category: '', currency: 'UAH', accountId: '', date: toDateStr(), note: '' });
@@ -356,7 +360,7 @@ export function Finance() {
         initialBalance: initBal,
         icon: accountForm.icon,
       });
-      toast.success('Рахунок оновлено');
+      toast.success(t('finance.accUpdatedToast'));
     } else {
       addFinanceAccount({
         name: accountForm.name.trim(),
@@ -365,7 +369,7 @@ export function Finance() {
         initialBalance: initBal,
         icon: accountForm.icon,
       });
-      toast.success('Рахунок створено');
+      toast.success(t('finance.accCreatedToast'));
     }
     setAccountModalOpen(false);
   };
@@ -395,7 +399,7 @@ export function Finance() {
       targetAmount: targetAmt,
       note: accTransferForm.note,
     });
-    toast.success('Переказ між рахунками виконано');
+    toast.success(t('finance.accTransferDoneToast'));
     setAccTransferOpen(false);
   };
 
@@ -538,7 +542,7 @@ export function Finance() {
   const isCrossCurrency = Boolean(fromAccObj && toAccObj && fromAccObj.currency !== toAccObj.currency);
 
   const visibleTx = showAllTx ? filteredTransactions : filteredTransactions.slice(0, 15);
-  const allCategoryNames = Array.from(new Set(transactions.map(t => t.category))).filter(Boolean);
+  const allCategoryNames = Array.from(new Set(transactions.map(txItem => txItem.category))).filter(Boolean);
 
   return (
     <div className="min-h-full pb-6 md:pb-10">
@@ -546,16 +550,13 @@ export function Finance() {
         <header className="mb-5 mt-2 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <div>
-              <h1 className="text-2xl font-bold tracking-tight text-gray-900 dark:text-white lg:text-3xl">Фінанси</h1>
-              <p className="text-sm text-gray-500">Рахунки (картки, готівка, валюти), бюджет, резерви та імпорт виписок</p>
+              <h1 className="text-2xl font-bold tracking-tight text-gray-900 dark:text-white lg:text-3xl">{t('finance.title')}</h1>
+              <p className="text-sm text-gray-500">{t('finance.subtitle')}</p>
             </div>
             <HelpTip
-              title="Модуль фінансів"
-              description="Керуйте окремими картками, готівкою та валютами (UAH, USD, EUR, PLN, GBP без автоконвертації), імпортуйте виписки з Excel/CSV та аналізуйте деталізовані чеки."
-              tips={[
-                'Створіть окремі рахунки за картками, готівкою й валютами у блоці «Рахунки та валюти».',
-                'Використовуйте «Імпорт» для завантаження банківської виписки Excel/CSV із звіркою залишку.',
-              ]}
+              title={t('finance.pageHelpTitle')}
+              description={t('finance.pageHelpDesc')}
+              tips={[t('finance.helpTip1'), t('finance.helpTip2')]}
             />
           </div>
           <div className="flex flex-wrap gap-2">
@@ -563,31 +564,31 @@ export function Finance() {
               onClick={() => setImportOpen(true)}
               className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 text-xs font-bold text-indigo-700 shadow-sm hover:bg-indigo-100 dark:border-indigo-900/40 dark:bg-indigo-900/25 dark:text-indigo-300"
             >
-              <FileSpreadsheet size={14} /> Імпорт
+              <FileSpreadsheet size={14} /> {t('finance.importBtn')}
             </button>
             <button
               onClick={() => setReceiptOpen(true)}
               className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-emerald-700 shadow-sm hover:bg-emerald-100 dark:border-emerald-900/40 dark:bg-emerald-900/25 dark:text-emerald-300"
             >
-              <Receipt size={14} /> Скан чеку
+              <Receipt size={14} /> {t('finance.scanReceiptFull')}
             </button>
             <button
               onClick={() => openTransferModal()}
               className="flex min-h-[40px] items-center gap-1.5 rounded-xl bg-emerald-50 px-3 text-xs font-bold text-emerald-700 shadow-sm hover:bg-emerald-100 dark:bg-emerald-900/25 dark:text-emerald-300"
             >
-              <ArrowLeftRight size={14} /> У резерв
+              <ArrowLeftRight size={14} /> {t('finance.toReserveBtn')}
             </button>
             <button
               onClick={openCreateAccount}
               className="flex min-h-[40px] items-center gap-1.5 rounded-xl bg-white px-3 text-xs font-bold text-indigo-600 shadow-sm hover:bg-indigo-50 dark:bg-gray-800 dark:text-indigo-400"
             >
-              <CreditCard size={14} /> + Рахунок
+              <CreditCard size={14} /> {t('finance.addAccount')}
             </button>
             <button
               onClick={openCreateTx}
               className="flex min-h-[40px] items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 text-xs font-bold text-white shadow-sm hover:bg-blue-700"
             >
-              <Plus size={15} /> Операція
+              <Plus size={15} /> {t('finance.opShortBtn')}
             </button>
           </div>
         </header>
@@ -599,15 +600,15 @@ export function Finance() {
               <button
                 onClick={openMetricsModal}
                 className="absolute right-4 top-4 flex items-center gap-1.5 rounded-xl bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-white/90 hover:bg-white/20"
-                aria-label="Редагувати фінансові показники"
+                aria-label={t('finance.editMetricsAria')}
               >
-                <Pencil size={13} /> Плани
+                <Pencil size={13} /> {t('finance.plansBtn')}
               </button>
-              <p className="mb-1 text-[11px] font-bold uppercase tracking-wider text-gray-400">Доступний баланс (UAH)</p>
+              <p className="mb-1 text-[11px] font-bold uppercase tracking-wider text-gray-400">{t('finance.availBalanceUah')}</p>
               <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-                <h2 className="text-3xl font-bold sm:text-4xl">{formatMoney(currencyBalances.UAH, 'UAH')}</h2>
+                <h2 className="text-3xl font-bold sm:text-4xl">{formatMoney(currencyBalances.UAH, 'UAH', language)}</h2>
                 <span className="rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-bold text-blue-300">
-                  У резервах: ₴{totalReserves.toLocaleString('uk')}
+                  {t('finance.inReserves', { amount: formatMoney(totalReserves, 'UAH', language) })}
                 </span>
               </div>
 
@@ -617,7 +618,7 @@ export function Finance() {
                   {(['USD', 'EUR', 'PLN', 'GBP'] as CurrencyCode[]).map(cur =>
                     currencyBalances[cur] !== 0 ? (
                       <span key={cur} className="rounded-lg bg-white/10 px-2.5 py-1 text-xs font-bold text-emerald-300">
-                        {cur}: {formatMoney(currencyBalances[cur], cur)}
+                        {cur}: {formatMoney(currencyBalances[cur], cur, language)}
                       </span>
                     ) : null
                   )}
@@ -625,34 +626,34 @@ export function Finance() {
               )}
 
               <div className="grid grid-cols-3 gap-2 border-t border-gray-700/50 pt-4">
-                <Metric label="Дохід (UAH)" value={formatMoney(income, 'UAH')} icon={<ArrowDownRight size={13} />} color="text-emerald-400" />
-                <Metric label="Витрати (UAH)" value={formatMoney(expenses, 'UAH')} icon={<ArrowUpRight size={13} />} color="text-rose-400" />
-                <Metric label="Заощаджено" value={`${savingsRate}%`} icon={<PiggyBank size={13} />} color="text-blue-400" />
+                <Metric label={t('finance.incomeUah')} value={formatMoney(income, 'UAH', language)} icon={<ArrowDownRight size={13} />} color="text-emerald-400" />
+                <Metric label={t('finance.expensesUah')} value={formatMoney(expenses, 'UAH', language)} icon={<ArrowUpRight size={13} />} color="text-rose-400" />
+                <Metric label={t('finance.savedPct')} value={`${savingsRate}%`} icon={<PiggyBank size={13} />} color="text-blue-400" />
               </div>
               <div className="mt-4 grid grid-cols-3 gap-2 border-t border-gray-700/50 pt-4 text-[10px]">
                 <div>
-                  <p className="text-gray-400">План доходу</p>
-                  <p className="mt-1 font-bold">₴{(userProfile.monthlyIncome || 0).toLocaleString('uk')}</p>
+                  <p className="text-gray-400">{t('finance.incomePlan')}</p>
+                  <p className="mt-1 font-bold">{formatMoney(userProfile.monthlyIncome || 0, 'UAH', language)}</p>
                 </div>
                 <div>
-                  <p className="text-gray-400">Ліміт витрат</p>
-                  <p className="mt-1 font-bold">₴{(userProfile.monthlyExpenseLimit || 0).toLocaleString('uk')}</p>
+                  <p className="text-gray-400">{t('finance.expenseLimit')}</p>
+                  <p className="mt-1 font-bold">{formatMoney(userProfile.monthlyExpenseLimit || 0, 'UAH', language)}</p>
                 </div>
                 <div>
-                  <p className="text-gray-400">Бажані заощадження</p>
-                  <p className="mt-1 font-bold">₴{(userProfile.monthlySavingsTarget || 0).toLocaleString('uk')}</p>
+                  <p className="text-gray-400">{t('finance.savingsDesired')}</p>
+                  <p className="mt-1 font-bold">{formatMoney(userProfile.monthlySavingsTarget || 0, 'UAH', language)}</p>
                 </div>
               </div>
             </section>
 
-            {/* Рахунки: картки, готівка, валюти */}
+            {/* Accounts: cards, cash, currencies */}
             <section>
               <div className="mb-3 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-bold text-gray-900 dark:text-white">Рахунки: картки, готівка та валюти</h3>
+                  <h3 className="text-sm font-bold text-gray-900 dark:text-white">{t('finance.accountsHeading')}</h3>
                   <HelpTip
-                    title="Окремі рахунки та валюти"
-                    description="Ведіть баланс по кожній картці, гаманцю з готівкою та валютному рахунку окремо, без підключення форексу."
+                    title={t('finance.accountsHelpTitle')}
+                    description={t('finance.accountsHelpDesc')}
                   />
                 </div>
                 <div className="flex items-center gap-2">
@@ -662,11 +663,11 @@ export function Finance() {
                       onClick={() => openAccountTransfer()}
                       className="flex items-center gap-1 text-xs font-bold text-emerald-600 hover:underline"
                     >
-                      <ArrowLeftRight size={12} /> Переказ
+                      <ArrowLeftRight size={12} /> {t('finance.transferBtn')}
                     </button>
                   )}
                   <button onClick={openCreateAccount} className="text-xs font-bold text-blue-600 hover:underline">
-                    + Рахунок
+                    {t('finance.addAccount')}
                   </button>
                 </div>
               </div>
@@ -679,8 +680,8 @@ export function Finance() {
                   <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-900/20">
                     <CreditCard size={20} />
                   </div>
-                  <p className="text-sm font-bold text-gray-900 dark:text-white">Додайте картки, готівку або валютні рахунки</p>
-                  <p className="mt-1 text-xs text-gray-400">UAH, USD, EUR, PLN, GBP — кожен рахунок веде власний залишок</p>
+                  <p className="text-sm font-bold text-gray-900 dark:text-white">{t('finance.addAccountsCardTitle')}</p>
+                  <p className="mt-1 text-xs text-gray-400">{t('finance.addAccountsCardDesc')}</p>
                 </button>
               ) : (
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -697,7 +698,7 @@ export function Finance() {
                               <p className="truncate text-sm font-bold text-gray-900 dark:text-white">{acc.name}</p>
                               <p className="flex items-center gap-1 text-[10px] text-gray-400">
                                 {acc.kind === 'cash' ? <Banknote size={10} /> : <CreditCard size={10} />}
-                                {acc.kind === 'cash' ? 'Готівка' : acc.kind === 'savings' ? 'Рахунок/Депозит' : 'Картка'} · {acc.currency}
+                                {acc.kind === 'cash' ? t('finance.accountTypeCash') : acc.kind === 'savings' ? t('finance.accDepositType') : t('finance.accountTypeCard')} · {acc.currency}
                               </p>
                             </div>
                           </div>
@@ -705,7 +706,7 @@ export function Finance() {
                             {financeAccounts.length >= 2 && (
                               <button
                                 onClick={() => openAccountTransfer(acc.id)}
-                                title="Переказати з цього рахунку"
+                                title={t('finance.transferFromAria')}
                                 className="rounded-lg p-1 text-gray-400 hover:bg-emerald-50 hover:text-emerald-600 dark:hover:bg-emerald-900/20"
                               >
                                 <ArrowLeftRight size={13} />
@@ -713,7 +714,7 @@ export function Finance() {
                             )}
                             <button
                               onClick={() => openEditAccount(acc)}
-                              title="Редагувати рахунок"
+                              title={t('finance.editAccountAria')}
                               className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-blue-600 dark:hover:bg-gray-700"
                             >
                               <Pencil size={13} />
@@ -721,7 +722,7 @@ export function Finance() {
                           </div>
                         </div>
                         <p className={`mt-2.5 text-lg font-black ${accBal < 0 ? 'text-rose-600' : 'text-gray-900 dark:text-white'}`}>
-                          {formatMoney(accBal, acc.currency)}
+                          {formatMoney(accBal, acc.currency, language)}
                         </p>
                       </div>
                     );
@@ -734,20 +735,20 @@ export function Finance() {
             <section>
               <div className="mb-3 flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-bold text-gray-900 dark:text-white">Фінансові показники</h3>
+                  <h3 className="text-sm font-bold text-gray-900 dark:text-white">{t('finance.indicatorsTitle')}</h3>
                   <HelpTip
-                    title="Резерви та цільові суми"
-                    description="Розподіляйте кошти між резервами, скарбничкою та фінансовою подушкою."
+                    title={t('finance.reservesTargetsHelpTitle')}
+                    description={t('finance.reservesTargetsHelpDesc')}
                   />
                 </div>
                 <span className="text-[11px] font-bold text-gray-400">
-                  ₴{totalReserves.toLocaleString('uk')} / ₴{totalTargetReserves.toLocaleString('uk')}
+                  {formatMoney(totalReserves, 'UAH', language)} / {formatMoney(totalTargetReserves, 'UAH', language)}
                 </span>
               </div>
 
               <div className="space-y-2.5">
                 <FundGroup
-                  title="Резерви"
+                  title={t('finance.reservesGroup')}
                   icon={<Landmark size={19} />}
                   goals={groups.reserve}
                   open={expanded === 'reserve'}
@@ -755,9 +756,11 @@ export function Finance() {
                   onFund={setFundGoal}
                   onEdit={openEditSavingsGoal}
                   onTransfer={(goal) => openTransferModal('balance', String(goal.id))}
+                  t={t}
+                  intlLocale={intlLocale}
                 />
                 <FundGroup
-                  title="Скарбничка"
+                  title={t('finance.piggybankGroup')}
                   icon={<PiggyBank size={19} />}
                   goals={groups.piggybank}
                   open={expanded === 'piggybank'}
@@ -765,9 +768,11 @@ export function Finance() {
                   onFund={setFundGoal}
                   onEdit={openEditSavingsGoal}
                   onTransfer={(goal) => openTransferModal('balance', String(goal.id))}
+                  t={t}
+                  intlLocale={intlLocale}
                 />
                 <FundGroup
-                  title="Фінансова подушка"
+                  title={t('finance.cushionGroup')}
                   icon={<ShieldCheck size={19} />}
                   goals={groups.cushion}
                   open={expanded === 'cushion'}
@@ -775,6 +780,8 @@ export function Finance() {
                   onFund={setFundGoal}
                   onEdit={openEditSavingsGoal}
                   onTransfer={(goal) => openTransferModal('balance', String(goal.id))}
+                  t={t}
+                  intlLocale={intlLocale}
                 />
               </div>
 
@@ -783,13 +790,13 @@ export function Finance() {
                   onClick={openCreateSavingsGoal}
                   className="flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-blue-300 py-3 text-xs font-bold text-blue-600 hover:bg-blue-50/50 dark:border-blue-800 dark:text-blue-400"
                 >
-                  <Plus size={15} /> Новий показник
+                  <Plus size={15} /> {t('finance.newIndicatorBtn')}
                 </button>
                 <button
                   onClick={() => openTransferModal()}
                   className="flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-emerald-300 py-3 text-xs font-bold text-emerald-600 hover:bg-emerald-50/50 dark:border-emerald-800 dark:text-emerald-400"
                 >
-                  <ArrowLeftRight size={15} /> Перенаправити кошти
+                  <ArrowLeftRight size={15} /> {t('finance.redirectFundsBtn')}
                 </button>
               </div>
             </section>
@@ -802,11 +809,11 @@ export function Finance() {
               <div className="mb-3 flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <h3 className="text-sm font-bold text-gray-900 dark:text-white">
-                    Категорії витрат <span className="text-[11px] font-normal text-gray-400">({currentMonthPrefix})</span>
+                    {t('finance.categoriesExpense')} <span className="text-[11px] font-normal text-gray-400">({currentMonthPrefix})</span>
                   </h3>
                   <HelpTip
-                    title="Категорії витрат"
-                    description="Показує операційні витрати за поточний місяць (без внутрішніх переказів). ШІ може створювати нові категорії автоматично."
+                    title={t('finance.categoriesExpense')}
+                    description={t('finance.expCatsHelpDesc')}
                   />
                 </div>
                 <div className="flex items-center gap-2.5">
@@ -841,17 +848,17 @@ export function Finance() {
                         });
                         setAiFinResult(res);
                       } catch (err) {
-                        setAiFinError(err instanceof Error ? err.message : 'Помилка ШІ-аналізу фінансів');
+                        setAiFinError(err instanceof Error ? err.message : t('finance.aiFinErr'));
                       } finally {
                         setAiFinLoading(false);
                       }
                     }}
                     className="flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900/40 dark:bg-indigo-900/20 dark:text-indigo-300"
                   >
-                    <Sparkles size={12} /> ШІ-поради
+                    <Sparkles size={12} /> {t('finance.aiTipsBtn')}
                   </button>
                   <button onClick={() => openCategoryCreate('expense')} className="text-xs font-bold text-blue-600 hover:underline">
-                    + Додати
+                    {t('finance.addShortBtn')}
                   </button>
                 </div>
               </div>
@@ -861,33 +868,39 @@ export function Finance() {
                   className="w-full rounded-[22px] border border-dashed border-gray-300 bg-white p-6 text-center dark:border-gray-700 dark:bg-gray-800"
                 >
                   <p className="text-2xl">🧾</p>
-                  <p className="mt-2 text-sm font-bold text-gray-900 dark:text-white">Додайте категорію витрат</p>
+                  <p className="mt-2 text-sm font-bold text-gray-900 dark:text-white">{t('finance.addExpCatCard')}</p>
                 </button>
               ) : (
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   {categoriesForType('expense').map(category => {
                     const spent = spentFor(category.name, 'expense');
                     const percent = category.limit ? Math.min(100, (spent / category.limit) * 100) : 0;
+                    const displayCatName = translateBuiltInCategory(category.name, t);
                     return (
                       <article key={category.id} className="rounded-[18px] border border-gray-100 bg-white p-3.5 shadow-sm dark:border-gray-700/50 dark:bg-gray-800">
                         <div className="mb-2 flex items-center gap-2.5">
                           <span className="text-xl">{category.emoji}</span>
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-bold text-gray-900 dark:text-white">{category.name}</p>
+                            <p className="truncate text-sm font-bold text-gray-900 dark:text-white">{displayCatName}</p>
                             <p className="text-[10px] text-gray-400">
-                              ₴{spent.toLocaleString('uk')} {category.limit > 0 ? `з ₴${category.limit.toLocaleString('uk')}` : ''}
+                              {category.limit > 0
+                                ? t('finance.ofLimit', {
+                                    spent: `₴${spent.toLocaleString(intlLocale)}`,
+                                    limit: `₴${category.limit.toLocaleString(intlLocale)}`,
+                                  })
+                                : `₴${spent.toLocaleString(intlLocale)}`}
                             </p>
                           </div>
                           <button
                             onClick={() => openCategoryEdit(category)}
-                            aria-label={`Редагувати ${category.name}`}
+                            aria-label={`${t('common.edit')} ${displayCatName}`}
                             className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-blue-600 dark:hover:bg-gray-700"
                           >
                             <Pencil size={14} />
                           </button>
                           <button
                             onClick={() => removeBudgetCategory(category.id)}
-                            aria-label={`Видалити ${category.name}`}
+                            aria-label={`${t('common.delete')} ${displayCatName}`}
                             className="rounded-lg p-1.5 text-gray-400 hover:bg-rose-50 hover:text-rose-500 dark:hover:bg-rose-900/20"
                           >
                             <Trash2 size={14} />
@@ -910,11 +923,11 @@ export function Finance() {
               <div className="mb-3 flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <h3 className="text-sm font-bold text-gray-900 dark:text-white">
-                    Категорії доходів <span className="text-[11px] font-normal text-gray-400">({currentMonthPrefix})</span>
+                    {t('finance.categoriesIncome')} <span className="text-[11px] font-normal text-gray-400">({currentMonthPrefix})</span>
                   </h3>
                 </div>
                 <button onClick={() => openCategoryCreate('income')} className="text-xs font-bold text-emerald-600 hover:underline">
-                  + Додати
+                  {t('finance.addShortBtn')}
                 </button>
               </div>
               {categoriesForType('income').length === 0 ? (
@@ -922,34 +935,39 @@ export function Finance() {
                   onClick={() => openCategoryCreate('income')}
                   className="w-full rounded-[22px] border border-dashed border-gray-300 bg-white p-5 text-center dark:border-gray-700 dark:bg-gray-800"
                 >
-                  <p className="text-sm font-bold text-gray-700 dark:text-gray-200">Немає категорій доходів</p>
+                  <p className="text-sm font-bold text-gray-700 dark:text-gray-200">{t('finance.noIncCatsCard')}</p>
                 </button>
               ) : (
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   {categoriesForType('income').map(category => {
                     const received = spentFor(category.name, 'income');
                     const percent = category.limit ? Math.min(100, (received / category.limit) * 100) : 0;
+                    const displayCatName = translateBuiltInCategory(category.name, t);
                     return (
                       <article key={category.id} className="rounded-[18px] border border-gray-100 bg-white p-3.5 shadow-sm dark:border-gray-700/50 dark:bg-gray-800">
                         <div className="mb-2 flex items-center gap-2.5">
                           <span className="text-xl">{category.emoji}</span>
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-bold text-gray-900 dark:text-white">{category.name}</p>
+                            <p className="truncate text-sm font-bold text-gray-900 dark:text-white">{displayCatName}</p>
                             <p className="text-[10px] text-gray-400">
-                              ₴{received.toLocaleString('uk')}
-                              {category.limit > 0 ? ` з ₴${category.limit.toLocaleString('uk')}` : ''}
+                              {category.limit > 0
+                                ? t('finance.ofLimit', {
+                                    spent: `₴${received.toLocaleString(intlLocale)}`,
+                                    limit: `₴${category.limit.toLocaleString(intlLocale)}`,
+                                  })
+                                : `₴${received.toLocaleString(intlLocale)}`}
                             </p>
                           </div>
                           <button
                             onClick={() => openCategoryEdit(category)}
-                            aria-label={`Змінити ${category.name}`}
+                            aria-label={`${t('common.edit')} ${displayCatName}`}
                             className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-blue-600 dark:hover:bg-gray-700"
                           >
                             <Pencil size={14} />
                           </button>
                           <button
                             onClick={() => removeBudgetCategory(category.id)}
-                            aria-label={`Видалити ${category.name}`}
+                            aria-label={`${t('common.delete')} ${displayCatName}`}
                             className="rounded-lg p-1.5 text-gray-400 hover:bg-rose-50 hover:text-rose-500 dark:hover:bg-rose-900/20"
                           >
                             <Trash2 size={14} />
@@ -970,13 +988,13 @@ export function Finance() {
             {/* Operations with Income/Expense Split, Filters, and Itemized Receipts */}
             <section>
               <div className="mb-3 flex items-center justify-between">
-                <h3 className="text-sm font-bold text-gray-900 dark:text-white">Операції ({filteredTransactions.length})</h3>
+                <h3 className="text-sm font-bold text-gray-900 dark:text-white">{t('finance.operationsCount', { count: filteredTransactions.length })}</h3>
                 <button onClick={openCreateTx} className="text-xs font-bold text-blue-600">
-                  + Додати
+                  {t('finance.addShortBtn')}
                 </button>
               </div>
 
-              {/* Split tabs: Усі / Дохідні / Витратні */}
+              {/* Split tabs: All / Income / Expense */}
               <div className="mb-3 grid grid-cols-3 rounded-2xl bg-gray-100 p-1 dark:bg-gray-800">
                 <button
                   type="button"
@@ -985,7 +1003,7 @@ export function Finance() {
                     txTypeFilter === 'all' ? 'bg-white text-gray-900 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500'
                   }`}
                 >
-                  Усі ({filteredTransactions.length})
+                  {t('finance.tabAll', { count: filteredTransactions.length })}
                 </button>
                 <button
                   type="button"
@@ -994,7 +1012,7 @@ export function Finance() {
                     txTypeFilter === 'income' ? 'bg-white text-emerald-600 shadow-sm dark:bg-gray-700 dark:text-emerald-400' : 'text-gray-500'
                   }`}
                 >
-                  Дохідні ({splitStats.incomeCount})
+                  {t('finance.tabIncome', { count: splitStats.incomeCount })}
                 </button>
                 <button
                   type="button"
@@ -1003,7 +1021,7 @@ export function Finance() {
                     txTypeFilter === 'expense' ? 'bg-white text-rose-600 shadow-sm dark:bg-gray-700 dark:text-rose-400' : 'text-gray-500'
                   }`}
                 >
-                  Витратні ({splitStats.expenseCount})
+                  {t('finance.tabExpense', { count: splitStats.expenseCount })}
                 </button>
               </div>
 
@@ -1011,24 +1029,24 @@ export function Finance() {
               <div className="mb-3 grid grid-cols-2 gap-2">
                 <div className="rounded-xl border border-emerald-100 bg-emerald-50/70 px-3 py-2 dark:border-emerald-900/30 dark:bg-emerald-900/15">
                   <p className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-400">
-                    Операційні доходи ({splitStats.currency})
+                    {t('finance.opIncomeCur', { cur: splitStats.currency })}
                   </p>
                   <p className="text-sm font-black text-emerald-700 dark:text-emerald-300">
-                    +{formatMoney(splitStats.incomeTotal, splitStats.currency)}
+                    +{formatMoney(splitStats.incomeTotal, splitStats.currency, language)}
                   </p>
                 </div>
                 <div className="rounded-xl border border-rose-100 bg-rose-50/70 px-3 py-2 dark:border-rose-900/30 dark:bg-rose-900/15">
                   <p className="text-[10px] font-bold uppercase text-rose-700 dark:text-rose-400">
-                    Операційні витрати ({splitStats.currency})
+                    {t('finance.opExpenseCur', { cur: splitStats.currency })}
                   </p>
                   <p className="text-sm font-black text-rose-700 dark:text-rose-300">
-                    -{formatMoney(splitStats.expenseTotal, splitStats.currency)}
+                    -{formatMoney(splitStats.expenseTotal, splitStats.currency, language)}
                   </p>
                 </div>
               </div>
               {splitStats.transferCount > 0 && (
                 <p className="mb-2 text-[10px] text-gray-400">
-                  Внутрішніх переказів ({splitStats.transferCount}) виключено з операційних сум доходів та витрат.
+                  {t('finance.transfersExcludedNote', { count: splitStats.transferCount })}
                 </p>
               )}
 
@@ -1039,7 +1057,7 @@ export function Finance() {
                   <input
                     value={txSearch}
                     onChange={e => setTxSearch(e.target.value)}
-                    placeholder="Пошук по назві, товару в чеку, магазину..."
+                    placeholder={t('finance.searchPh')}
                     className="min-w-0 flex-1 bg-transparent text-xs outline-none dark:text-white"
                   />
                 </div>
@@ -1049,9 +1067,9 @@ export function Finance() {
                     onChange={e => setTxCatFilter(e.target.value)}
                     className="w-full min-w-0 rounded-xl bg-gray-50 px-2.5 py-2 text-xs outline-none dark:bg-gray-900 dark:text-white sm:py-1.5 sm:text-[11px]"
                   >
-                    <option value="all">Усі категорії</option>
+                    <option value="all">{t('finance.allCats')}</option>
                     {allCategoryNames.map(c => (
-                      <option key={c} value={c}>{c}</option>
+                      <option key={c} value={c}>{translateBuiltInCategory(c, t)}</option>
                     ))}
                   </select>
                   <select
@@ -1059,8 +1077,8 @@ export function Finance() {
                     onChange={e => setTxAccountFilter(e.target.value)}
                     className="w-full min-w-0 rounded-xl bg-gray-50 px-2.5 py-2 text-xs outline-none dark:bg-gray-900 dark:text-white sm:py-1.5 sm:text-[11px]"
                   >
-                    <option value="all">Усі рахунки</option>
-                    <option value="none">Без рахунку</option>
+                    <option value="all">{t('finance.allAccounts')}</option>
+                    <option value="none">{t('finance.noAccount')}</option>
                     {financeAccounts.map(a => (
                       <option key={a.id} value={String(a.id)}>{a.name}</option>
                     ))}
@@ -1070,7 +1088,7 @@ export function Finance() {
                     onChange={e => setTxCurrencyFilter(e.target.value as 'all' | CurrencyCode)}
                     className="w-full min-w-0 rounded-xl bg-gray-50 px-2.5 py-2 text-xs outline-none dark:bg-gray-900 dark:text-white sm:py-1.5 sm:text-[11px]"
                   >
-                    <option value="all">Усі валюти</option>
+                    <option value="all">{t('finance.allCurrencies')}</option>
                     {CURRENCIES.map(cur => (
                       <option key={cur} value={cur}>{cur}</option>
                     ))}
@@ -1080,7 +1098,7 @@ export function Finance() {
 
               {filteredTransactions.length === 0 ? (
                 <div className="rounded-[22px] bg-white p-6 text-center text-sm text-gray-400 dark:bg-gray-800">
-                  Операцій за цим фільтром немає
+                  {t('finance.noOpsFilter')}
                 </div>
               ) : (
                 <div className="space-y-2">
@@ -1102,22 +1120,22 @@ export function Finance() {
                             <p className="truncate text-sm font-bold text-gray-900 dark:text-white">{item.title}</p>
                             {isInternalTransfer(item) && (
                               <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-700 dark:text-slate-300">
-                                Переказ
+                                {t('finance.txTransferBadge')}
                               </span>
                             )}
                             {item.items && item.items.length > 0 && (
                               <span className="shrink-0 rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">
-                                🧾 {item.items.length} поз.
+                                🧾 {t('finance.posShort', { count: item.items.length })}
                               </span>
                             )}
                           </div>
                           <p className="text-[10px] text-gray-400">
-                            {item.type === 'income' ? 'Дохід' : 'Витрата'} · {item.category} · {item.date}
+                            {item.type === 'income' ? t('finance.txIncomeWord') : t('finance.txExpenseWord')} · {translateBuiltInCategory(item.category, t)} · {item.date}
                             {acc ? ` · ${acc.icon || '💳'} ${acc.name}` : ''}
                           </p>
                         </div>
                         <span className={`shrink-0 text-sm font-bold ${item.type === 'income' ? 'text-emerald-600' : 'text-gray-900 dark:text-white'}`}>
-                          {item.type === 'income' ? '+' : '-'}{formatMoney(item.amount, cur)}
+                          {item.type === 'income' ? '+' : '-'}{formatMoney(item.amount, cur, language)}
                         </span>
                       </button>
                     );
@@ -1129,7 +1147,7 @@ export function Finance() {
                       onClick={() => setShowAllTx(v => !v)}
                       className="w-full rounded-xl bg-white py-2.5 text-xs font-bold text-blue-600 shadow-xs dark:bg-gray-800 dark:text-blue-400"
                     >
-                      {showAllTx ? 'Згорнути до 15' : `Показати всі (${filteredTransactions.length})`}
+                      {showAllTx ? t('finance.collapse15') : t('finance.showAllCount', { count: filteredTransactions.length })}
                     </button>
                   )}
                 </div>
@@ -1142,7 +1160,7 @@ export function Finance() {
       </div>
 
       {/* Transaction Detail Modal (Itemized Receipt Breakdown) */}
-      <Modal isOpen={!!selectedTx} onClose={() => setSelectedTx(null)} title={selectedTx?.title || 'Деталі операції'}>
+      <Modal isOpen={!!selectedTx} onClose={() => setSelectedTx(null)} title={selectedTx?.title || t('finance.itemDetailsTitle')}>
         {selectedTx && (
           <div className="space-y-4">
             <div className="flex items-center justify-between rounded-2xl bg-gray-50 p-4 dark:bg-gray-800">
@@ -1150,30 +1168,30 @@ export function Finance() {
                 <span className={`inline-block rounded-lg px-2 py-0.5 text-[10px] font-bold uppercase ${
                   selectedTx.type === 'income' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
                 }`}>
-                  {selectedTx.type === 'income' ? 'Дохідна операція' : 'Витратна операція'}
+                  {selectedTx.type === 'income' ? t('finance.txIncomeOp') : t('finance.txExpenseOp')}
                 </span>
                 <p className="mt-1 text-xs text-gray-500">
-                  {selectedTx.category} · {selectedTx.date}
+                  {translateBuiltInCategory(selectedTx.category, t)} · {selectedTx.date}
                 </p>
                 {selectedTx.merchant && (
-                  <p className="text-xs font-semibold text-gray-700 dark:text-gray-300">Магазин: {selectedTx.merchant}</p>
+                  <p className="text-xs font-semibold text-gray-700 dark:text-gray-300">{t('finance.merchantLabel', { name: selectedTx.merchant })}</p>
                 )}
               </div>
               <p className={`text-xl font-black ${selectedTx.type === 'income' ? 'text-emerald-600' : 'text-gray-900 dark:text-white'}`}>
-                {selectedTx.type === 'income' ? '+' : '-'}{formatMoney(selectedTx.amount, selectedTx.currency || 'UAH')}
+                {selectedTx.type === 'income' ? '+' : '-'}{formatMoney(selectedTx.amount, selectedTx.currency || 'UAH', language)}
               </p>
             </div>
 
             {selectedTx.accountId && (
               <p className="text-xs text-gray-500">
-                Рахунок: <b>{financeAccounts.find(a => a.id === selectedTx.accountId)?.name || 'Видалений рахунок'}</b> ({selectedTx.currency || 'UAH'})
+                {t('finance.accountLabel')} <b>{financeAccounts.find(a => a.id === selectedTx.accountId)?.name || t('finance.deletedAccount')}</b> ({selectedTx.currency || 'UAH'})
               </p>
             )}
 
             {selectedTx.items && selectedTx.items.length > 0 && (
               <div className="space-y-2 rounded-2xl border border-gray-100 bg-gray-50/70 p-3 dark:border-gray-700 dark:bg-gray-800/60">
                 <p className="text-xs font-bold text-gray-700 dark:text-gray-200">
-                  Деталізація товарів / позицій ({selectedTx.items.length})
+                  {t('finance.itemsDetailCount', { count: selectedTx.items.length })}
                 </p>
                 <div className="max-h-56 space-y-1.5 overflow-y-auto">
                   {selectedTx.items.map((it, idx) => (
@@ -1183,7 +1201,7 @@ export function Finance() {
                         {it.qty && it.qty > 1 ? <span className="ml-1 text-gray-400">× {it.qty}</span> : null}
                       </span>
                       <span className="shrink-0 font-bold text-gray-900 dark:text-white">
-                        {formatMoney(it.price, selectedTx.currency || 'UAH')}
+                        {formatMoney(it.price, selectedTx.currency || 'UAH', language)}
                       </span>
                     </div>
                   ))}
@@ -1203,18 +1221,18 @@ export function Finance() {
                 onClick={() => openEditTx(selectedTx)}
                 className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-blue-50 py-3 text-xs font-bold text-blue-600 hover:bg-blue-100 dark:bg-blue-900/20 dark:text-blue-300"
               >
-                <Pencil size={14} /> Редагувати
+                <Pencil size={14} /> {t('common.edit')}
               </button>
               <button
                 type="button"
                 onClick={() => {
                   removeTransaction(selectedTx.id);
                   setSelectedTx(null);
-                  toast.success('Операцію видалено');
+                  toast.success(t('finance.opDeletedToast'));
                 }}
                 className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-rose-50 py-3 text-xs font-bold text-rose-600 hover:bg-rose-100 dark:bg-rose-900/20"
               >
-                <Trash2 size={14} /> Видалити
+                <Trash2 size={14} /> {t('common.delete')}
               </button>
             </div>
           </div>
@@ -1228,11 +1246,11 @@ export function Finance() {
           setTxOpen(false);
           setEditingTx(null);
         }}
-        title={editingTx ? 'Редагувати операцію' : 'Нова операція'}
+        title={editingTx ? t('finance.editOpTitle') : t('finance.newOpTitle')}
       >
         <div className="space-y-4">
           <div className="flex rounded-xl bg-gray-100 p-1 dark:bg-gray-700">
-            {([['expense', 'Витрата'], ['income', 'Дохід']] as const).map(([key, label]) => (
+            {([['expense', t('finance.txExpenseWord')], ['income', t('finance.txIncomeWord')]] as const).map(([key, label]) => (
               <button
                 key={key}
                 type="button"
@@ -1246,7 +1264,7 @@ export function Finance() {
           <input
             value={newTx.title}
             onChange={event => setNewTx(current => ({ ...current, title: event.target.value }))}
-            placeholder="Назва операції"
+            placeholder={t('finance.opNamePh')}
             className="w-full rounded-xl bg-gray-50 p-3 text-gray-900 dark:bg-gray-800 dark:text-white"
           />
           <div className="grid grid-cols-3 gap-2">
@@ -1256,7 +1274,7 @@ export function Finance() {
               step="0.01"
               value={newTx.amount}
               onChange={event => setNewTx(current => ({ ...current, amount: event.target.value }))}
-              placeholder="Сума"
+              placeholder={t('finance.amount')}
               className="col-span-2 rounded-xl bg-gray-50 p-3 text-gray-900 dark:bg-gray-800 dark:text-white"
             />
             <select
@@ -1292,10 +1310,10 @@ export function Finance() {
               }}
               className="w-full rounded-xl bg-gray-50 p-3 text-sm text-gray-900 dark:bg-gray-800 dark:text-white"
             >
-              <option value="">Рахунок: без прив’язки</option>
+              <option value="">{t('finance.noAccBinding')}</option>
               {financeAccounts.map(a => (
                 <option key={a.id} value={String(a.id)}>
-                  {a.icon || '💳'} {a.name} ({a.currency} · {formatMoney(getAccountBalance(a.id), a.currency)})
+                  {a.icon || '💳'} {a.name} ({a.currency} · {formatMoney(getAccountBalance(a.id), a.currency, language)})
                 </option>
               ))}
             </select>
@@ -1306,10 +1324,10 @@ export function Finance() {
             onChange={event => setNewTx(current => ({ ...current, category: event.target.value }))}
             className="w-full rounded-xl bg-gray-50 p-3 text-gray-900 dark:bg-gray-800 dark:text-white"
           >
-            <option value="">{newTx.type === 'income' ? 'Інший дохід' : 'Без категорії'}</option>
+            <option value="">{newTx.type === 'income' ? t('cat.Інший дохід') : t('cat.Без категорії')}</option>
             {categoriesForType(newTx.type).map(category => (
               <option key={category.id} value={category.name}>
-                {category.emoji} {category.name}
+                {category.emoji} {translateBuiltInCategory(category.name, t)}
               </option>
             ))}
           </select>
@@ -1318,14 +1336,14 @@ export function Finance() {
           <div className="space-y-2 rounded-xl border border-gray-100 bg-gray-50/60 p-2.5 dark:border-gray-700 dark:bg-gray-800/40">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold text-gray-600 dark:text-gray-300">
-                Позиції / товари ({newTxItems.length})
+                {t('finance.positionsTitle', { count: newTxItems.length })}
               </span>
               <button
                 type="button"
                 onClick={() => setNewTxItems(prev => [...prev, { name: '', qty: 1, price: 0 }])}
                 className="flex items-center gap-1 text-[11px] font-bold text-blue-600"
               >
-                <Plus size={12} /> Додати товар
+                <Plus size={12} /> {t('finance.addItemBtn')}
               </button>
             </div>
             {newTxItems.map((it, idx) => (
@@ -1333,7 +1351,7 @@ export function Finance() {
                 <input
                   value={it.name}
                   onChange={e => setNewTxItems(prev => prev.map((r, i) => i === idx ? { ...r, name: e.target.value } : r))}
-                  placeholder="Товар"
+                  placeholder={t('finance.itemPh')}
                   className="min-w-[120px] flex-1 rounded-lg bg-white px-2.5 py-1.5 text-xs dark:bg-gray-900"
                 />
                 <input
@@ -1349,13 +1367,13 @@ export function Finance() {
                   step="0.01"
                   value={it.price}
                   onChange={e => setNewTxItems(prev => prev.map((r, i) => i === idx ? { ...r, price: Number(e.target.value) || 0 } : r))}
-                  placeholder="Ціна"
+                  placeholder={t('finance.pricePh')}
                   className="w-20 rounded-lg bg-white px-2 py-1.5 text-right text-xs dark:bg-gray-900 sm:w-16"
                 />
                 <button
                   type="button"
                   onClick={() => setNewTxItems(prev => prev.filter((_, i) => i !== idx))}
-                  aria-label="Видалити товар"
+                  aria-label={t('common.delete')}
                   className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-rose-50 hover:text-rose-500 sm:h-7 sm:w-7"
                 >
                   <Trash2 size={14} />
@@ -1367,12 +1385,12 @@ export function Finance() {
           <input
             value={newTx.note}
             onChange={e => setNewTx(c => ({ ...c, note: e.target.value }))}
-            placeholder="Коментар (необов’язково)"
+            placeholder={t('finance.noteOptPh')}
             className="w-full rounded-xl bg-gray-50 p-3 text-xs text-gray-900 dark:bg-gray-800 dark:text-white"
           />
 
           <button onClick={saveTransaction} className="w-full rounded-xl bg-blue-600 py-3.5 font-bold text-white">
-            Зберегти операцію
+            {t('finance.saveOpBtn')}
           </button>
         </div>
       </Modal>
@@ -1381,14 +1399,14 @@ export function Finance() {
       <Modal
         isOpen={accountModalOpen}
         onClose={() => setAccountModalOpen(false)}
-        title={editingAccount ? 'Редагувати рахунок' : 'Новий рахунок / гаманець'}
+        title={editingAccount ? t('finance.editAccTitle') : t('finance.newAccTitle')}
       >
         <div className="space-y-4">
           <div className="grid grid-cols-3 gap-2">
             {([
-              ['card', '💳 Картка'],
-              ['cash', '💵 Готівка'],
-              ['savings', '🏦 Накопичення'],
+              ['card', `💳 ${t('finance.accountTypeCard')}`],
+              ['cash', `💵 ${t('finance.accountTypeCash')}`],
+              ['savings', `🏦 ${t('finance.accountTypeSavings')}`],
             ] as const).map(([kind, label]) => (
               <button
                 key={kind}
@@ -1414,25 +1432,25 @@ export function Finance() {
           <input
             value={accountForm.name}
             onChange={e => setAccountForm(f => ({ ...f, name: e.target.value }))}
-            placeholder="Назва (напр. Монобанк Чорна, Готівка USD)"
+            placeholder={t('finance.accNamePh')}
             className="w-full rounded-xl bg-gray-50 p-3 text-sm text-gray-900 dark:bg-gray-800 dark:text-white"
           />
 
           <div className="grid grid-cols-2 gap-3">
             <label className="text-xs font-bold text-gray-500">
-              Валюта
+              {t('finance.currencyLabel')}
               <select
                 value={accountForm.currency}
                 onChange={e => setAccountForm(f => ({ ...f, currency: e.target.value as CurrencyCode }))}
                 className="mt-1 w-full rounded-xl bg-gray-50 p-3 text-sm font-bold text-gray-900 dark:bg-gray-800 dark:text-white"
               >
                 {CURRENCIES.map(cur => (
-                  <option key={cur} value={cur}>{CURRENCY_META[cur].label}</option>
+                  <option key={cur} value={cur}>{translateCurrencyLabel(cur, t)}</option>
                 ))}
               </select>
             </label>
             <label className="text-xs font-bold text-gray-500">
-              Початковий залишок
+              {t('finance.initialBalance')}
               <input
                 type="number"
                 step="0.01"
@@ -1444,7 +1462,7 @@ export function Finance() {
           </div>
 
           <button onClick={saveAccount} className="w-full rounded-xl bg-blue-600 py-3 font-bold text-white">
-            {editingAccount ? 'Зберегти рахунок' : 'Створити рахунок'}
+            {editingAccount ? t('finance.saveAccBtn') : t('finance.createAccBtn')}
           </button>
 
           {editingAccount && (
@@ -1453,21 +1471,21 @@ export function Finance() {
               onClick={() => {
                 removeFinanceAccount(editingAccount.id);
                 setAccountModalOpen(false);
-                toast.success('Рахунок видалено');
+                toast.success(t('finance.accDeletedToast'));
               }}
               className="flex w-full items-center justify-center gap-1.5 py-1 text-xs font-bold text-rose-500"
             >
-              <Trash2 size={14} /> Видалити рахунок
+              <Trash2 size={14} /> {t('finance.deleteAccBtn')}
             </button>
           )}
         </div>
       </Modal>
 
       {/* Transfer Between Accounts Modal */}
-      <Modal isOpen={accTransferOpen} onClose={() => setAccTransferOpen(false)} title="Переказ між рахунками">
+      <Modal isOpen={accTransferOpen} onClose={() => setAccTransferOpen(false)} title={t('finance.accTransferTitle')}>
         <div className="space-y-4">
           <label className="block text-xs font-bold uppercase tracking-wider text-gray-500">
-            З рахунку
+            {t('finance.fromAccount')}
             <select
               value={accTransferForm.fromId}
               onChange={e => setAccTransferForm(f => ({ ...f, fromId: e.target.value }))}
@@ -1475,14 +1493,14 @@ export function Finance() {
             >
               {financeAccounts.map(a => (
                 <option key={a.id} value={String(a.id)}>
-                  {a.icon || '💳'} {a.name} ({formatMoney(getAccountBalance(a.id), a.currency)})
+                  {a.icon || '💳'} {a.name} ({formatMoney(getAccountBalance(a.id), a.currency, language)})
                 </option>
               ))}
             </select>
           </label>
 
           <label className="block text-xs font-bold uppercase tracking-wider text-gray-500">
-            На рахунок
+            {t('finance.toAccount')}
             <select
               value={accTransferForm.toId}
               onChange={e => setAccTransferForm(f => ({ ...f, toId: e.target.value }))}
@@ -1490,14 +1508,14 @@ export function Finance() {
             >
               {financeAccounts.map(a => (
                 <option key={a.id} value={String(a.id)}>
-                  {a.icon || '💳'} {a.name} ({formatMoney(getAccountBalance(a.id), a.currency)})
+                  {a.icon || '💳'} {a.name} ({formatMoney(getAccountBalance(a.id), a.currency, language)})
                 </option>
               ))}
             </select>
           </label>
 
           <label className="block text-xs font-bold uppercase tracking-wider text-gray-500">
-            Сума списання ({fromAccObj?.currency || 'UAH'})
+            {t('finance.debitAmount', { cur: fromAccObj?.currency || 'UAH' })}
             <input
               type="number"
               min="0.01"
@@ -1510,14 +1528,14 @@ export function Finance() {
 
           {isCrossCurrency && toAccObj && (
             <label className="block text-xs font-bold uppercase tracking-wider text-amber-600">
-              Сума зарахування ({toAccObj.currency}) — ручний обмін без форексу
+              {t('finance.creditCrossCurrency', { cur: toAccObj.currency })}
               <input
                 type="number"
                 min="0.01"
                 step="0.01"
                 value={accTransferForm.targetAmount}
                 onChange={e => setAccTransferForm(f => ({ ...f, targetAmount: e.target.value }))}
-                placeholder={`Скільки ${toAccObj.currency} отримано`}
+                placeholder={t('finance.receivedAmtPh', { cur: toAccObj.currency })}
                 className="mt-1 w-full rounded-xl bg-amber-50 p-3 text-sm text-gray-900 dark:bg-amber-900/20 dark:text-white"
               />
             </label>
@@ -1526,7 +1544,7 @@ export function Finance() {
           <input
             value={accTransferForm.note}
             onChange={e => setAccTransferForm(f => ({ ...f, note: e.target.value }))}
-            placeholder="Коментар (необов’язково)"
+            placeholder={t('finance.noteOptPh')}
             className="w-full rounded-xl bg-gray-50 p-3 text-sm text-gray-900 dark:bg-gray-800 dark:text-white"
           />
 
@@ -1535,7 +1553,7 @@ export function Finance() {
             disabled={!accTransferForm.amount || Number(accTransferForm.amount) <= 0 || accTransferForm.fromId === accTransferForm.toId}
             className="w-full rounded-xl bg-emerald-600 py-3.5 font-bold text-white disabled:opacity-40"
           >
-            Виконати переказ
+            {t('finance.executeTransferBtn')}
           </button>
         </div>
       </Modal>
@@ -1547,18 +1565,18 @@ export function Finance() {
           setGoalOpen(false);
           setEditingSavingsGoal(null);
         }}
-        title={editingSavingsGoal ? 'Редагувати фін. показник' : 'Новий фінансовий показник'}
+        title={editingSavingsGoal ? t('finance.editIndicatorTitle') : t('finance.newIndicatorTitle')}
       >
         <div className="space-y-4">
           <input
             value={newGoal.title}
             onChange={event => setNewGoal(current => ({ ...current, title: event.target.value }))}
-            placeholder="Назва (напр. Резервний фонд)"
+            placeholder={t('finance.indicatorNamePh')}
             className="w-full rounded-xl bg-gray-50 p-3 text-gray-900 dark:bg-gray-800 dark:text-white"
           />
           <div className="grid grid-cols-2 gap-2">
             <label className="block text-[11px] font-bold uppercase text-gray-500">
-              Бажана сума, ₴
+              {t('finance.desiredAmtUah')}
               <input
                 type="number"
                 value={newGoal.target}
@@ -1568,7 +1586,7 @@ export function Finance() {
               />
             </label>
             <label className="block text-[11px] font-bold uppercase text-gray-500">
-              Поточна сума, ₴
+              {t('finance.currentAmtUah')}
               <input
                 type="number"
                 value={newGoal.current}
@@ -1583,30 +1601,30 @@ export function Finance() {
             onChange={event => setNewGoal(current => ({ ...current, kind: event.target.value as SavingsGoal['kind'] }))}
             className="w-full rounded-xl bg-gray-50 p-3 text-gray-900 dark:bg-gray-800 dark:text-white"
           >
-            <option value="piggybank">Скарбничка</option>
-            <option value="reserve">Резерв</option>
-            <option value="cushion">Фінансова подушка</option>
+            <option value="piggybank">{t('finance.piggybankGroup')}</option>
+            <option value="reserve">{t('finance.reservesGroup')}</option>
+            <option value="cushion">{t('finance.cushionGroup')}</option>
           </select>
           <select
             value={newGoal.strategicLink}
             onChange={event => setNewGoal(current => ({ ...current, strategicLink: event.target.value }))}
             className="w-full rounded-xl bg-gray-50 p-3 text-gray-900 dark:bg-gray-800 dark:text-white"
           >
-            <option value="">Без стратегічної цілі</option>
+            <option value="">{t('finance.noStratGoal')}</option>
             {strategicGoals.map(goal => [
               <option key={goal.id} value={goal.id}>
-                Ціль: {goal.title}
+                {t('finance.goalPrefix', { title: goal.title })}
               </option>,
               ...goal.steps.map(step => (
                 <option key={step.id} value={`${goal.id}:${step.id}`}>
-                  ↳ Крок: {step.title}
+                  {t('finance.stepPrefix', { title: step.title })}
                 </option>
               )),
             ])}
           </select>
           <EmojiPicker value={newGoal.icon} onChange={icon => setNewGoal(current => ({ ...current, icon }))} />
           <button onClick={saveGoal} className="w-full rounded-xl bg-blue-600 py-3.5 font-bold text-white">
-            {editingSavingsGoal ? 'Зберегти зміни' : 'Створити показник'}
+            {editingSavingsGoal ? t('common.saveChanges') : t('finance.createIndicatorBtn')}
           </button>
           {editingSavingsGoal && (
             <button
@@ -1617,7 +1635,7 @@ export function Finance() {
               }}
               className="flex w-full items-center justify-center gap-1.5 py-1 text-xs font-bold text-rose-500"
             >
-              <Trash2 size={14} /> Видалити показник
+              <Trash2 size={14} /> {t('finance.deleteIndicatorBtn')}
             </button>
           )}
         </div>
@@ -1630,11 +1648,11 @@ export function Finance() {
           setCategoryOpen(false);
           setEditingCategory(null);
         }}
-        title={editingCategory ? 'Змінити категорію' : 'Нова бюджетна категорія'}
+        title={editingCategory ? t('finance.editCatTitle') : t('finance.newCatTitle')}
       >
         <div className="space-y-4">
           <div className="flex rounded-xl bg-gray-100 p-1 dark:bg-gray-700">
-            {([['expense', 'Витрати'], ['income', 'Доходи']] as const).map(([type, label]) => (
+            {([['expense', t('finance.filterExpense')], ['income', t('finance.filterIncome')]] as const).map(([type, label]) => (
               <button
                 key={type}
                 onClick={() => setNewCategory(current => ({ ...current, type }))}
@@ -1647,7 +1665,7 @@ export function Finance() {
           <input
             value={newCategory.name}
             onChange={event => setNewCategory(current => ({ ...current, name: event.target.value }))}
-            placeholder="Назва категорії"
+            placeholder={t('finance.catNamePh')}
             className="w-full rounded-xl bg-gray-50 p-3 text-gray-900 dark:bg-gray-800 dark:text-white"
           />
           <EmojiPicker value={newCategory.emoji} onChange={emoji => setNewCategory(current => ({ ...current, emoji }))} />
@@ -1655,11 +1673,11 @@ export function Finance() {
             type="number"
             value={newCategory.limit}
             onChange={event => setNewCategory(current => ({ ...current, limit: event.target.value }))}
-            placeholder={newCategory.type === 'expense' ? 'Місячний ліміт, ₴' : 'План доходу, ₴ (необов’язково)'}
+            placeholder={newCategory.type === 'expense' ? t('finance.monthlyLimitPh') : t('finance.incomePlanOptPh')}
             className="w-full rounded-xl bg-gray-50 p-3 text-gray-900 dark:bg-gray-800 dark:text-white"
           />
           <button onClick={saveCategory} className="w-full rounded-xl bg-blue-600 py-3.5 font-bold text-white">
-            {editingCategory ? 'Зберегти зміни' : 'Додати категорію'}
+            {editingCategory ? t('common.saveChanges') : t('finance.addCatBtn')}
           </button>
           {editingCategory && (
             <button
@@ -1670,22 +1688,22 @@ export function Finance() {
               }}
               className="flex w-full items-center justify-center gap-2 py-1 text-xs font-bold text-rose-500"
             >
-              <Trash2 size={14} /> Видалити категорію
+              <Trash2 size={14} /> {t('finance.deleteCatBtn')}
             </button>
           )}
         </div>
       </Modal>
 
       {/* Edit Monthly Targets Modal */}
-      <Modal isOpen={metricsOpen} onClose={() => setMetricsOpen(false)} title="Бажані місячні показники">
+      <Modal isOpen={metricsOpen} onClose={() => setMetricsOpen(false)} title={t('finance.monthlyTargetsTitle')}>
         <div className="space-y-4">
           <p className="rounded-xl bg-blue-50 p-3 text-xs text-blue-700 dark:bg-blue-900/20 dark:text-blue-300">
-            Встановіть бажані фінансові орієнтири, щоб система відстежувала план доходу, ліміт витрат та суму заощаджень.
+            {t('finance.monthlyTargetsHint')}
           </p>
           {([
-            ['income', 'Бажаний дохід на місяць, ₴'],
-            ['expenseLimit', 'Ліміт витрат на місяць, ₴'],
-            ['savingsTarget', 'Бажана сума заощаджень, ₴'],
+            ['income', t('finance.desiredIncomeLabel')],
+            ['expenseLimit', t('finance.monthlyLimitLabel')],
+            ['savingsTarget', t('finance.desiredSavingsLabel')],
           ] as const).map(([key, label]) => (
             <label key={key} className="block text-xs font-bold uppercase tracking-wider text-gray-500">
               {label}
@@ -1698,20 +1716,23 @@ export function Finance() {
             </label>
           ))}
           <button onClick={saveMetrics} className="w-full rounded-xl bg-blue-600 py-3.5 font-bold text-white">
-            Зберегти показники
+            {t('finance.saveTargetsBtn')}
           </button>
         </div>
       </Modal>
 
       {/* Quick Add / Subtract Funds Modal */}
-      <Modal isOpen={!!fundGoal} onClose={() => setFundGoal(null)} title="Зміна суми показника">
+      <Modal isOpen={!!fundGoal} onClose={() => setFundGoal(null)} title={t('finance.changeFundTitle')}>
         <div className="space-y-4">
           <div className="rounded-xl bg-gray-50 p-3 dark:bg-gray-800">
             <p className="text-sm font-bold text-gray-900 dark:text-white">
               {fundGoal?.icon} {fundGoal?.title}
             </p>
             <p className="mt-1 text-xs text-gray-500">
-              Зараз: ₴{(fundGoal?.current || 0).toLocaleString('uk')} · Бажана сума: ₴{(fundGoal?.target || 0).toLocaleString('uk')}
+              {t('finance.nowAndTarget', {
+                current: formatMoney(fundGoal?.current || 0, 'UAH', language),
+                target: formatMoney(fundGoal?.target || 0, 'UAH', language),
+              })}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -1722,7 +1743,7 @@ export function Finance() {
                 onClick={() => setFundAmount(String(preset))}
                 className="rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-600 dark:bg-blue-900/25 dark:text-blue-300"
               >
-                +₴{preset.toLocaleString('uk')}
+                +₴{preset.toLocaleString(intlLocale)}
               </button>
             ))}
           </div>
@@ -1731,7 +1752,7 @@ export function Finance() {
             min="1"
             value={fundAmount}
             onChange={event => setFundAmount(event.target.value)}
-            placeholder="Введіть суму, ₴"
+            placeholder={t('finance.enterAmtPh')}
             className="w-full rounded-xl bg-gray-50 p-3 text-gray-900 dark:bg-gray-800 dark:text-white"
           />
           <div className="grid grid-cols-2 gap-2">
@@ -1739,64 +1760,64 @@ export function Finance() {
               onClick={() => addFunds(-1)}
               className="flex items-center justify-center gap-1.5 rounded-xl bg-rose-50 py-3 text-sm font-bold text-rose-600 hover:bg-rose-100 dark:bg-rose-900/25 dark:text-rose-300"
             >
-              <Minus size={15} /> Зняти
+              <Minus size={15} /> {t('finance.withdrawBtn')}
             </button>
             <button
               onClick={() => addFunds(1)}
               className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white hover:bg-emerald-700"
             >
-              <Plus size={15} /> Поповнити
+              <Plus size={15} /> {t('finance.depositBtn')}
             </button>
           </div>
         </div>
       </Modal>
 
       {/* Transfer / Redirect Funds Modal */}
-      <Modal isOpen={transferOpen} onClose={() => setTransferOpen(false)} title="Перенаправити кошти у резерв">
+      <Modal isOpen={transferOpen} onClose={() => setTransferOpen(false)} title={t('finance.redirectModalTitle')}>
         <div className="space-y-4">
           <p className="rounded-xl bg-emerald-50 p-3 text-xs text-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-300">
-            Переміщуйте кошти між вільним балансом, резервами, скарбничкою та фінансовою подушкою.
+            {t('finance.redirectModalHint')}
           </p>
           <label className="block text-xs font-bold uppercase tracking-wider text-gray-500">
-            Звідки
+            {t('finance.fromSource')}
             <select
               value={transferForm.fromId}
               onChange={e => setTransferForm(f => ({ ...f, fromId: e.target.value }))}
               className="mt-1.5 w-full rounded-xl bg-gray-50 p-3 text-sm font-normal text-gray-900 dark:bg-gray-800 dark:text-white"
             >
-              <option value="balance">💳 Вільний баланс ({formatMoney(currencyBalances.UAH, 'UAH')})</option>
+              <option value="balance">{t('finance.freeBalanceOpt', { amount: formatMoney(currencyBalances.UAH, 'UAH', language) })}</option>
               {savingsGoals.map(g => (
                 <option key={g.id} value={g.id}>
-                  {g.icon} {g.title} (₴{g.current.toLocaleString('uk')})
+                  {g.icon} {g.title} ({formatMoney(g.current, 'UAH', language)})
                 </option>
               ))}
             </select>
           </label>
 
           <label className="block text-xs font-bold uppercase tracking-wider text-gray-500">
-            Куди
+            {t('finance.toDest')}
             <select
               value={transferForm.toId}
               onChange={e => setTransferForm(f => ({ ...f, toId: e.target.value }))}
               className="mt-1.5 w-full rounded-xl bg-gray-50 p-3 text-sm font-normal text-gray-900 dark:bg-gray-800 dark:text-white"
             >
-              <option value="balance">💳 Вільний баланс ({formatMoney(currencyBalances.UAH, 'UAH')})</option>
+              <option value="balance">{t('finance.freeBalanceOpt', { amount: formatMoney(currencyBalances.UAH, 'UAH', language) })}</option>
               {savingsGoals.map(g => (
                 <option key={g.id} value={g.id}>
-                  {g.icon} {g.title} (₴{g.current.toLocaleString('uk')} / ₴{g.target.toLocaleString('uk')})
+                  {g.icon} {g.title} ({formatMoney(g.current, 'UAH', language)} / {formatMoney(g.target, 'UAH', language)})
                 </option>
               ))}
             </select>
           </label>
 
           <label className="block text-xs font-bold uppercase tracking-wider text-gray-500">
-            Сума переказу, ₴
+            {t('finance.transferAmtUah')}
             <input
               type="number"
               min="1"
               value={transferForm.amount}
               onChange={e => setTransferForm(f => ({ ...f, amount: e.target.value }))}
-              placeholder="Напр. 2500"
+              placeholder={t('finance.amtExamplePh')}
               className="mt-1.5 w-full rounded-xl bg-gray-50 p-3 text-sm font-normal text-gray-900 dark:bg-gray-800 dark:text-white"
             />
           </label>
@@ -1804,7 +1825,7 @@ export function Finance() {
           <input
             value={transferForm.note}
             onChange={e => setTransferForm(f => ({ ...f, note: e.target.value }))}
-            placeholder="Коментар (необов’язково)"
+            placeholder={t('finance.noteOptPh')}
             className="w-full rounded-xl bg-gray-50 p-3 text-sm text-gray-900 dark:bg-gray-800 dark:text-white"
           />
 
@@ -1813,7 +1834,7 @@ export function Finance() {
             disabled={!transferForm.amount || Number(transferForm.amount) <= 0 || transferForm.fromId === transferForm.toId}
             className="w-full rounded-xl bg-emerald-600 py-3.5 font-bold text-white disabled:opacity-40"
           >
-            Перенаправити кошти
+            {t('finance.redirectFundsBtn')}
           </button>
         </div>
       </Modal>
@@ -1821,11 +1842,11 @@ export function Finance() {
       <AIAssistantModal isOpen={receiptOpen} onClose={() => setReceiptOpen(false)} initialTab="receipt" />
       <StatementImportModal isOpen={importOpen} onClose={() => setImportOpen(false)} />
 
-      <Modal isOpen={aiFinOpen} onClose={() => setAiFinOpen(false)} title="ШІ-оптимізація бюджету" size="lg">
+      <Modal isOpen={aiFinOpen} onClose={() => setAiFinOpen(false)} title={t('finance.aiBudgetModalTitle')} size="lg">
         {aiFinLoading ? (
           <div className="flex flex-col items-center justify-center py-8 text-center">
             <Loader2 size={28} className="animate-spin text-indigo-600" />
-            <p className="mt-3 text-sm font-semibold text-gray-600 dark:text-gray-300">ШІ аналізує категорії та витрати...</p>
+            <p className="mt-3 text-sm font-semibold text-gray-600 dark:text-gray-300">{t('finance.aiAnalyzingFin')}</p>
           </div>
         ) : aiFinError ? (
           <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs leading-relaxed text-rose-600 dark:border-rose-900/40 dark:bg-rose-900/20 dark:text-rose-400">
@@ -1839,7 +1860,7 @@ export function Finance() {
 
             {aiFinResult.tips.length > 0 && (
               <div className="space-y-1.5">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Рекомендації</p>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">{t('finance.aiTipsHeading')}</p>
                 {aiFinResult.tips.map((tip, i) => (
                   <p key={i} className="rounded-xl bg-gray-50 px-3 py-2 text-xs text-gray-700 dark:bg-gray-800 dark:text-gray-300">
                     • {tip}
@@ -1850,16 +1871,16 @@ export function Finance() {
 
             {aiFinResult.limitSuggestions.length > 0 && (
               <div className="space-y-2">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Запропоновані ліміти категорій</p>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">{t('finance.aiLimitsHeading')}</p>
                 {aiFinResult.limitSuggestions.map((s, i) => {
                   const cat = budgetCategories.find(c => c.id === s.categoryId);
                   return (
                     <div key={i} className="rounded-xl border border-gray-100 bg-white p-3 dark:border-gray-700 dark:bg-gray-800">
                       <div className="flex items-center justify-between gap-2">
                         <div>
-                          <p className="text-xs font-bold text-gray-900 dark:text-white">{s.categoryName}</p>
+                          <p className="text-xs font-bold text-gray-900 dark:text-white">{translateBuiltInCategory(s.categoryName, t)}</p>
                           <p className="text-[11px] text-gray-400">
-                            Було: ₴{s.currentLimit.toLocaleString('uk')} → Стане: <b className="text-emerald-600">₴{s.recommendedLimit.toLocaleString('uk')}</b>
+                            {t('finance.wasLimit')} ₴{s.currentLimit.toLocaleString(intlLocale)} → {t('finance.willBeLimit')} <b className="text-emerald-600">₴{s.recommendedLimit.toLocaleString(intlLocale)}</b>
                           </p>
                         </div>
                         {cat && (
@@ -1867,11 +1888,11 @@ export function Finance() {
                             type="button"
                             onClick={() => {
                               updateBudgetCategory({ ...cat, limit: Math.max(0, Math.round(s.recommendedLimit)) });
-                              toast.success(`Ліміт «${cat.name}» оновлено`);
+                              toast.success(t('finance.limitUpdatedToast', { name: translateBuiltInCategory(cat.name, t) }));
                             }}
                             className="flex shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700"
                           >
-                            <Check size={12} /> Застосувати
+                            <Check size={12} /> {t('finance.applyBtn')}
                           </button>
                         )}
                       </div>
@@ -1909,6 +1930,8 @@ function FundGroup({
   onFund,
   onEdit,
   onTransfer,
+  t,
+  intlLocale,
 }: {
   title: string;
   icon: React.ReactNode;
@@ -1918,6 +1941,8 @@ function FundGroup({
   onFund: (goal: SavingsGoal) => void;
   onEdit: (goal: SavingsGoal) => void;
   onTransfer: (goal: SavingsGoal) => void;
+  t: TranslateFn;
+  intlLocale: string;
 }) {
   const total = goals.reduce((sum, goal) => sum + goal.current, 0);
   const target = goals.reduce((sum, goal) => sum + goal.target, 0);
@@ -1929,7 +1954,10 @@ function FundGroup({
         <div className="flex-1">
           <p className="text-sm font-bold text-gray-900 dark:text-white">{title}</p>
           <p className="text-xs text-gray-400">
-            ₴{total.toLocaleString('uk')} з ₴{target.toLocaleString('uk')}
+            {t('finance.ofLimit', {
+              spent: `₴${total.toLocaleString(intlLocale)}`,
+              limit: `₴${target.toLocaleString(intlLocale)}`,
+            })}
           </p>
         </div>
         <ChevronDown size={17} className={`text-gray-400 transition-transform ${open ? 'rotate-180' : ''}`} />
@@ -1937,7 +1965,7 @@ function FundGroup({
       {open && (
         <div className="space-y-2 border-t border-gray-100 p-3 dark:border-gray-700">
           {goals.length === 0 ? (
-            <p className="py-3 text-center text-xs text-gray-400">Показників ще немає</p>
+            <p className="py-3 text-center text-xs text-gray-400">{t('finance.noIndicatorsYet')}</p>
           ) : (
             goals.map(goal => {
               const pct = goal.target > 0 ? Math.min(100, Math.round((goal.current / goal.target) * 100)) : 0;
@@ -1948,26 +1976,26 @@ function FundGroup({
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-bold text-gray-900 dark:text-white">{goal.title}</p>
                       <p className="text-[10px] text-gray-500">
-                        ₴{goal.current.toLocaleString('uk')} / ₴{goal.target.toLocaleString('uk')} ({pct}%)
+                        ₴{goal.current.toLocaleString(intlLocale)} / ₴{goal.target.toLocaleString(intlLocale)} ({pct}%)
                       </p>
                     </div>
                     <button
                       onClick={() => onFund(goal)}
-                      title="Змінити суму"
+                      title={t('finance.changeAmtAria')}
                       className="rounded-lg bg-emerald-50 p-1.5 text-emerald-600 hover:bg-emerald-100 dark:bg-emerald-900/25 dark:text-emerald-300"
                     >
                       <Wallet size={14} />
                     </button>
                     <button
                       onClick={() => onTransfer(goal)}
-                      title="Перенаправити кошти"
+                      title={t('finance.redirectFundsBtn')}
                       className="rounded-lg bg-blue-50 p-1.5 text-blue-600 hover:bg-blue-100 dark:bg-blue-900/25 dark:text-blue-300"
                     >
                       <ArrowLeftRight size={14} />
                     </button>
                     <button
                       onClick={() => onEdit(goal)}
-                      title="Редагувати ціль"
+                      title={t('finance.editGoalAria')}
                       className="rounded-lg bg-white p-1.5 text-gray-500 hover:text-gray-800 dark:bg-gray-700 dark:text-gray-300"
                     >
                       <Pencil size={14} />

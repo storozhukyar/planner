@@ -21,6 +21,7 @@ import {
   type Task,
 } from '../context/AppContext';
 import { useLanguage } from '../i18n/LanguageContext';
+import { translateRiskLevel } from '../i18n/helpers';
 import { useNavigate } from 'react-router';
 import { Watermark } from '../components/Watermark';
 import { toDateStr } from '../utils/date';
@@ -30,10 +31,10 @@ import { generateDaySummaryNote } from '../ai/nexosAi';
 // ── Pomodoro Timer ────────────────────────────────────────────────────────────
 type PomodoroPhase = 'focus' | 'shortBreak' | 'longBreak';
 
-const POMODORO_PRESETS: { label: string; focus: number; short: number; long: number }[] = [
-  { label: '25/5 Класика', focus: 25, short: 5, long: 15 },
-  { label: '50/10 Глибока', focus: 50, short: 10, long: 20 },
-  { label: '15/3 Спринт', focus: 15, short: 3, long: 10 },
+const POMODORO_PRESETS: { labelKey: string; focus: number; short: number; long: number }[] = [
+  { labelKey: 'dash.presetClassicShort', focus: 25, short: 5, long: 15 },
+  { labelKey: 'dash.presetDeepShort', focus: 50, short: 10, long: 20 },
+  { labelKey: 'dash.presetSprintShort', focus: 15, short: 3, long: 10 },
 ];
 
 function playPomodoroChime() {
@@ -100,7 +101,7 @@ function FocusTimer() {
       setSeconds(phaseDurationSeconds(nextPhase, settings));
       setRunning(Boolean(settings.autoStartBreak));
       if (completedFocus) {
-        toast.success(isLong ? 'Фокус-блок завершено! Час на довгу перерву 🌿' : 'Фокус-блок завершено! Коротка перерва ☕');
+        toast.success(isLong ? t('dash.focusDoneLongToast') : t('dash.focusDoneShortToast'));
       }
     } else {
       if (completedFocus) playPomodoroChime();
@@ -108,7 +109,7 @@ function FocusTimer() {
       setSeconds(phaseDurationSeconds('focus', settings));
       setRunning(Boolean(settings.autoStartBreak));
       if (completedFocus) {
-        toast.info('Перерва завершилась — повертаємось до фокусу 🎯');
+        toast.info(t('dash.breakOverToast'));
       }
     }
   };
@@ -144,7 +145,7 @@ function FocusTimer() {
   const pct = total > 0 ? ((total - seconds) / total) * 100 : 0;
   const R = 36; const C = 2 * Math.PI * R;
   const fmt = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-  const phaseLabel = phase === 'focus' ? 'фокус' : phase === 'shortBreak' ? 'перерва' : 'довга';
+  const phaseLabel = phase === 'focus' ? t('dash.phaseFocusShort') : phase === 'shortBreak' ? t('dash.phaseBreakShort') : t('dash.phaseLongShort');
   const strokeColor = phase === 'focus' ? '#2563eb' : phase === 'shortBreak' ? '#10b981' : '#8b5cf6';
 
   return (
@@ -153,13 +154,13 @@ function FocusTimer() {
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Brain size={16} className="text-blue-600" />
-          <h3 className="text-sm font-bold text-gray-900 dark:text-white">Помодоро-таймер</h3>
+          <h3 className="text-sm font-bold text-gray-900 dark:text-white">{t('dash.pomodoroCardTitle')}</h3>
           <HelpTip
-            title="Таймер Помодоро"
-            description="Налаштовуйте тривалість фокус-сесій, короткої та довгої перерви під ваш ритм роботи."
+            title={t('dash.pomodoroCardTitle')}
+            description={t('dash.pomodoroHelpDesc')}
             tips={[
-              'Оберіть пресет (25/5, 50/10, 15/3) або вкажіть власний час у налаштуваннях.',
-              'Після заданої кількості циклів автоматично вмикається довга перерва.',
+              t('dash.pomodoroTip1'),
+              t('dash.pomodoroTip2'),
             ]}
           />
         </div>
@@ -167,8 +168,8 @@ function FocusTimer() {
           type="button"
           onClick={() => { setDraft(settings); setSettingsOpen(true); }}
           className="flex min-h-[44px] sm:min-h-[34px] items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-900/50 dark:bg-blue-900/30 dark:text-blue-300"
-          title="Налаштування Помодоро"
-          aria-label="Налаштування Помодоро"
+          title={t('dash.pomodoroSettingsTitle')}
+          aria-label={t('dash.pomodoroSettingsTitle')}
         >
           <SlidersHorizontal size={14} />
           <span>{t('pomodoro.settings')}</span>
@@ -190,10 +191,10 @@ function FocusTimer() {
         <div className="flex-1 min-w-0">
           <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-2">
             {phase === 'focus'
-              ? `Сесій сьогодні: ${todayLog?.completedSessions || 0} (${todayLog?.focusMinutes || 0} хв)`
+              ? t('dash.sessionsToday', { count: todayLog?.completedSessions || 0, min: todayLog?.focusMinutes || 0 })
               : phase === 'shortBreak'
-                ? `Коротка перерва (${settings.shortBreakMinutes} хв) ☕`
-                : `Довга перерва (${settings.longBreakMinutes} хв) 🌿`}
+                ? t('dash.shortBreakInfo', { min: settings.shortBreakMinutes })
+                : t('dash.longBreakInfo', { min: settings.longBreakMinutes })}
           </p>
 
           <div className="flex gap-1.5 mb-2.5 flex-wrap">
@@ -201,7 +202,7 @@ function FocusTimer() {
               const active = settings.focusMinutes === p.focus && settings.shortBreakMinutes === p.short;
               return (
                 <button
-                  key={p.label}
+                  key={p.labelKey}
                   type="button"
                   onClick={() => applyPreset(p.focus, p.short, p.long)}
                   className={`min-h-[36px] sm:min-h-[28px] rounded-xl px-2.5 py-1 text-[11px] font-bold transition-colors ${
@@ -221,25 +222,25 @@ function FocusTimer() {
               onClick={() => setRunning(r => !r)}
               className="flex min-h-[40px] sm:min-h-[34px] items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 text-white rounded-xl text-xs font-bold hover:bg-blue-700 transition-colors"
             >
-              {running ? <Pause size={13} /> : <Play size={13} />} {running ? 'Пауза' : 'Старт'}
+              {running ? <Pause size={13} /> : <Play size={13} />} {running ? t('dash.pauseBtn') : t('dash.startBtn')}
             </button>
             <button
               onClick={() => { setRunning(false); setPhase('focus'); setSeconds(settings.focusMinutes * 60); }}
               className="w-10 h-10 sm:w-8 sm:h-8 rounded-xl bg-gray-100 dark:bg-gray-700 text-gray-500 flex items-center justify-center hover:bg-gray-200 transition-colors"
-              aria-label="Скинути таймер"
-              title="Скинути"
+              aria-label={t('dash.resetTimerAria')}
+              title={t('common.reset')}
             >
               <RotateCcw size={14} />
             </button>
             <button
               onClick={() => { setRunning(false); advancePhase(false); }}
               className="w-10 h-10 sm:w-8 sm:h-8 rounded-xl bg-gray-100 dark:bg-gray-700 text-gray-500 flex items-center justify-center hover:bg-gray-200 transition-colors"
-              aria-label="Наступна фаза"
-              title="Перемкнути фазу"
+              aria-label={t('dash.nextPhaseAria')}
+              title={t('dash.nextPhaseAria')}
             >
               <SkipForward size={14} />
             </button>
-            <div className="flex items-center gap-1 ml-auto" title={`Цикл ${cycleCount % settings.cyclesBeforeLongBreak} з ${settings.cyclesBeforeLongBreak}`}>
+            <div className="flex items-center gap-1 ml-auto" title={t('dash.cycleLabel', { current: cycleCount % settings.cyclesBeforeLongBreak, total: settings.cyclesBeforeLongBreak })}>
               {Array.from({ length: Math.max(1, settings.cyclesBeforeLongBreak) }).map((_, i) => (
                 <div
                   key={i}
@@ -255,24 +256,24 @@ function FocusTimer() {
         </div>
       </div>
 
-      <Modal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} title="Налаштування Помодоро">
+      <Modal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} title={t('dash.pomodoroSettingsTitle')}>
         <div className="space-y-4">
           <div className="grid grid-cols-3 gap-2">
             {POMODORO_PRESETS.map(p => (
               <button
-                key={p.label}
+                key={p.labelKey}
                 type="button"
                 onClick={() => setDraft(d => ({ ...d, focusMinutes: p.focus, shortBreakMinutes: p.short, longBreakMinutes: p.long }))}
                 className="min-h-[44px] rounded-xl border border-gray-200 bg-gray-50 p-2 text-center text-[11px] font-bold hover:border-blue-400 dark:border-gray-700 dark:bg-gray-800"
               >
-                {p.label}
+                {t(p.labelKey)}
               </button>
             ))}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <label className="text-xs font-bold text-gray-500">
-              Фокус (хв)
+              {t('dash.workMin')}
               <input
                 type="number"
                 min={5}
@@ -283,7 +284,7 @@ function FocusTimer() {
               />
             </label>
             <label className="text-xs font-bold text-gray-500">
-              Коротка перерва (хв)
+              {t('dash.shortBreakMin')}
               <input
                 type="number"
                 min={1}
@@ -294,7 +295,7 @@ function FocusTimer() {
               />
             </label>
             <label className="text-xs font-bold text-gray-500">
-              Довга перерва (хв)
+              {t('dash.longBreakMin')}
               <input
                 type="number"
                 min={5}
@@ -305,7 +306,7 @@ function FocusTimer() {
               />
             </label>
             <label className="text-xs font-bold text-gray-500">
-              Циклів до довгої перерви
+              {t('dash.cyclesBeforeLong')}
               <input
                 type="number"
                 min={2}
@@ -319,8 +320,8 @@ function FocusTimer() {
 
           <label className="flex cursor-pointer items-center justify-between rounded-2xl border border-gray-100 bg-gray-50 p-3 dark:border-gray-700 dark:bg-gray-800">
             <div>
-              <p className="text-xs font-bold text-gray-900 dark:text-white">Автостарт наступної фази</p>
-              <p className="text-[11px] text-gray-500">Автоматично запускати перерву або фокус після завершення</p>
+              <p className="text-xs font-bold text-gray-900 dark:text-white">{t('dash.autoStartNextLabel')}</p>
+              <p className="text-[11px] text-gray-500">{t('dash.autoStartNextDesc')}</p>
             </div>
             <input
               type="checkbox"
@@ -337,11 +338,11 @@ function FocusTimer() {
               setPhase('focus');
               setSeconds(draft.focusMinutes * 60);
               setSettingsOpen(false);
-              toast.success('Налаштування Помодоро збережено');
+              toast.success(t('dash.pomodoroSavedToast'));
             }}
             className="w-full rounded-xl bg-blue-600 py-3 text-sm font-bold text-white hover:bg-blue-700"
           >
-            Зберегти налаштування
+            {t('dash.saveSettingsBtn')}
           </button>
         </div>
       </Modal>
@@ -350,11 +351,11 @@ function FocusTimer() {
 }
 
 // ── Risk Widget ───────────────────────────────────────────────────────────────
-const RISK_CONFIG: Record<RiskLevel, { color: string; bg: string; label: string; icon: ReactNode }> = {
-  low:      { color: 'text-emerald-600', bg: 'bg-emerald-50 dark:bg-emerald-900/10 border-emerald-200 dark:border-emerald-900/30', label: 'Низький ризик', icon: <ShieldAlert size={16} /> },
-  medium:   { color: 'text-amber-600',   bg: 'bg-amber-50 dark:bg-amber-900/10 border-amber-200 dark:border-amber-900/30',       label: 'Середній ризик', icon: <AlertTriangle size={16} /> },
-  high:     { color: 'text-orange-600',  bg: 'bg-orange-50 dark:bg-orange-900/10 border-orange-200 dark:border-orange-900/30',   label: 'Високий ризик', icon: <AlertTriangle size={16} /> },
-  critical: { color: 'text-rose-600',    bg: 'bg-rose-50 dark:bg-rose-900/10 border-rose-200 dark:border-rose-900/30',           label: 'Критичний ризик', icon: <AlertTriangle size={16} /> },
+const RISK_STYLES: Record<RiskLevel, { color: string; bg: string; icon: ReactNode }> = {
+  low:      { color: 'text-emerald-600', bg: 'bg-emerald-50 dark:bg-emerald-900/10 border-emerald-200 dark:border-emerald-900/30', icon: <ShieldAlert size={16} /> },
+  medium:   { color: 'text-amber-600',   bg: 'bg-amber-50 dark:bg-amber-900/10 border-amber-200 dark:border-amber-900/30',       icon: <AlertTriangle size={16} /> },
+  high:     { color: 'text-orange-600',  bg: 'bg-orange-50 dark:bg-orange-900/10 border-orange-200 dark:border-orange-900/30',   icon: <AlertTriangle size={16} /> },
+  critical: { color: 'text-rose-600',    bg: 'bg-rose-50 dark:bg-rose-900/10 border-rose-200 dark:border-rose-900/30',           icon: <AlertTriangle size={16} /> },
 };
 
 const BAR_COLORS: Record<RiskLevel, string> = {
@@ -372,7 +373,7 @@ export function Dashboard() {
     pomodoroLogs, dayNotes, addDayNote, removeDayNote, upsertDailySummaryNote,
   } = useAppContext();
 
-  const { dateLocale } = useLanguage();
+  const { t, dateLocale } = useLanguage();
   const navigate = useNavigate();
   const today = format(new Date(), 'EEEE, d MMMM', { locale: dateLocale });
 
@@ -414,7 +415,7 @@ export function Dashboard() {
   const cushionMonths = totalExpenses > 0 && cushionGoal
     ? (cushionGoal.current / totalExpenses).toFixed(1)
     : '0';
-  const formatK = (n: number) => n >= 1000 ? `₴${(n / 1000).toFixed(1).replace(/\.0$/, '')}к` : `₴${Math.round(n)}`;
+  const formatK = (n: number) => n >= 1000 ? `₴${(n / 1000).toFixed(1).replace(/\.0$/, '')}${t('dash.thousandSuffix')}` : `₴${Math.round(n)}`;
 
   const todayAiSummary = dayNotes.find(n => n.date === todayStr && n.source === 'ai-summary');
   const recentNotes = dayNotes.filter(n => !(n.date === todayStr && n.source === 'ai-summary')).slice(0, 4);
@@ -441,10 +442,10 @@ export function Dashboard() {
         source: 'ai-summary',
         autoGenerated: silent,
       });
-      if (!silent) toast.success('Підсумок дня сформовано і додано в контекст ШІ');
+      if (!silent) toast.success(t('dash.summarySavedAiToast'));
     } catch (err) {
       if (!silent) {
-        toast.error(err instanceof Error ? err.message : 'Не вдалося сформувати підсумок дня');
+        toast.error(err instanceof Error ? err.message : t('dash.summaryErrToast'));
       }
     } finally {
       if (!silent) setSummaryLoading(false);
@@ -485,20 +486,21 @@ export function Dashboard() {
   }, [userProfile.autoDaySummary, todayStr, dayNotes.length]);
 
   const kpiItems = [
-    { label: 'Ефективність', value: `${efficiency}%`, color: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20 dark:text-emerald-400', info: 'Ефективність виконання', desc: 'Відсоток виконаних задач із запланованих на сьогодні. Ціль: >80%.' },
-    { label: 'Глибока робота', value: `${deepWorkToday} год`, color: 'bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-400', info: 'Глибока робота', desc: 'Час виконаних сьогодні задач тривалістю від 60 хвилин (довгі блоки без відволікань).' },
-    { label: 'Серія', value: `${maxStreak}д`, color: 'bg-amber-50 text-amber-600 dark:bg-amber-900/20 dark:text-amber-400', info: 'Безперервна серія', desc: `Максимальна кількість днів безперервного виконання звичок. Рекорд: ${maxStreak} днів.` },
-    { label: 'Звички', value: `${habitsCompleted}/${habits.length}`, color: 'bg-purple-50 text-purple-600 dark:bg-purple-900/20 dark:text-purple-400', info: 'Звички сьогодні', desc: 'Кількість виконаних звичок сьогодні. Виконайте всі, щоб зберегти серію.' },
+    { label: t('dashboard.efficiency'), value: `${efficiency}%`, color: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20 dark:text-emerald-400', info: t('dashboard.efficiency'), desc: t('dash.kpiEffDesc') },
+    { label: t('dashboard.deep_work'), value: `${deepWorkToday} ${t('dash.hoursShort')}`, color: 'bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-400', info: t('dashboard.deep_work'), desc: t('dash.kpiDeepWorkDesc') },
+    { label: t('dashboard.streak'), value: `${maxStreak}${t('common.daysShort')}`, color: 'bg-amber-50 text-amber-600 dark:bg-amber-900/20 dark:text-amber-400', info: t('dashboard.streak'), desc: t('dash.kpiStreakDesc', { days: maxStreak }) },
+    { label: t('dashboard.habits'), value: `${habitsCompleted}/${habits.length}`, color: 'bg-purple-50 text-purple-600 dark:bg-purple-900/20 dark:text-purple-400', info: t('dashboard.habits'), desc: t('dash.kpiHabitsDesc') },
   ];
 
   const QUICK_ACTIONS = [
-    { icon: '➕', label: 'Задача',    action: () => setAddTaskModal(true),   color: 'bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300' },
-    { icon: '💸', label: 'Витрата',  action: () => navigate('/finance'),    color: 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-300' },
-    { icon: '🎯', label: 'Ціль',     action: () => navigate('/strategy'),   color: 'bg-purple-50 dark:bg-purple-900/20 text-purple-700 dark:text-purple-300' },
-    { icon: '📊', label: 'Аналітика',action: () => navigate('/analytics'),  color: 'bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300' },
+    { icon: '➕', label: t('quickCreate.task'),     action: () => setAddTaskModal(true),   color: 'bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300' },
+    { icon: '💸', label: t('dash.quickExpense'),   action: () => navigate('/finance'),    color: 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-300' },
+    { icon: '🎯', label: t('quickCreate.goal'),     action: () => navigate('/strategy'),   color: 'bg-purple-50 dark:bg-purple-900/20 text-purple-700 dark:text-purple-300' },
+    { icon: '📊', label: t('nav.analytics'),       action: () => navigate('/analytics'),  color: 'bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300' },
   ];
 
-  const riskCfg = RISK_CONFIG[riskScore.level];
+  const riskCfg = RISK_STYLES[riskScore.level];
+  const riskLabel = translateRiskLevel(riskScore.level, t);
 
   const handleAddTask = () => {
     if (!newTask.title.trim()) return;
@@ -564,14 +566,14 @@ export function Dashboard() {
           <p className="text-sm font-medium text-gray-500 dark:text-gray-400 capitalize mb-0.5">{today}</p>
           <div className="flex items-center gap-2">
             <h1 className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white tracking-tight truncate">
-              Привіт, {userProfile.firstName} 👋
+              {t('dashboard.greeting')}, {userProfile.firstName} 👋
             </h1>
             <HelpTip
-              title="Головний Дашборд"
-              description="Ваш операційний центр дня: тут зібрані сьогоднішні задачі, звички, Помодоро-таймер, рівень ризику та фінансовий зріз."
+              title={t('dash.mainHelpTitle')}
+              description={t('dash.mainHelpDesc')}
               tips={[
-                'Натискайте «?» біля будь-якого блоку для швидкої довідки.',
-                'Кнопка «+» відкриває швидке створення, керування днем, ШІ-асистента та розділ відгуків і пропозицій.',
+                t('dash.mainHelpTip1'),
+                t('dash.mainHelpTip2'),
               ]}
             />
           </div>
@@ -580,7 +582,7 @@ export function Dashboard() {
           <button
             onClick={() => navigate('/notifications')}
             className="w-10 h-10 rounded-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 flex items-center justify-center text-gray-600 dark:text-gray-300 relative shadow-sm hover:scale-105 transition-transform"
-            aria-label="Сповіщення"
+            aria-label={t('notif.title')}
           >
             <Bell size={19} />
             {unreadCount > 0 && (
@@ -592,10 +594,10 @@ export function Dashboard() {
           <button
             onClick={() => navigate('/settings')}
             className="w-10 h-10 rounded-full overflow-hidden border-2 border-blue-200 dark:border-blue-900 shadow-sm hover:ring-2 hover:ring-blue-500 transition-all"
-            aria-label="Профіль і налаштування"
+            aria-label={`${t('settings.profile')} & ${t('settings.title')}`}
           >
             {userProfile.avatar ? (
-              <img src={userProfile.avatar} alt="Аватар" className="w-full h-full object-cover" />
+              <img src={userProfile.avatar} alt={t('settings.avatar')} className="w-full h-full object-cover" />
             ) : (
               <div className="w-full h-full bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white font-bold text-sm">
                 {userProfile.firstName.charAt(0)}
@@ -620,7 +622,7 @@ export function Dashboard() {
               </div>
               <div className="flex-1">
                 <div className="flex items-center justify-between mb-1">
-                  <span className={`text-xs font-bold uppercase tracking-wider ${riskCfg.color}`}>{riskCfg.label}</span>
+                  <span className={`text-xs font-bold uppercase tracking-wider ${riskCfg.color}`}>{riskLabel}</span>
                   <span className={`text-sm font-black ${riskCfg.color}`}>{riskScore.total}/100</span>
                 </div>
                 <div className="h-1.5 bg-white/50 dark:bg-black/20 rounded-full overflow-hidden">
@@ -639,24 +641,24 @@ export function Dashboard() {
             ))}
           </div>
 
-          {/* Today Tasks — Фокус на сьогодні */}
+          {/* Today Tasks */}
           <section>
             <div className="flex justify-between items-center mb-3">
               <div className="flex items-center gap-2">
                 <div>
-                  <h2 className="text-base font-bold text-gray-900 dark:text-white">Фокус на сьогодні</h2>
-                  <p className="text-[11px] text-gray-400 mt-0.5">{completedCount} з {todayTasks.length} виконано</p>
+                  <h2 className="text-base font-bold text-gray-900 dark:text-white">{t('dashboard.focus_today')}</h2>
+                  <p className="text-[11px] text-gray-400 mt-0.5">{t('dash.todayDoneOf', { done: completedCount, total: todayTasks.length })}</p>
                 </div>
                 <HelpTip
-                  title="Фокус на сьогодні"
-                  description="Список задач на поточний день із вказанням години початку та дедлайну."
+                  title={t('dashboard.focus_today')}
+                  description={t('dash.focusHelpDesc')}
                   tips={[
-                    'При створенні задачі вказуйте годину початку й дедлайн (дату та час).',
-                    'Натисніть на задачу, щоб змінити її час, дедлайн або видалити.',
+                    t('dash.focusTip1'),
+                    t('dash.focusTip2'),
                   ]}
                 />
               </div>
-              <button onClick={() => setAddTaskModal(true)} className="w-8 h-8 rounded-full bg-blue-50 dark:bg-blue-900/20 text-blue-600 flex items-center justify-center hover:bg-blue-100 transition-colors" aria-label="Додати задачу">
+              <button onClick={() => setAddTaskModal(true)} className="w-8 h-8 rounded-full bg-blue-50 dark:bg-blue-900/20 text-blue-600 flex items-center justify-center hover:bg-blue-100 transition-colors" aria-label={t('quickCreate.addTask')}>
                 <Plus size={18} />
               </button>
             </div>
@@ -666,8 +668,8 @@ export function Dashboard() {
             <div className="bg-white dark:bg-gray-800 rounded-[24px] shadow-sm border border-gray-100 dark:border-gray-700/50 p-2 space-y-1">
               {todayTasks.length === 0 ? (
                 <div className="py-8 text-center text-gray-400 text-sm">
-                  <p className="mb-2">День вільний! 🎉</p>
-                  <button onClick={() => setAddTaskModal(true)} className="text-blue-600 font-bold text-xs">+ Додати задачу з часом і дедлайном</button>
+                  <p className="mb-2">{t('dashboard.days_free')}</p>
+                  <button onClick={() => setAddTaskModal(true)} className="text-blue-600 font-bold text-xs">{t('dash.addTaskWithDeadline')}</button>
                 </div>
               ) : todayTasks.map(task => (
                 <div key={task.id} onClick={() => openTaskModal(task)}
@@ -684,7 +686,7 @@ export function Dashboard() {
                         </span>
                         <div className="flex items-center gap-1 shrink-0">
                           {task.priority === 'High' && !task.completed && (
-                            <span className="text-[9px] font-bold bg-rose-50 text-rose-500 px-2 py-0.5 rounded uppercase tracking-wider">Високий</span>
+                            <span className="text-[9px] font-bold bg-rose-50 text-rose-500 px-2 py-0.5 rounded uppercase tracking-wider">{t('common.high')}</span>
                           )}
                           {task.tag && !task.completed && (
                             <span className="text-[9px] font-bold bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 px-2 py-0.5 rounded uppercase tracking-wider">{task.tag}</span>
@@ -695,12 +697,12 @@ export function Dashboard() {
                       <div className="flex flex-wrap items-center gap-2 mb-1.5 text-[10px] text-gray-500 dark:text-gray-400">
                         {task.time && (
                           <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-1.5 py-0.5 font-semibold text-blue-700 dark:bg-blue-900/20 dark:text-blue-300">
-                            <Clock size={10} /> Старт: {task.time}
+                            <Clock size={10} /> {t('dash.startBadge', { time: task.time })}
                           </span>
                         )}
                         {(task.deadline || task.deadlineTime) && (
                           <span className="inline-flex items-center gap-1 rounded-md bg-purple-50 px-1.5 py-0.5 font-semibold text-purple-700 dark:bg-purple-900/20 dark:text-purple-300">
-                            <Flag size={10} /> Дедлайн: {task.deadline || todayStr}{task.deadlineTime ? ` ${task.deadlineTime}` : ''}
+                            <Flag size={10} /> {t('dash.deadlineBadge', { val: `${task.deadline || todayStr}${task.deadlineTime ? ` ${task.deadlineTime}` : ''}` })}
                           </span>
                         )}
                       </div>
@@ -723,25 +725,25 @@ export function Dashboard() {
           <section>
             <div className="flex justify-between items-center mb-3">
               <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold text-gray-900 dark:text-white">Звички</h2>
+                <h2 className="text-base font-bold text-gray-900 dark:text-white">{t('dashboard.habits')}</h2>
                 <HelpTip
-                  title="Трекер звичок"
-                  description="Відмічайте щоденні звички одним натисканням. Якщо потрібно видалити звичку — натисніть іконку олівця поруч із кнопкою «+»."
+                  title={t('dash.habitsHelpTitle')}
+                  description={t('dash.habitsHelpDesc')}
                 />
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-[11px] font-bold text-gray-400">{habitsCompleted}/{habits.length} сьогодні</span>
+                <span className="text-[11px] font-bold text-gray-400">{t('dash.todayRatio', { done: habitsCompleted, total: habits.length })}</span>
                 {habits.length > 0 && (
                   <button
                     onClick={() => setHabitEditMode(v => !v)}
                     className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors ${habitEditMode ? 'bg-rose-100 text-rose-600 dark:bg-rose-900/30 dark:text-rose-400' : 'bg-gray-100 dark:bg-gray-800 text-gray-500'}`}
-                    aria-label="Керувати звичками"
-                    title="Видалити звички"
+                    aria-label={t('common.edit')}
+                    title={t('common.delete')}
                   >
                     <Pencil size={13} />
                   </button>
                 )}
-                <button onClick={() => setAddHabitModal(true)} className="w-7 h-7 rounded-full bg-blue-50 dark:bg-blue-900/20 text-blue-600 flex items-center justify-center hover:bg-blue-100 transition-colors" aria-label="Додати звичку">
+                <button onClick={() => setAddHabitModal(true)} className="w-7 h-7 rounded-full bg-blue-50 dark:bg-blue-900/20 text-blue-600 flex items-center justify-center hover:bg-blue-100 transition-colors" aria-label={t('quickCreate.addHabit')}>
                   <Plus size={14} />
                 </button>
               </div>
@@ -770,7 +772,7 @@ export function Dashboard() {
                   {habitEditMode && (
                     <button
                       onClick={() => setHabitToDelete({ id: h.id, name: h.name, icon: h.icon })}
-                      aria-label={`Видалити звичку ${h.name}`}
+                      aria-label={`${t('common.delete')} ${h.name}`}
                       className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-rose-500 text-white shadow"
                     >
                       <X size={12} />
@@ -780,8 +782,8 @@ export function Dashboard() {
               ))}
               {habits.length === 0 && (
                 <div className="col-span-3 sm:col-span-4 md:col-span-5 py-6 text-center text-gray-400 text-xs">
-                  <p className="mb-2">Немає звичок</p>
-                  <button onClick={() => setAddHabitModal(true)} className="text-blue-600 font-bold">+ Додати першу</button>
+                  <p className="mb-2">{t('dashboard.no_habits')}</p>
+                  <button onClick={() => setAddHabitModal(true)} className="text-blue-600 font-bold">{t('dashboard.add_first_habit')}</button>
                 </div>
               )}
             </div>
@@ -793,10 +795,10 @@ export function Dashboard() {
           {/* Quick Actions */}
           <section>
             <div className="flex items-center gap-2 mb-3">
-              <h2 className="text-base font-bold text-gray-900 dark:text-white">Швидкі дії</h2>
+              <h2 className="text-base font-bold text-gray-900 dark:text-white">{t('dashboard.quick_actions')}</h2>
               <HelpTip
-                title="Швидкі дії"
-                description="Миттєвий перехід до створення задачі, обліку витрат, стратегічних цілей або аналітики."
+                title={t('dashboard.quick_actions')}
+                description={t('dash.quickHelpDesc')}
               />
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -818,7 +820,7 @@ export function Dashboard() {
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <NotebookPen size={16} className="text-indigo-600" />
-                <h2 className="text-sm font-bold text-gray-900 dark:text-white">Підсумки дня та нотатки</h2>
+                <h2 className="text-sm font-bold text-gray-900 dark:text-white">{t('dash.daySummaryWidgetTitle')}</h2>
               </div>
               <div className="flex items-center gap-1.5">
                 <button
@@ -829,16 +831,16 @@ export function Dashboard() {
                       ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
                       : 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400'
                   }`}
-                  title="Автоматично створювати ШІ-підсумок при активності"
+                  title={t('dash.autoToggleTitle')}
                 >
-                  {userProfile.autoDaySummary !== false ? 'Авто: увімк' : 'Авто: вимк'}
+                  {userProfile.autoDaySummary !== false ? t('dash.autoOn') : t('dash.autoOff')}
                 </button>
                 <button
                   type="button"
                   onClick={() => { setNoteDraft({ title: '', content: '' }); setNoteModalOpen(true); }}
                   className="flex h-7 items-center gap-1 rounded-lg bg-gray-100 px-2 text-[11px] font-bold text-gray-700 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-200"
                 >
-                  <Plus size={12} /> Нотатка
+                  <Plus size={12} /> {t('dash.noteBtn')}
                 </button>
                 <button
                   type="button"
@@ -847,7 +849,7 @@ export function Dashboard() {
                   className="flex h-7 items-center gap-1 rounded-lg bg-indigo-600 px-2.5 text-[11px] font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
                 >
                   {summaryLoading ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
-                  Підсумок
+                  {t('dash.summaryBtn')}
                 </button>
               </div>
             </div>
@@ -862,7 +864,7 @@ export function Dashboard() {
                     type="button"
                     onClick={() => removeDayNote(todayAiSummary.id)}
                     className="text-gray-400 hover:text-rose-500"
-                    aria-label="Видалити підсумок"
+                    aria-label={t('common.delete')}
                   >
                     <Trash2 size={12} />
                   </button>
@@ -879,13 +881,13 @@ export function Dashboard() {
                 )}
                 {todayAiSummary.nextDayFocus && todayAiSummary.nextDayFocus.length > 0 && (
                   <p className="mt-2 text-[11px] text-indigo-700 dark:text-indigo-300">
-                    <b>Фокус на завтра:</b> {todayAiSummary.nextDayFocus.join(' · ')}
+                    <b>{t('dash.summaryNextDayPrefix')}</b> {todayAiSummary.nextDayFocus.join(' · ')}
                   </p>
                 )}
               </div>
             ) : (
               <p className="mb-3 rounded-xl bg-gray-50 p-2.5 text-[11px] text-gray-500 dark:bg-gray-900/50 dark:text-gray-400">
-                Натисніть «Підсумок», щоб ШІ проаналізував задачі, звички, фінанси та фокус-сесії дня — нотатки автоматично підключені до пам’яті ШІ.
+                {t('dash.dayNotesEmptyHint')}
               </p>
             )}
 
@@ -905,7 +907,7 @@ export function Dashboard() {
                       type="button"
                       onClick={() => removeDayNote(n.id)}
                       className="shrink-0 p-1 text-gray-400 hover:text-rose-500"
-                      aria-label="Видалити нотатку"
+                      aria-label={t('common.delete')}
                     >
                       <Trash2 size={12} />
                     </button>
@@ -919,18 +921,18 @@ export function Dashboard() {
           <section>
             <div className="flex justify-between items-center mb-3">
               <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold text-gray-900 dark:text-white">Фінанси</h2>
+                <h2 className="text-base font-bold text-gray-900 dark:text-white">{t('dashboard.finance')}</h2>
                 <HelpTip
-                  title="Фінансовий зріз"
-                  description="Короткий підсумок доходів, витрат і фінансової подушки безпеки в місяцях витрат."
+                  title={t('dash.finHelpTitle')}
+                  description={t('dash.finHelpDesc')}
                 />
               </div>
               <div className="flex gap-2">
                 <button onClick={() => navigate('/history')} className="text-[11px] font-bold text-gray-500 dark:text-gray-400 flex items-center gap-1 hover:text-gray-700">
-                  <History size={13} /> Журнал
+                  <History size={13} /> {t('dashboard.journal')}
                 </button>
                 <button onClick={() => navigate('/finance')} className="text-[11px] font-bold text-blue-600 dark:text-blue-400 flex items-center gap-1">
-                  Деталі <ChevronRight size={13} />
+                  {t('dashboard.details')} <ChevronRight size={13} />
                 </button>
               </div>
             </div>
@@ -938,17 +940,17 @@ export function Dashboard() {
               <div className="bg-white dark:bg-gray-800 rounded-[20px] p-3 shadow-sm border border-gray-100 dark:border-gray-700/50 flex flex-col items-center gap-1">
                 <div className="text-emerald-500"><ArrowDownRight size={14} /></div>
                 <span className="text-[13px] font-bold text-gray-900 dark:text-white">{formatK(totalIncome)}</span>
-                <span className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Дохід</span>
+                <span className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">{t('dashboard.income')}</span>
               </div>
               <div className="bg-white dark:bg-gray-800 rounded-[20px] p-3 shadow-sm border border-gray-100 dark:border-gray-700/50 flex flex-col items-center gap-1">
                 <div className="text-rose-500"><ArrowUpRight size={14} /></div>
                 <span className="text-[13px] font-bold text-gray-900 dark:text-white">{formatK(totalExpenses)}</span>
-                <span className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Витрати</span>
+                <span className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">{t('dashboard.expenses')}</span>
               </div>
               <div className="bg-white dark:bg-gray-800 rounded-[20px] p-3 shadow-sm border border-gray-100 dark:border-gray-700/50 flex flex-col items-center gap-1">
                 <div className="text-blue-500"><Wallet size={14} /></div>
-                <span className="text-[13px] font-bold text-gray-900 dark:text-white">{cushionMonths}м</span>
-                <span className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Подушка</span>
+                <span className="text-[13px] font-bold text-gray-900 dark:text-white">{cushionMonths}{t('dash.monthsShort')}</span>
+                <span className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">{t('dash.cushionShort')}</span>
               </div>
             </div>
           </section>
@@ -959,9 +961,9 @@ export function Dashboard() {
               <div className="flex justify-between items-center mb-3">
                 <div className="flex items-center gap-2">
                   <Lightbulb size={16} className="text-amber-500" />
-                  <h2 className="text-base font-bold text-gray-900 dark:text-white">Рекомендації</h2>
+                  <h2 className="text-base font-bold text-gray-900 dark:text-white">{t('dashboard.recommendations')}</h2>
                 </div>
-                <span className="text-[10px] text-gray-400 font-bold bg-gray-100 dark:bg-gray-800 px-2 py-0.5 rounded">Аналітика</span>
+                <span className="text-[10px] text-gray-400 font-bold bg-gray-100 dark:bg-gray-800 px-2 py-0.5 rounded">{t('nav.analytics')}</span>
               </div>
               <div className="space-y-2.5">
                 {recommendations.slice(0, 3).map(rec => (
@@ -974,13 +976,13 @@ export function Dashboard() {
       </div>
 
       {/* Risk Details Modal */}
-      <Modal isOpen={riskModal} onClose={() => setRiskModal(false)} title="Аналіз ризиків">
+      <Modal isOpen={riskModal} onClose={() => setRiskModal(false)} title={t('dashboard.risk_analysis')}>
         <div className="space-y-4">
           <div className={`flex items-center justify-between p-4 rounded-2xl border ${riskCfg.bg}`}>
             <div>
-              <p className={`text-xs font-bold uppercase tracking-wider ${riskCfg.color}`}>Загальний ризик</p>
+              <p className={`text-xs font-bold uppercase tracking-wider ${riskCfg.color}`}>{t('dashboard.risk_total')}</p>
               <p className={`text-3xl font-black ${riskCfg.color}`}>{riskScore.total}/100</p>
-              <p className={`text-sm font-bold ${riskCfg.color}`}>{riskCfg.label}</p>
+              <p className={`text-sm font-bold ${riskCfg.color}`}>{riskLabel}</p>
             </div>
             <div className="relative w-16 h-16">
               <svg className="w-full h-full -rotate-90" viewBox="0 0 64 64">
@@ -992,7 +994,7 @@ export function Dashboard() {
           </div>
           <div className="space-y-3">
             {riskScore.indicators.map((ind, i) => {
-              const cfg = RISK_CONFIG[ind.status];
+              const cfg = RISK_STYLES[ind.status];
               return (
                 <div key={i} className="bg-gray-50 dark:bg-gray-800 rounded-2xl p-3.5">
                   <div className="flex justify-between items-center mb-2">
@@ -1008,7 +1010,7 @@ export function Dashboard() {
             })}
           </div>
           <button onClick={() => setRiskModal(false)} className="w-full py-3.5 bg-gray-900 dark:bg-white text-white dark:text-gray-900 font-bold rounded-xl">
-            Зрозуміло
+            {t('help.gotIt')}
           </button>
         </div>
       </Modal>
@@ -1021,28 +1023,28 @@ export function Dashboard() {
             <p className="text-sm font-medium text-gray-800 dark:text-gray-200">{kpiModal.content}</p>
           </div>
           <button onClick={() => setKpiModal({ ...kpiModal, open: false })} className="w-full py-3.5 bg-gray-900 dark:bg-white text-white dark:text-gray-900 font-bold rounded-xl">
-            Зрозуміло
+            {t('help.gotIt')}
           </button>
         </div>
       </Modal>
 
       {/* Task Detail & Edit Modal */}
-      <Modal isOpen={taskModal.open} onClose={() => { setTaskModal({ open: false, task: null }); setEditTaskDraft(null); }} title={taskModal.task?.title || 'Задача'}>
+      <Modal isOpen={taskModal.open} onClose={() => { setTaskModal({ open: false, task: null }); setEditTaskDraft(null); }} title={taskModal.task?.title || t('quickCreate.task')}>
         {taskModal.task && editTaskDraft && (
           <div className="space-y-4">
             <div className="flex gap-2 flex-wrap">
               <span className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${taskModal.task.completed ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300'}`}>
-                {taskModal.task.completed ? '✓ Виконано' : 'В процесі'}
+                {taskModal.task.completed ? `✓ ${t('common.completed')}` : t('common.in_progress')}
               </span>
               {taskModal.task.priority && (
                 <span className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${taskModal.task.priority === 'High' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'}`}>
-                  {taskModal.task.priority}
+                  {t(`common.${taskModal.task.priority.toLowerCase()}`)}
                 </span>
               )}
             </div>
 
             <div>
-              <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1 block">Назва</label>
+              <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1 block">{t('finance.title_label')}</label>
               <input
                 value={editTaskDraft.title}
                 onChange={e => setEditTaskDraft(d => d ? { ...d, title: e.target.value } : d)}
@@ -1052,7 +1054,7 @@ export function Dashboard() {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <div>
-                <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1 block">Початок</label>
+                <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1 block">{t('planner.startTime')}</label>
                 <input
                   type="time"
                   value={editTaskDraft.time}
@@ -1061,7 +1063,7 @@ export function Dashboard() {
                 />
               </div>
               <div>
-                <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1 block">Дедлайн (дата)</label>
+                <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1 block">{t('dash.deadlineDateLabel')}</label>
                 <input
                   type="date"
                   value={editTaskDraft.deadline}
@@ -1070,7 +1072,7 @@ export function Dashboard() {
                 />
               </div>
               <div>
-                <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1 block">Дедлайн (час)</label>
+                <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1 block">{t('dash.deadlineTimeLabel')}</label>
                 <input
                   type="time"
                   value={editTaskDraft.deadlineTime}
@@ -1081,12 +1083,12 @@ export function Dashboard() {
             </div>
 
             <div>
-              <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1 block">Опис</label>
+              <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1 block">{t('planner.description')}</label>
               <textarea
                 value={editTaskDraft.desc}
                 onChange={e => setEditTaskDraft(d => d ? { ...d, desc: e.target.value } : d)}
                 className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-3 text-sm outline-none min-h-[70px] resize-none text-gray-900 dark:text-white"
-                placeholder="Опис задачі..."
+                placeholder={t('dashboard.task_desc')}
               />
             </div>
 
@@ -1095,18 +1097,18 @@ export function Dashboard() {
                 onClick={saveTaskEdits}
                 className="flex-1 py-3 bg-gray-900 dark:bg-white text-white dark:text-gray-900 font-bold rounded-xl text-sm"
               >
-                Зберегти зміни
+                {t('common.saveChanges')}
               </button>
               <button
                 onClick={() => { toggleTask(taskModal.task!.id); setTaskModal({ open: false, task: null }); }}
                 className={`flex-1 py-3 font-bold rounded-xl text-sm ${taskModal.task.completed ? 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200' : 'bg-blue-600 text-white hover:bg-blue-700'}`}
               >
-                {taskModal.task.completed ? 'Скасувати' : 'Виконано ✓'}
+                {taskModal.task.completed ? t('dash.markUndone') : t('dash.markDoneCheck')}
               </button>
               <button
                 onClick={() => handleDeleteTask(taskModal.task!.id)}
                 className="w-11 h-11 rounded-xl bg-rose-50 dark:bg-rose-900/20 text-rose-500 flex items-center justify-center hover:bg-rose-100 transition-colors flex-shrink-0"
-                aria-label="Видалити задачу"
+                aria-label={t('common.delete')}
               >
                 <Trash2 size={18} />
               </button>
@@ -1116,79 +1118,79 @@ export function Dashboard() {
       </Modal>
 
       {/* Add Task Modal */}
-      <Modal isOpen={addTaskModal} onClose={() => setAddTaskModal(false)} title="Нова задача">
+      <Modal isOpen={addTaskModal} onClose={() => setAddTaskModal(false)} title={t('dashboard.add_task')}>
         <div className="space-y-4">
           <input className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-3 outline-none focus:ring-2 focus:ring-blue-500/20 text-gray-900 dark:text-white"
-            placeholder="Що потрібно зробити?" value={newTask.title} onChange={e => setNewTask(p => ({ ...p, title: e.target.value }))}
+            placeholder={t('dashboard.task_title')} value={newTask.title} onChange={e => setNewTask(p => ({ ...p, title: e.target.value }))}
             onKeyDown={e => e.key === 'Enter' && handleAddTask()} />
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5 block">Година початку</label>
+              <label className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5 block">{t('layout.startTime')}</label>
               <input type="time" className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-3 outline-none text-gray-900 dark:text-white"
                 value={newTask.time} onChange={e => setNewTask(p => ({ ...p, time: e.target.value }))} />
             </div>
             <div>
-              <label className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5 block">Пріоритет</label>
+              <label className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5 block">{t('dashboard.task_priority')}</label>
               <select className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-3 outline-none text-gray-900 dark:text-white"
                 value={newTask.priority} onChange={e => setNewTask(p => ({ ...p, priority: e.target.value as 'High' | 'Medium' | 'Low' }))}>
-                <option value="High">🔴 Високий</option>
-                <option value="Medium">🟡 Середній</option>
-                <option value="Low">🟢 Низький</option>
+                <option value="High">🔴 {t('common.high')}</option>
+                <option value="Medium">🟡 {t('common.medium')}</option>
+                <option value="Low">🟢 {t('common.low')}</option>
               </select>
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5 block">Дедлайн (дата)</label>
+              <label className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5 block">{t('dash.deadlineDateLabel')}</label>
               <input type="date" value={newTask.deadline} onChange={e => setNewTask(p => ({ ...p, deadline: e.target.value }))} className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-3 outline-none text-gray-900 dark:text-white" />
             </div>
             <div>
-              <label className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5 block">Дедлайн (година)</label>
+              <label className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5 block">{t('dash.deadlineTimeLabel')}</label>
               <input type="time" value={newTask.deadlineTime} onChange={e => setNewTask(p => ({ ...p, deadlineTime: e.target.value }))} className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-3 outline-none text-gray-900 dark:text-white" />
             </div>
           </div>
           <textarea className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-3 outline-none min-h-[70px] resize-none text-gray-900 dark:text-white"
-            placeholder="Опис..." value={newTask.desc} onChange={e => setNewTask(p => ({ ...p, desc: e.target.value }))} />
+            placeholder={t('dashboard.task_desc')} value={newTask.desc} onChange={e => setNewTask(p => ({ ...p, desc: e.target.value }))} />
           <button onClick={handleAddTask} className="w-full py-3.5 bg-blue-600 text-white font-bold rounded-xl hover:bg-blue-700 transition-colors">
-            Додати задачу
+            {t('quickCreate.addTask')}
           </button>
         </div>
       </Modal>
 
       {/* Add Habit Modal */}
-      <Modal isOpen={addHabitModal} onClose={() => setAddHabitModal(false)} title="Нова звичка">
+      <Modal isOpen={addHabitModal} onClose={() => setAddHabitModal(false)} title={t('dashboard.add_habit')}>
         <div className="space-y-4">
           <div>
-            <label className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5 block">Назва звички</label>
+            <label className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5 block">{t('dashboard.habit_name')}</label>
             <input
               className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-3 outline-none focus:ring-2 focus:ring-blue-500/20 text-gray-900 dark:text-white"
-              placeholder="Наприклад: Медитація, Спорт, Читання..."
+              placeholder={t('dashboard.habit_placeholder')}
               value={newHabit.name}
               onChange={e => setNewHabit(p => ({ ...p, name: e.target.value }))}
               onKeyDown={e => e.key === 'Enter' && handleAddHabit()}
             />
           </div>
-          <EmojiPicker value={newHabit.icon} onChange={icon => setNewHabit(current => ({ ...current, icon }))} />
+          <EmojiPicker value={newHabit.icon} onChange={icon => setNewHabit(current => ({ ...current, icon }))} label={t('dashboard.habit_icon')} />
           <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-3 flex items-center gap-3">
             <span className="text-2xl">{newHabit.icon}</span>
-            <p className="text-sm font-bold text-gray-900 dark:text-white">{newHabit.name || 'Назва звички'}</p>
+            <p className="text-sm font-bold text-gray-900 dark:text-white">{newHabit.name || t('dashboard.habit_name')}</p>
           </div>
           <button onClick={handleAddHabit} className="w-full py-3.5 bg-blue-600 text-white font-bold rounded-xl hover:bg-blue-700 transition-colors">
-            Додати звичку
+            {t('quickCreate.addHabit')}
           </button>
         </div>
       </Modal>
 
       {/* Delete Habit Confirmation Modal */}
-      <Modal isOpen={!!habitToDelete} onClose={() => setHabitToDelete(null)} title="Видалити звичку?">
+      <Modal isOpen={!!habitToDelete} onClose={() => setHabitToDelete(null)} title={t('dash.deleteHabitQuestion')}>
         {habitToDelete && (
           <div className="space-y-4">
             <p className="text-sm text-gray-600 dark:text-gray-300">
-              Ви дійсно хочете видалити звичку <b>{habitToDelete.icon} {habitToDelete.name}</b>?
+              {t('dash.deleteHabitBody', { icon: habitToDelete.icon, name: habitToDelete.name })}
             </p>
             <div className="flex gap-3">
               <button onClick={() => setHabitToDelete(null)} className="flex-1 py-3 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 font-bold rounded-xl">
-                Скасувати
+                {t('common.cancel')}
               </button>
               <button
                 onClick={() => {
@@ -1198,7 +1200,7 @@ export function Dashboard() {
                 }}
                 className="flex-1 py-3 bg-rose-600 text-white font-bold rounded-xl"
               >
-                Видалити
+                {t('common.delete')}
               </button>
             </div>
           </div>
@@ -1206,19 +1208,19 @@ export function Dashboard() {
       </Modal>
 
       {/* Add Manual Note Modal */}
-      <Modal isOpen={noteModalOpen} onClose={() => setNoteModalOpen(false)} title="Нова особиста нотатка">
+      <Modal isOpen={noteModalOpen} onClose={() => setNoteModalOpen(false)} title={t('dash.newManualNoteTitle')}>
         <div className="space-y-3">
           <input
             autoFocus
             value={noteDraft.title}
             onChange={e => setNoteDraft(n => ({ ...n, title: e.target.value }))}
-            placeholder="Заголовок нотатки (напр. Інсайти дня)"
+            placeholder={t('dash.noteTitlePh')}
             className="w-full rounded-xl bg-gray-50 p-3 text-sm outline-none dark:bg-gray-800 dark:text-white"
           />
           <textarea
             value={noteDraft.content}
             onChange={e => setNoteDraft(n => ({ ...n, content: e.target.value }))}
-            placeholder="Ваші думки, підсумки, важливі спостереження — ШІ враховуватиме це у плануванні та аудитах..."
+            placeholder={t('dash.noteContentPh')}
             className="min-h-28 w-full resize-none rounded-xl bg-gray-50 p-3 text-sm outline-none dark:bg-gray-800 dark:text-white"
           />
           <button
@@ -1226,17 +1228,17 @@ export function Dashboard() {
             onClick={() => {
               if (!noteDraft.content.trim()) return;
               addDayNote({
-                title: noteDraft.title.trim() || 'Особиста нотатка',
+                title: noteDraft.title.trim() || t('dash.manualNoteFallback'),
                 content: noteDraft.content.trim(),
                 date: todayStr,
                 source: 'manual',
               });
               setNoteModalOpen(false);
-              toast.success('Нотатку збережено');
+              toast.success(t('dash.savedToast'));
             }}
             className="w-full rounded-xl bg-indigo-600 py-3 text-sm font-bold text-white hover:bg-indigo-700"
           >
-            Зберегти нотатку
+            {t('dash.saveNoteBtn')}
           </button>
         </div>
       </Modal>

@@ -22,28 +22,194 @@ type AIStyle =
   | 'gopstop'
   | 'director';
 
-const AI_STYLE_DIRECTIVES: Record<AIStyle, string> = {
-  friendly:
-    'Стиль спілкування: ДРУЖНІЙ. Пиши тепло, по-доброму, із підтримкою, як надійний друг-партнер, що вірить у користувача.',
-  aggressive:
-    'Стиль спілкування: АГРЕСИВНИЙ. Пиши максимально жорстко, різко, безжально-чесно й без поблажливості: тисни на результат, висміюй відмазки та вимагай негайної дії, але без нецензурної лайки.',
-  instructive:
-    'Стиль спілкування: ПОВЧАЛЬНИЙ. Пиши як мудрий наставник і ментор: спокійно пояснюй причинно-наслідкові зв’язки, давай життєві та системні уроки й висновки.',
-  analytical:
-    'Стиль спілкування: АНАЛІТИЧНИЙ. Пиши максимально сухо, структурно, з опорою на факти, цифри, відсотки, тенденції та логічні зв’язки, без зайвих емоцій.',
-  conversational:
-    'Стиль спілкування: РОЗМОВНИЙ. Пиши легко, живою сучасною українською мовою, невимушено, як у дружній бесіді за кавою, без канцеляризмів.',
-  gopstop:
-    'Стиль спілкування: ГОП-СТОП. Пиши у зухвалій вулично-районній манері ("братан", "чувак", "по красоті", "розклад такий", "не тупи", "по понятіях фінансів"), з іронією та вуличним гумором, але конструктивно по справі й без нецензурних матів.',
-  director:
-    'Стиль спілкування: ДИРЕКТОРСЬКИЙ. Пиши як суворий CEO/топ-менеджер на раді директорів: лаконічно, чітко, наказово, у форматі KPI, пріоритетів, зон відповідальності та контролю виконання.',
+type LangCode = 'uk' | 'en' | 'pl' | 'de' | 'fr' | 'es' | 'ja' | 'zh';
+
+const LANG_NAMES: Record<LangCode, string> = {
+  uk: 'Ukrainian (українською мовою)',
+  en: 'English',
+  pl: 'Polish (po polsku)',
+  de: 'German (auf Deutsch)',
+  fr: 'French (en français)',
+  es: 'Spanish (en español)',
+  ja: 'Japanese (日本語)',
+  zh: 'Simplified Chinese (简体中文)',
 };
 
-function getStyleDirective(aiStyle?: string): string {
+function normalizeLang(lang?: unknown): LangCode {
+  if (typeof lang === 'string' && lang in LANG_NAMES) return lang as LangCode;
+  return 'uk';
+}
+
+const SERVER_ERRORS: Record<LangCode, {
+  missingKey: string;
+  emptyModel: string;
+  invalidKey: string;
+  quotaExceeded: string;
+  modelUnavailable: string;
+  aiFailed: string;
+  emptyText: string;
+  noReceiptImg: string;
+  noNoteImg: string;
+  noSnapshot: string;
+  noGoalTitle: string;
+  noPlannerData: string;
+  noFinanceData: string;
+  noDayData: string;
+}> = {
+  uk: {
+    missingKey: 'Не налаштовано ключ GEMINI_API_KEY. Додайте його в панелі Settings → Secrets (або у локальний .env).',
+    emptyModel: 'Модель повернула порожню відповідь.',
+    invalidKey: 'Ключ GEMINI_API_KEY недійсний або не має доступу. Перевірте значення у Settings → Secrets.',
+    quotaExceeded: 'Перевищено ліміт запитів Gemini API (429). Спробуйте трохи пізніше або перевірте квоту ключа.',
+    modelUnavailable: 'Модель ШІ недоступна',
+    aiFailed: 'Не вдалося отримати відповідь від ШІ',
+    emptyText: 'Порожній текст для аналізу.',
+    noReceiptImg: 'Не передано зображення чеку.',
+    noNoteImg: 'Не передано фото нотатки.',
+    noSnapshot: 'Не передано знімок системи для аудиту.',
+    noGoalTitle: 'Не вказано назву цілі.',
+    noPlannerData: 'Не передано дані планера.',
+    noFinanceData: 'Не передано фінансові дані.',
+    noDayData: 'Не передано дані дня для підсумку.',
+  },
+  en: {
+    missingKey: 'GEMINI_API_KEY is not configured. Please add it in Settings → Secrets (or local .env).',
+    emptyModel: 'The AI model returned an empty response.',
+    invalidKey: 'GEMINI_API_KEY is invalid or lacks permissions. Check Settings → Secrets.',
+    quotaExceeded: 'AI API rate limit exceeded (429). Try again shortly or check your key quota.',
+    modelUnavailable: 'AI model is unavailable',
+    aiFailed: 'Failed to get AI response',
+    emptyText: 'Empty text provided for analysis.',
+    noReceiptImg: 'No receipt image provided.',
+    noNoteImg: 'No note photo provided.',
+    noSnapshot: 'System snapshot not provided for audit.',
+    noGoalTitle: 'Goal title is required.',
+    noPlannerData: 'Planner data not provided.',
+    noFinanceData: 'Financial data not provided.',
+    noDayData: 'Day data not provided for summary.',
+  },
+  pl: {
+    missingKey: 'Klucz GEMINI_API_KEY nie jest skonfigurowany. Dodaj go w Settings → Secrets.',
+    emptyModel: 'Model AI zwrócił pustą odpowiedź.',
+    invalidKey: 'Klucz GEMINI_API_KEY jest nieprawidłowy lub nie ma uprawnień.',
+    quotaExceeded: 'Przekroczono limit zapytań API (429). Spróbuj ponownie za chwilę.',
+    modelUnavailable: 'Model AI jest niedostępny',
+    aiFailed: 'Nie udało się uzyskać odpowiedzi AI',
+    emptyText: 'Pusty tekst do analizy.',
+    noReceiptImg: 'Nie przesłano zdjęcia paragonu.',
+    noNoteImg: 'Nie przesłano zdjęcia notatki.',
+    noSnapshot: 'Nie przesłano danych systemu do audytu.',
+    noGoalTitle: 'Nie podano nazwy celu.',
+    noPlannerData: 'Nie przesłano danych planera.',
+    noFinanceData: 'Nie przesłano danych finansowych.',
+    noDayData: 'Nie przesłano danych dnia do podsumowania.',
+  },
+  de: {
+    missingKey: 'GEMINI_API_KEY ist nicht konfiguriert. Bitte in Settings → Secrets hinzufügen.',
+    emptyModel: 'Das KI-Modell hat eine leere Antwort zurückgegeben.',
+    invalidKey: 'GEMINI_API_KEY ist ungültig oder hat keine Berechtigung.',
+    quotaExceeded: 'API-Anfragelimit überschritten (429). Bitte später erneut versuchen.',
+    modelUnavailable: 'KI-Modell nicht verfügbar',
+    aiFailed: 'KI-Antwort konnte nicht abgerufen werden',
+    emptyText: 'Kein Text zur Analyse übergeben.',
+    noReceiptImg: 'Kein Belegbild übergeben.',
+    noNoteImg: 'Kein Notizfoto übergeben.',
+    noSnapshot: 'Systemdaten für Audit fehlen.',
+    noGoalTitle: 'Zieltitel fehlt.',
+    noPlannerData: 'Planer-Daten fehlen.',
+    noFinanceData: 'Finanzdaten fehlen.',
+    noDayData: 'Tagesdaten für Zusammenfassung fehlen.',
+  },
+  fr: {
+    missingKey: 'La clé GEMINI_API_KEY n’est pas configurée. Ajoutez-la dans Settings → Secrets.',
+    emptyModel: 'Le modèle IA a renvoyé une réponse vide.',
+    invalidKey: 'La clé GEMINI_API_KEY est invalide ou n’a pas accès.',
+    quotaExceeded: 'Limite de requêtes API dépassée (429). Réessayez plus tard.',
+    modelUnavailable: 'Modèle IA indisponible',
+    aiFailed: 'Impossible d’obtenir une réponse IA',
+    emptyText: 'Texte vide à analyser.',
+    noReceiptImg: 'Aucune image de reçu fournie.',
+    noNoteImg: 'Aucune photo de note fournie.',
+    noSnapshot: 'Données système manquantes pour l’audit.',
+    noGoalTitle: 'Titre de l’objectif manquant.',
+    noPlannerData: 'Données du planificateur manquantes.',
+    noFinanceData: 'Données financières manquantes.',
+    noDayData: 'Données du jour manquantes.',
+  },
+  es: {
+    missingKey: 'La clave GEMINI_API_KEY no está configurada. Agrégala en Settings → Secrets.',
+    emptyModel: 'El modelo de IA devolvió una respuesta vacía.',
+    invalidKey: 'La clave GEMINI_API_KEY no es válida o no tiene acceso.',
+    quotaExceeded: 'Límite de solicitudes de la API excedido (429). Inténtalo más tarde.',
+    modelUnavailable: 'Modelo de IA no disponible',
+    aiFailed: 'No se pudo obtener respuesta de la IA',
+    emptyText: 'Texto vacío para analizar.',
+    noReceiptImg: 'No se envió imagen del recibo.',
+    noNoteImg: 'No se envió foto de la nota.',
+    noSnapshot: 'No se enviaron datos del sistema para la auditoría.',
+    noGoalTitle: 'Falta el título del objetivo.',
+    noPlannerData: 'Faltan los datos del planificador.',
+    noFinanceData: 'Faltan los datos financieros.',
+    noDayData: 'Faltan los datos del día para el resumen.',
+  },
+  ja: {
+    missingKey: 'GEMINI_API_KEY が設定されていません。Settings → Secrets で追加してください。',
+    emptyModel: 'AIモデルから空の応答が返されました。',
+    invalidKey: 'GEMINI_API_KEY が無効または権限がありません。',
+    quotaExceeded: 'APIリクエスト上限 (429) に達しました。しばらくしてから再試行してください。',
+    modelUnavailable: 'AIモデルは利用できません',
+    aiFailed: 'AIの応答を取得できませんでした',
+    emptyText: '分析するテキストが空です。',
+    noReceiptImg: 'レシート画像が送信されていません。',
+    noNoteImg: 'ノート写真が送信されていません。',
+    noSnapshot: '監査用のシステムデータがありません。',
+    noGoalTitle: '目標タイトルが指定されていません。',
+    noPlannerData: 'プランナーデータがありません。',
+    noFinanceData: '財務データがありません。',
+    noDayData: '日のまとめ用データがありません。',
+  },
+  zh: {
+    missingKey: '尚未配置 GEMINI_API_KEY。请在 Settings → Secrets 中添加。',
+    emptyModel: 'AI 模型返回了空响应。',
+    invalidKey: 'GEMINI_API_KEY 无效或没有访问权限。',
+    quotaExceeded: '已超出 API 请求频率限制 (429)，请稍后再试。',
+    modelUnavailable: 'AI 模型不可用',
+    aiFailed: '获取 AI 响应失败',
+    emptyText: '用于分析的文本为空。',
+    noReceiptImg: '未提供小票图片。',
+    noNoteImg: '未提供笔记照片。',
+    noSnapshot: '未提供用于审计的系统数据。',
+    noGoalTitle: '未填写目标名称。',
+    noPlannerData: '未提供规划器数据。',
+    noFinanceData: '未提供财务数据。',
+    noDayData: '未提供当日总结数据。',
+  },
+};
+
+const AI_STYLE_DIRECTIVES: Record<AIStyle, string> = {
+  friendly:
+    'Communication Tone: FRIENDLY. Write warmly, kindly, and encouragingly like a supportive partner who believes in the user.',
+  aggressive:
+    'Communication Tone: AGGRESSIVE. Write sharply, directly, and ruthlessly honest without coddling: push for immediate action and call out excuses cleanly (no profanity).',
+  instructive:
+    'Communication Tone: INSTRUCTIVE / MENTOR. Write like a wise mentor explaining cause-and-effect calmly with practical life and systems lessons.',
+  analytical:
+    'Communication Tone: ANALYTICAL. Write strictly, concisely, and structurally based on facts, figures, percentages, trends, and logic without fluff.',
+  conversational:
+    'Communication Tone: CONVERSATIONAL. Write naturally, lightly, and idiomatically as if chatting casually over coffee without stiff bureaucratese.',
+  gopstop:
+    'Communication Tone: STREET-SMART / BOLD SLANG. Use bold, witty, playful street-smart slang natural to the target language ("bro", sharp humor, straight talk), staying constructive and free of profanity.',
+  director:
+    'Communication Tone: EXECUTIVE DIRECTOR. Write like a strict CEO in a boardroom: crisp, authoritative, structured around KPIs, priorities, ownership, and execution.',
+};
+
+function getStyleDirective(aiStyle?: string, language?: unknown): string {
   const key = (aiStyle && aiStyle in AI_STYLE_DIRECTIVES ? aiStyle : 'friendly') as AIStyle;
+  const lang = normalizeLang(language);
+  const langLabel = LANG_NAMES[lang];
   return (
-    `${AI_STYLE_DIRECTIVES[key]} ` +
-    'Застосовуй цей тон у всіх описових текстових полях відповіді (summary, executiveSummary, advice, tips, reason, content, note, highlights, nextDayFocus, details, action, historicalAnalysis, systemProposals, rationale), але суворо зберігай JSON-схему, назви категорій, реальні факти й числа.'
+    `CRITICAL LANGUAGE RULE: Write ALL human-readable output text fields (summary, executiveSummary, advice, tips, reason, content, note, noteTitle, transcribedText, highlights, nextDayFocus, details, action, historicalAnalysis, systemProposals, rationale, titles, descriptions, and any newly proposed category name) strictly in ${langLabel}. Keep exact category names from the input lists verbatim when reusing an existing category, and strictly preserve the JSON schema keys, currency codes, and real numbers. ` +
+    `${AI_STYLE_DIRECTIVES[key]}`
   );
 }
 
@@ -56,12 +222,10 @@ class MissingApiKeyError extends Error {
   }
 }
 
-function getAiClient(): GoogleGenAI {
+function getAiClient(lang: LangCode = 'uk'): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
-    throw new MissingApiKeyError(
-      'Не налаштовано ключ GEMINI_API_KEY. Додайте його в панелі Settings → Secrets (або у локальний .env).'
-    );
+    throw new MissingApiKeyError(SERVER_ERRORS[lang].missingKey);
   }
   return new GoogleGenAI({
     apiKey,
@@ -73,10 +237,10 @@ function getAiClient(): GoogleGenAI {
   });
 }
 
-function parseJsonSafe<T>(rawText: string | undefined): T {
+function parseJsonSafe<T>(rawText: string | undefined, lang: LangCode = 'uk'): T {
   const text = (rawText ?? '').trim();
   if (!text) {
-    throw new Error('Модель повернула порожню відповідь.');
+    throw new Error(SERVER_ERRORS[lang].emptyModel);
   }
   const cleaned = text
     .replace(/^```json\s*/i, '')
@@ -86,28 +250,29 @@ function parseJsonSafe<T>(rawText: string | undefined): T {
   return JSON.parse(cleaned) as T;
 }
 
-function handleAiError(res: Response, err: unknown) {
+function handleAiError(res: Response, err: unknown, lang: LangCode = 'uk') {
+  const dict = SERVER_ERRORS[lang];
   if (err instanceof MissingApiKeyError) {
     return res.status(err.statusCode).json({ error: err.message });
   }
   const msg = err instanceof Error ? err.message : String(err);
   if (msg.includes('API_KEY_INVALID') || msg.includes('PERMISSION_DENIED') || msg.includes('403')) {
     return res.status(403).json({
-      error: 'Ключ GEMINI_API_KEY недійсний або не має доступу. Перевірте значення у Settings → Secrets.',
+      error: dict.invalidKey,
     });
   }
   if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429')) {
     return res.status(429).json({
-      error: 'Перевищено ліміт запитів Gemini API (429). Спробуйте трохи пізніше або перевірте квоту ключа.',
+      error: dict.quotaExceeded,
     });
   }
   if (msg.includes('NOT_FOUND') || msg.includes('404')) {
     return res.status(404).json({
-      error: `Модель Gemini недоступна: ${msg}`,
+      error: `${dict.modelUnavailable}: ${msg}`,
     });
   }
   return res.status(500).json({
-    error: `Не вдалося отримати відповідь від ШІ: ${msg}`,
+    error: `${dict.aiFailed}: ${msg}`,
   });
 }
 
@@ -142,6 +307,7 @@ async function createApp() {
 
   // 1. Парсер природної мови / голосу
   app.post('/api/ai/parse', async (req: Request, res: Response) => {
+    const lang = normalizeLang(req.body?.language);
     try {
       const { text, expenseCats = [], incomeCats = [], todayStr, notesContext = [], aiStyle } = req.body as {
         text?: string;
@@ -150,16 +316,17 @@ async function createApp() {
         todayStr?: string;
         notesContext?: { date: string; title: string; content: string }[];
         aiStyle?: string;
+        language?: string;
       };
 
       if (!text || typeof text !== 'string' || !text.trim()) {
-        return res.status(400).json({ error: 'Порожній текст для аналізу.' });
+        return res.status(400).json({ error: SERVER_ERRORS[lang].emptyText });
       }
 
-      const ai = getAiClient();
+      const ai = getAiClient(lang);
       const dateRef = todayStr || new Date().toISOString().slice(0, 10);
       const notesHint = notesContext.length
-        ? ` Останні нотатки користувача для контексту: ${JSON.stringify(notesContext.slice(0, 5))}.`
+        ? ` Recent user notes for context: ${JSON.stringify(notesContext.slice(0, 5))}.`
         : '';
 
       const response = await ai.models.generateContent({
@@ -167,19 +334,19 @@ async function createApp() {
         contents: text.trim(),
         config: {
           systemInstruction:
-            `${getStyleDirective(aiStyle)} ` +
-            `Ти — асистент персонального планера NEXOS. Сьогоднішня дата: ${dateRef}. ` +
-            `Розбирай вільний текст користувача українською на структуровані сутності: задачі, події календаря, фінансові операції (доходи/витрати), звички, стратегічні цілі (місії) з кроками та особисті нотатки. ` +
-            `Доступні категорії витрат: [${expenseCats.join(', ') || 'Без категорії'}]. ` +
-            `Доступні категорії доходів: [${incomeCats.join(', ') || 'Інший дохід'}]. ` +
-            `Для кожної транзакції: якщо підходить існуюча категорія — вкажи її точно і постав isNewCategory=false; якщо ж жодна існуюча категорія не підходить — вигадай доречну нову коротку назву категорії українською, постав isNewCategory=true, підбери categoryEmoji та запропонуй розумний місячний ліміт у гривнях (suggestedCategoryLimit, для доходу 0). ` +
-            `Якщо у тексті згадано кілька товарів чи позицій покупки — розпиши їх детально у items[]. Валюту вказуй UAH, USD, EUR, PLN або GBP (за замовчуванням UAH). ` +
-            `Якщо дата не вказана явно — став ${dateRef}. Повертай лише релевантні елементи, порожні масиви залишай [].${notesHint}`,
+            `${getStyleDirective(aiStyle, lang)} ` +
+            `You are the NEXOS personal strategic planner assistant. Today's date: ${dateRef}. ` +
+            `Parse the user's free-form input into structured items: tasks, calendar events, financial transactions (income/expense), habits, strategic goals with steps, and personal notes. ` +
+            `Existing expense categories: [${expenseCats.join(', ') || 'Uncategorized'}]. ` +
+            `Existing income categories: [${incomeCats.join(', ') || 'Other income'}]. ` +
+            `For each transaction: if an existing category fits, reuse its exact name from the list above and set isNewCategory=false; if no existing category fits, invent a concise appropriate category name in ${LANG_NAMES[lang]}, set isNewCategory=true, pick a categoryEmoji, and suggest a reasonable monthly limit in UAH (suggestedCategoryLimit, 0 for income). ` +
+            `If multiple purchased items are mentioned, list them in items[]. Currency must be UAH, USD, EUR, PLN, or GBP (default UAH). ` +
+            `If no date is mentioned, use ${dateRef}. Return only relevant items and leave empty arrays [].${notesHint}`,
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
             properties: {
-              summary: { type: Type.STRING, description: 'Коротке українське резюме того, що розпізнано' },
+              summary: { type: Type.STRING, description: `Short summary of parsed items in ${LANG_NAMES[lang]}` },
               tasks: {
                 type: Type.ARRAY,
                 items: {
@@ -292,14 +459,15 @@ async function createApp() {
         },
       });
 
-      return res.json(parseJsonSafe(response.text));
+      return res.json(parseJsonSafe(response.text, lang));
     } catch (err) {
-      return handleAiError(res, err);
+      return handleAiError(res, err, lang);
     }
   });
 
   // 2. Сканер чеків по фото (деталізований + пропозиція нової категорії)
   app.post('/api/ai/receipt', async (req: Request, res: Response) => {
+    const lang = normalizeLang(req.body?.language);
     try {
       const { base64Data, mimeType, expenseCats = [], todayStr, aiStyle } = req.body as {
         base64Data?: string;
@@ -307,21 +475,22 @@ async function createApp() {
         expenseCats?: string[];
         todayStr?: string;
         aiStyle?: string;
+        language?: string;
       };
 
       if (!base64Data || !mimeType) {
-        return res.status(400).json({ error: 'Не передано зображення чеку.' });
+        return res.status(400).json({ error: SERVER_ERRORS[lang].noReceiptImg });
       }
 
-      const ai = getAiClient();
+      const ai = getAiClient(lang);
       const dateRef = todayStr || new Date().toISOString().slice(0, 10);
 
       const prompt =
-        `Проаналізуй фото чеку, квитанції або списку товарів. Сьогоднішня дата: ${dateRef}. ` +
-        `Витягни назву магазину, дату (YYYY-MM-DD, якщо не читається — ${dateRef}), валюту (UAH, USD, EUR, PLN або GBP — за замовчуванням UAH), підсумкову суму та УСІ окремі товари/позиції з кількістю та ціною в items[]. ` +
-        `Зістав із наявними категоріями витрат: [${expenseCats.join(', ') || 'Без категорії'}]. ` +
-        `Якщо жодна існуюча категорія не підходить — ОБОВ'ЯЗКОВО запропонуй нову влучну категорію українською, постав isNewCategory=true, підбери categoryEmoji та орієнтовний місячний ліміт (suggestedCategoryLimit). Якщо підходить існуюча — вкажи її точно і isNewCategory=false. ` +
-        `Відповідай українською мовою.`;
+        `Analyze this photo of a receipt, bill, or shopping list. Today's date: ${dateRef}. ` +
+        `Extract the merchant name, date (YYYY-MM-DD, fallback ${dateRef}), currency (UAH, USD, EUR, PLN, or GBP — default UAH), total amount, and ALL line items with quantity and price in items[]. ` +
+        `Match against existing expense categories: [${expenseCats.join(', ') || 'Uncategorized'}]. ` +
+        `If none fits well, propose a new concise category in ${LANG_NAMES[lang]}, set isNewCategory=true, pick a categoryEmoji, and suggest a monthly limit (suggestedCategoryLimit). If an existing category fits, return its exact name from the list above and isNewCategory=false. ` +
+        `All text descriptions, title, note, and any new category name MUST be written in ${LANG_NAMES[lang]}.`;
 
       const response = await ai.models.generateContent({
         model: MODEL_NAME,
@@ -332,20 +501,20 @@ async function createApp() {
           ],
         },
         config: {
-          systemInstruction: getStyleDirective(aiStyle),
+          systemInstruction: getStyleDirective(aiStyle, lang),
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
             properties: {
-              merchant: { type: Type.STRING, description: 'Назва магазину, кавʼярні чи сервісу' },
-              title: { type: Type.STRING, description: 'Коротка зрозуміла назва витрати українською' },
-              totalAmount: { type: Type.NUMBER, description: 'Загальна сума до сплати числом' },
+              merchant: { type: Type.STRING, description: 'Store, cafe, or service name' },
+              title: { type: Type.STRING, description: `Short clear expense title in ${LANG_NAMES[lang]}` },
+              totalAmount: { type: Type.NUMBER, description: 'Total amount paid as a number' },
               currency: { type: Type.STRING, enum: ['UAH', 'USD', 'EUR', 'PLN', 'GBP'] },
-              date: { type: Type.STRING, description: 'Дата чека YYYY-MM-DD (якщо не видно — сьогоднішня)' },
-              category: { type: Type.STRING, description: 'Назва категорії (існуючої або запропонованої нової)' },
-              isNewCategory: { type: Type.BOOLEAN, description: 'true якщо потрібної категорії не було в списку' },
-              categoryEmoji: { type: Type.STRING, description: 'Емодзі для нової категорії' },
-              suggestedCategoryLimit: { type: Type.NUMBER, description: 'Рекомендований місячний ліміт у гривнях' },
+              date: { type: Type.STRING, description: 'Receipt date YYYY-MM-DD (fallback today)' },
+              category: { type: Type.STRING, description: 'Category name (existing exact or newly proposed)' },
+              isNewCategory: { type: Type.BOOLEAN, description: 'true if no existing category matched' },
+              categoryEmoji: { type: Type.STRING, description: 'Emoji for the new category' },
+              suggestedCategoryLimit: { type: Type.NUMBER, description: 'Suggested monthly limit in UAH' },
               items: {
                 type: Type.ARRAY,
                 items: {
@@ -358,21 +527,22 @@ async function createApp() {
                   required: ['name', 'price'],
                 },
               },
-              note: { type: Type.STRING, description: 'Короткий коментар щодо розпізнавання' },
+              note: { type: Type.STRING, description: `Short recognition note in ${LANG_NAMES[lang]}` },
             },
             required: ['merchant', 'title', 'totalAmount', 'currency', 'date', 'category', 'isNewCategory', 'items', 'note'],
           },
         },
       });
 
-      return res.json(parseJsonSafe(response.text));
+      return res.json(parseJsonSafe(response.text, lang));
     } catch (err) {
-      return handleAiError(res, err);
+      return handleAiError(res, err, lang);
     }
   });
 
   // 3. Сканер особистих нотаток із блокнота / записника по фото
   app.post('/api/ai/note-photo', async (req: Request, res: Response) => {
+    const lang = normalizeLang(req.body?.language);
     try {
       const { base64Data, mimeType, expenseCats = [], incomeCats = [], todayStr, aiStyle } = req.body as {
         base64Data?: string;
@@ -381,21 +551,22 @@ async function createApp() {
         incomeCats?: string[];
         todayStr?: string;
         aiStyle?: string;
+        language?: string;
       };
 
       if (!base64Data || !mimeType) {
-        return res.status(400).json({ error: 'Не передано фото нотатки.' });
+        return res.status(400).json({ error: SERVER_ERRORS[lang].noNoteImg });
       }
 
-      const ai = getAiClient();
+      const ai = getAiClient(lang);
       const dateRef = todayStr || new Date().toISOString().slice(0, 10);
 
       const prompt =
-        `Ти — асистент персонального планера NEXOS. На фото зображена особиста нотатка з блокнота, щоденника, аркуша або дошки. Сьогоднішня дата: ${dateRef}. ` +
-        `1) Охайно розшифруй весь рукописний або друкований текст у transcribedText та придумай короткий заголовок noteTitle українською. ` +
-        `2) Витягни зі змісту конкретні дії, якщо вони там є: задачі (tasks), події календаря (events), фінансові витрати/доходи (transactions), звички (habits) та цілі (goals). ` +
-        `Для фінансових операцій зіставляй із категоріями витрат [${expenseCats.join(', ')}] та доходів [${incomeCats.join(', ')}]; якщо підходящої категорії немає — запропонуй нову і постав isNewCategory=true. ` +
-        `Повертай порожні масиви [], якщо в нотатці немає відповідних пунктів.`;
+        `You are the NEXOS personal planner assistant. This photo shows a personal note from a notebook, journal, sheet, or board. Today's date: ${dateRef}. ` +
+        `1) Accurately transcribe the text into transcribedText and write a concise noteTitle and summary in ${LANG_NAMES[lang]}. ` +
+        `2) Extract concrete actionable items if present: tasks, calendar events, financial transactions, habits, and strategic goals. ` +
+        `For financial items, match against expense categories [${expenseCats.join(', ')}] and income categories [${incomeCats.join(', ')}]; if none fits, propose a new one in ${LANG_NAMES[lang]} and set isNewCategory=true. ` +
+        `Return empty arrays [] for categories with no items. All generated descriptions, summaries, and extracted titles MUST be in ${LANG_NAMES[lang]}.`;
 
       const response = await ai.models.generateContent({
         model: MODEL_NAME,
@@ -406,7 +577,7 @@ async function createApp() {
           ],
         },
         config: {
-          systemInstruction: getStyleDirective(aiStyle),
+          systemInstruction: getStyleDirective(aiStyle, lang),
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -503,38 +674,39 @@ async function createApp() {
         },
       });
 
-      return res.json(parseJsonSafe(response.text));
+      return res.json(parseJsonSafe(response.text, lang));
     } catch (err) {
-      return handleAiError(res, err);
+      return handleAiError(res, err, lang);
     }
   });
 
   // 4. Повний ШІ-аудит та аналітика системи (з урахуванням нотаток і Pomodoro)
   app.post('/api/ai/audit', async (req: Request, res: Response) => {
+    const lang = normalizeLang(req.body?.language);
     try {
-      const { summary, aiStyle } = req.body as { summary?: unknown; aiStyle?: string };
+      const { summary, aiStyle } = req.body as { summary?: unknown; aiStyle?: string; language?: string };
       if (!summary) {
-        return res.status(400).json({ error: 'Не передано знімок системи для аудиту.' });
+        return res.status(400).json({ error: SERVER_ERRORS[lang].noSnapshot });
       }
 
-      const ai = getAiClient();
+      const ai = getAiClient(lang);
 
       const response = await ai.models.generateContent({
         model: MODEL_NAME,
         contents: JSON.stringify(summary),
         config: {
           systemInstruction:
-            `${getStyleDirective(aiStyle)} ` +
-            'Ти — старший аналітик персональної ефективності та фінансів у системі NEXOS. ' +
-            'Проаналізуй реальні метрики користувача, зокрема порівняння з минулим періодом (historicalComparison), нотатки результатів дня, нотатки з блокнота, сесії Pomodoro, рахунки в різних валютах та стратегічні цілі. ' +
-            'Надай: (1) індекс та резюме стану, (2) критичні точки, (3) оптимізацію бюджету, (4) покращення планування, (5) 7-денний план дій, (6) глибоку аналітику минулого періоду (historicalAnalysis — що змінилось у доходах, витратах, звичках і задачах порівняно з минулим місяцем/тижнем), (7) конкретні пропозиції покращення системи (systemProposals), (8) стратегічні напрямки розвитку з порадами та кроками (strategicDirections). ' +
-            'Спирайся виключно на передані дані, не вигадуй неіснуючих цифр. Уся відповідь українською мовою.',
+            `${getStyleDirective(aiStyle, lang)} ` +
+            'You are a senior personal productivity and finance analyst in NEXOS. ' +
+            'Analyze the user metrics including historicalComparison, daily summary notes, notebook notes, Pomodoro focus logs, multi-currency accounts, and strategic goals. ' +
+            'Provide: (1) healthScore and executiveSummary, (2) criticalPoints, (3) budgetOptimizations, (4) planningImprovements, (5) actionPlan7Days, (6) deep historicalAnalysis comparing current vs previous period, (7) practical systemProposals, and (8) strategicDirections with horizon, rationale, and actions. ' +
+            `Base every insight strictly on provided numbers without inventing figures. Write all response text in ${LANG_NAMES[lang]}.`,
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
             properties: {
-              healthScore: { type: Type.INTEGER, description: 'Загальний індекс ефективності системи від 0 до 100' },
-              executiveSummary: { type: Type.STRING, description: 'Змістовний підсумок стану системи українською (3-4 речення)' },
+              healthScore: { type: Type.INTEGER, description: 'Overall system health index 0-100' },
+              executiveSummary: { type: Type.STRING, description: `Executive summary (3-4 sentences) in ${LANG_NAMES[lang]}` },
               criticalPoints: {
                 type: Type.ARRAY,
                 items: {
@@ -638,18 +810,19 @@ async function createApp() {
         },
       });
 
-      const parsed = parseJsonSafe<Record<string, unknown>>(response.text);
+      const parsed = parseJsonSafe<Record<string, unknown>>(response.text, lang);
       return res.json({
         ...parsed,
         generatedAt: new Date().toISOString(),
       });
     } catch (err) {
-      return handleAiError(res, err);
+      return handleAiError(res, err, lang);
     }
   });
 
   // 5. Стратегія через ШІ: підходи, плани кроків/задач та автоприв'язка до звичок і фінансів
   app.post('/api/ai/strategy', async (req: Request, res: Response) => {
+    const lang = normalizeLang(req.body?.language);
     try {
       const { goalTitle, deadline, vision, existingSteps = [], existingHabits = [], notesContext = [], todayStr, aiStyle } = req.body as {
         goalTitle?: string;
@@ -660,29 +833,30 @@ async function createApp() {
         notesContext?: { date: string; title: string; content: string }[];
         todayStr?: string;
         aiStyle?: string;
+        language?: string;
       };
 
       if (!goalTitle) {
-        return res.status(400).json({ error: 'Не вказано назву цілі.' });
+        return res.status(400).json({ error: SERVER_ERRORS[lang].noGoalTitle });
       }
 
-      const ai = getAiClient();
+      const ai = getAiClient(lang);
       const dateRef = todayStr || new Date().toISOString().slice(0, 10);
 
       const prompt =
-        `Сьогодні: ${dateRef}. Стратегічна ціль (місія): "${goalTitle}". ` +
-        `Дедлайн цілі: ${deadline || 'не задано'}. Бачення користувача: "${vision || 'не задано'}". ` +
-        `Існуючі кроки: [${existingSteps.join('; ') || 'немає'}]. ` +
-        `Існуючі звички користувача: [${existingHabits.join(', ') || 'немає'}]. ` +
-        `Останні нотатки/підсумки дня: ${notesContext.length ? JSON.stringify(notesContext.slice(0, 4)) : 'немає'}. ` +
-        `Запропонуй 3 різні стратегічні підходи досягнення цієї цілі (наприклад: Інтенсивний спринт, Збалансований ритм, Поступовий/ресурсний), у кожному: назву підходу, коротке пояснення (summary), темп (pace), 3-4 чітких кроки (не дублюй існуючі), 3-4 конкретні першочергові задачі для планера, 1 підтримуючу звичку (suggestedHabit) і за потреби 1 фінансову ціль/резерв для автоприв'язки (suggestedFinanceGoal, target у грн, якщо ціль має бюджетну складову — інакше target=0). ` +
-        `Також заповни поля steps і tasks на верхньому рівні (для найкращого рекомендованого підходу). Усе українською.`;
+        `Today: ${dateRef}. Strategic goal: "${goalTitle}". ` +
+        `Deadline: ${deadline || 'not set'}. User vision: "${vision || 'not set'}". ` +
+        `Existing steps: [${existingSteps.join('; ') || 'none'}]. ` +
+        `Existing user habits: [${existingHabits.join(', ') || 'none'}]. ` +
+        `Recent day notes/summaries: ${notesContext.length ? JSON.stringify(notesContext.slice(0, 4)) : 'none'}. ` +
+        `Propose 3 distinct strategic approaches to achieve this goal (e.g., Intensive Sprint, Balanced Rhythm, Steady Sustainable), each containing: approach name, brief summary, pace, 3-4 concrete steps (no duplicates), 3-4 actionable planner tasks, 1 supportive suggestedHabit, and if relevant 1 suggestedFinanceGoal (target in UAH if financial, else target=0). ` +
+        `Also populate top-level steps and tasks from the best recommended approach. Write ALL generated text strictly in ${LANG_NAMES[lang]}.`;
 
       const response = await ai.models.generateContent({
         model: MODEL_NAME,
         contents: prompt,
         config: {
-          systemInstruction: getStyleDirective(aiStyle),
+          systemInstruction: getStyleDirective(aiStyle, lang),
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -778,34 +952,36 @@ async function createApp() {
         },
       });
 
-      return res.json(parseJsonSafe(response.text));
+      return res.json(parseJsonSafe(response.text, lang));
     } catch (err) {
-      return handleAiError(res, err);
+      return handleAiError(res, err, lang);
     }
   });
 
   // 6. Оптимізація розкладу дня в Планері (враховує нотатки та підсумки попередніх днів)
   app.post('/api/ai/planner', async (req: Request, res: Response) => {
+    const lang = normalizeLang(req.body?.language);
     try {
       const { dateStr, payload, aiStyle } = req.body as {
         dateStr?: string;
         payload?: unknown;
         aiStyle?: string;
+        language?: string;
       };
 
       if (!dateStr || !payload) {
-        return res.status(400).json({ error: 'Не передано дані планера.' });
+        return res.status(400).json({ error: SERVER_ERRORS[lang].noPlannerData });
       }
 
-      const ai = getAiClient();
+      const ai = getAiClient(lang);
 
       const response = await ai.models.generateContent({
         model: MODEL_NAME,
         contents:
-          `Проаналізуй розклад на дату ${dateStr} з урахуванням активних цілей і останніх нотаток/підсумків дня користувача. Знайди ризики перевантаження, вільні вікна і запропонуй конкретні поради, задачі та фокус-блоки подій українською:\n` +
+          `Analyze the schedule for ${dateStr} considering active goals and recent user notes/day summaries. Identify overload risks, open slots, and suggest concrete advice, tasks, and focus event blocks strictly in ${LANG_NAMES[lang]}:\n` +
           JSON.stringify(payload),
         config: {
-          systemInstruction: getStyleDirective(aiStyle),
+          systemInstruction: getStyleDirective(aiStyle, lang),
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -849,29 +1025,30 @@ async function createApp() {
         },
       });
 
-      return res.json(parseJsonSafe(response.text));
+      return res.json(parseJsonSafe(response.text, lang));
     } catch (err) {
-      return handleAiError(res, err);
+      return handleAiError(res, err, lang);
     }
   });
 
   // 7. Оптимізація бюджету та витрат у Фінансах
   app.post('/api/ai/finance', async (req: Request, res: Response) => {
+    const lang = normalizeLang(req.body?.language);
     try {
-      const { params, aiStyle } = req.body as { params?: unknown; aiStyle?: string };
+      const { params, aiStyle } = req.body as { params?: unknown; aiStyle?: string; language?: string };
       if (!params) {
-        return res.status(400).json({ error: 'Не передано фінансові дані.' });
+        return res.status(400).json({ error: SERVER_ERRORS[lang].noFinanceData });
       }
 
-      const ai = getAiClient();
+      const ai = getAiClient(lang);
 
       const response = await ai.models.generateContent({
         model: MODEL_NAME,
         contents:
-          `Проаналізуй фінанси користувача (включно з картками, готівкою, валютами та категоріями). Запропонуй покращення щодо планування витрат, резервів і точні оновлені місячні ліміти для категорій витрат (використовуй точні categoryId із вхідних даних). Відповідай українською:\n` +
+          `Analyze the user's finances (including cards, cash, currencies, and categories). Suggest spending plan improvements, reserves, and exact updated monthly limits for expense categories (use the exact categoryId from the input data). Write all explanations, summary, tips, and reasons in ${LANG_NAMES[lang]}:\n` +
           JSON.stringify(params),
         config: {
-          systemInstruction: getStyleDirective(aiStyle),
+          systemInstruction: getStyleDirective(aiStyle, lang),
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -901,50 +1078,52 @@ async function createApp() {
         },
       });
 
-      return res.json(parseJsonSafe(response.text));
+      return res.json(parseJsonSafe(response.text, lang));
     } catch (err) {
-      return handleAiError(res, err);
+      return handleAiError(res, err, lang);
     }
   });
 
   // 8. Автоматичні нотатки та підсумки результатів дня через ШІ
   app.post('/api/ai/day-summary', async (req: Request, res: Response) => {
+    const lang = normalizeLang(req.body?.language);
     try {
       const { dateStr, daySnapshot, aiStyle } = req.body as {
         dateStr?: string;
         daySnapshot?: unknown;
         aiStyle?: string;
+        language?: string;
       };
 
       if (!dateStr || !daySnapshot) {
-        return res.status(400).json({ error: 'Не передано дані дня для підсумку.' });
+        return res.status(400).json({ error: SERVER_ERRORS[lang].noDayData });
       }
 
-      const ai = getAiClient();
+      const ai = getAiClient(lang);
 
       const response = await ai.models.generateContent({
         model: MODEL_NAME,
         contents:
-          `Підбий підсумок результатів дня за дату ${dateStr} на основі реальних даних користувача (задачі, фокус-сесії Pomodoro, звички, витрати/доходи, події та нотатки). Не вигадуй неіснуючих фактів. Сформулюй змістовну та практичну нотатку результатів дня українською:\n` +
+          `Summarize the day's results for ${dateStr} based strictly on real user data (tasks, Pomodoro focus sessions, habits, expenses/income, events, notes). Do not invent facts. Write a clear, actionable daily summary note in ${LANG_NAMES[lang]}:\n` +
           JSON.stringify(daySnapshot),
         config: {
-          systemInstruction: getStyleDirective(aiStyle),
+          systemInstruction: getStyleDirective(aiStyle, lang),
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
             properties: {
-              title: { type: Type.STRING, description: 'Заголовок підсумку дня' },
-              mood: { type: Type.STRING, description: 'Один відповідний emoji та 1-2 слова настрою/результату' },
-              content: { type: Type.STRING, description: 'Цілісний підсумок дня (3-5 речень)' },
+              title: { type: Type.STRING, description: `Day summary title in ${LANG_NAMES[lang]}` },
+              mood: { type: Type.STRING, description: `One matching emoji and 1-2 mood/outcome words in ${LANG_NAMES[lang]}` },
+              content: { type: Type.STRING, description: `Cohesive daily summary (3-5 sentences) in ${LANG_NAMES[lang]}` },
               highlights: {
                 type: Type.ARRAY,
                 items: { type: Type.STRING },
-                description: '3-5 ключових результатів або спостережень дня',
+                description: `3-5 key results or observations in ${LANG_NAMES[lang]}`,
               },
               nextDayFocus: {
                 type: Type.ARRAY,
                 items: { type: Type.STRING },
-                description: '2-3 пріоритетні кроки на наступний день',
+                description: `2-3 priority steps for tomorrow in ${LANG_NAMES[lang]}`,
               },
             },
             required: ['title', 'mood', 'content', 'highlights', 'nextDayFocus'],
@@ -952,9 +1131,9 @@ async function createApp() {
         },
       });
 
-      return res.json(parseJsonSafe(response.text));
+      return res.json(parseJsonSafe(response.text, lang));
     } catch (err) {
-      return handleAiError(res, err);
+      return handleAiError(res, err, lang);
     }
   });
 

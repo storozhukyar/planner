@@ -3,8 +3,8 @@ import { Backend, useSyncedState } from '../data/sync';
 import { Splash } from '../auth/AuthGate';
 import type { AppUser } from '../auth/AuthContext';
 import { toDateStr } from '../utils/date';
-import { useLanguage } from '../i18n/LanguageContext';
-import { LANGUAGES, type Language } from '../i18n/translations';
+import { getIntlLocale, useLanguage } from '../i18n/LanguageContext';
+import { getStoredLanguage, getTranslation, LANGUAGES, LANG_STORAGE_KEY, type Language } from '../i18n/translations';
 
 // Унікальні числові ID: кілька записів, створених в одну мілісекунду, не збігаються
 let lastId = 0;
@@ -56,9 +56,10 @@ export const CURRENCY_META: Record<CurrencyCode, { symbol: string; label: string
   GBP: { symbol: '£', label: 'Фунт (GBP)' },
 };
 
-export function formatMoney(amount: number, currency: CurrencyCode = 'UAH'): string {
+export function formatMoney(amount: number, currency: CurrencyCode = 'UAH', lang?: Language): string {
   const sym = CURRENCY_META[currency]?.symbol || '₴';
-  return `${sym}${Number(amount || 0).toLocaleString('uk', { maximumFractionDigits: 2 })}`;
+  const intlLoc = getIntlLocale(lang ?? getStoredLanguage());
+  return `${sym}${Number(amount || 0).toLocaleString(intlLoc, { maximumFractionDigits: 2 })}`;
 }
 
 export interface TransactionItem {
@@ -476,7 +477,7 @@ interface AppContextType {
 function defaultProfile(user: AppUser): UserProfile {
   const [first, ...rest] = (user.name || '').split(' ');
   return {
-    firstName: first || 'Друже',
+    firstName: first || getTranslation(getStoredLanguage(), 'app.defaultUserName'),
     lastName: rest.join(' '),
     email: user.email,
     avatar: '',
@@ -600,7 +601,8 @@ function generateRecommendations(
   tasks: Task[],
   habits: Habit[],
   transactions: Transaction[],
-  savingsGoals: SavingsGoal[]
+  savingsGoals: SavingsGoal[],
+  lang: Language = 'uk'
 ): Recommendation[] {
   const recs: Recommendation[] = [];
 
@@ -614,35 +616,35 @@ function generateRecommendations(
 
   if (highPri.length >= 3) {
     recs.push({
-      id: 1, title: 'Перевантаження пріоритетами',
-      description: `${highPri.length} критичних задач одночасно. Делегуйте або перенесіть мінімум 2 з них.`,
+      id: 1, title: getTranslation(lang, 'recEng.1.title'),
+      description: getTranslation(lang, 'recEng.1.desc', { count: highPri.length }),
       confidence: 88, type: 'productivity', priority: 'high', icon: '⚡',
-      action: { label: 'Переглянути задачі', path: '/planner' },
+      action: { label: getTranslation(lang, 'recEng.1.action'), path: '/planner' },
     });
   }
 
   if (savingsRate < 20 && totalIncome > 0) {
     recs.push({
-      id: 2, title: 'Низька норма заощаджень',
-      description: `Поточна: ${Math.round(savingsRate)}%. Ціль — мінімум 20%. Перегляньте великі категорії витрат.`,
+      id: 2, title: getTranslation(lang, 'recEng.2.title'),
+      description: getTranslation(lang, 'recEng.2.desc', { rate: Math.round(savingsRate) }),
       confidence: 93, type: 'finance', priority: 'high', icon: '💰',
-      action: { label: 'Відкрити фінанси', path: '/finance' },
+      action: { label: getTranslation(lang, 'recEng.2.action'), path: '/finance' },
     });
   }
 
   if (streakAtRisk.length > 0) {
     recs.push({
-      id: 3, title: 'Серія під загрозою',
-      description: `"${streakAtRisk[0].name}" (серія ${streakAtRisk[0].streak} дн.) ще не виконано сьогодні.`,
+      id: 3, title: getTranslation(lang, 'recEng.3.title'),
+      description: getTranslation(lang, 'recEng.3.desc', { name: streakAtRisk[0].name, streak: streakAtRisk[0].streak }),
       confidence: 82, type: 'health', priority: 'medium', icon: '🏃',
-      action: { label: 'Відкрити звички', path: '/' },
+      action: { label: getTranslation(lang, 'recEng.3.action'), path: '/' },
     });
   }
 
   if (savingsRate >= 30 && totalIncome > 0) {
     recs.push({
-      id: 4, title: 'Відмінна фінансова дисципліна',
-      description: `Норма заощаджень ${Math.round(savingsRate)}%. Розгляньте інвестування надлишку.`,
+      id: 4, title: getTranslation(lang, 'recEng.4.title'),
+      description: getTranslation(lang, 'recEng.4.desc', { rate: Math.round(savingsRate) }),
       confidence: 76, type: 'finance', priority: 'low', icon: '📈',
     });
   }
@@ -651,10 +653,10 @@ function generateRecommendations(
     const completionRate = (tasks.filter(t => t.completed).length / tasks.length) * 100;
     if (completionRate < 50 && tasks.length >= 3) {
       recs.push({
-        id: 5, title: 'Низький рівень виконання',
-        description: `${Math.round(completionRate)}% задач виконано. Спробуйте техніку «їж жабу» — почніть з найважливішої.`,
+        id: 5, title: getTranslation(lang, 'recEng.5.title'),
+        description: getTranslation(lang, 'recEng.5.desc', { rate: Math.round(completionRate) }),
         confidence: 79, type: 'productivity', priority: 'medium', icon: '🎯',
-        action: { label: 'До планера', path: '/planner' },
+        action: { label: getTranslation(lang, 'recEng.5.action'), path: '/planner' },
       });
     }
   }
@@ -662,10 +664,13 @@ function generateRecommendations(
   const slowGoals = savingsGoals.filter(g => g.target > 0 && (g.current / g.target) < 0.3);
   if (slowGoals.length > 0) {
     recs.push({
-      id: 6, title: 'Ціль накопичення відстає',
-      description: `"${slowGoals[0].title}" — лише ${Math.round((slowGoals[0].current / slowGoals[0].target) * 100)}% від цілі. Збільшіть щомісячний внесок.`,
+      id: 6, title: getTranslation(lang, 'recEng.6.title'),
+      description: getTranslation(lang, 'recEng.6.desc', {
+        title: slowGoals[0].title,
+        pct: Math.round((slowGoals[0].current / slowGoals[0].target) * 100),
+      }),
       confidence: 71, type: 'strategy', priority: 'low', icon: '🏦',
-      action: { label: 'Фінанси', path: '/finance' },
+      action: { label: getTranslation(lang, 'recEng.6.action'), path: '/finance' },
     });
   }
 
@@ -677,7 +682,12 @@ function generateRecommendations(
 
 // ─── Risk Engine ──────────────────────────────────────────────────────────────
 
-function calculateRiskScore(tasks: Task[], habits: Habit[], transactions: Transaction[]): RiskScore {
+function calculateRiskScore(
+  tasks: Task[],
+  habits: Habit[],
+  transactions: Transaction[],
+  lang: Language = 'uk'
+): RiskScore {
   const indicators: RiskIndicator[] = [];
   let total = 0;
 
@@ -687,27 +697,27 @@ function calculateRiskScore(tasks: Task[], habits: Habit[], transactions: Transa
   const savingsRate = income > 0 ? ((income - expenses) / income) * 100 : 0;
   const finRisk = Math.max(0, Math.min(100, 100 - savingsRate * 2));
   indicators.push({
-    label: 'Фінансовий ризик', value: Math.round(finRisk), threshold: 50,
+    label: getTranslation(lang, 'riskEng.fin.label'), value: Math.round(finRisk), threshold: 50,
     status: finRisk < 30 ? 'low' : finRisk < 55 ? 'medium' : finRisk < 75 ? 'high' : 'critical',
-    description: `Норма заощаджень: ${Math.round(savingsRate)}%`,
+    description: getTranslation(lang, 'riskEng.fin.desc', { rate: Math.round(savingsRate) }),
   });
   total += finRisk * 0.35;
 
   const overdueTasks = tasks.filter(t => !t.completed && t.priority === 'High').length;
   const prodRisk = Math.min(100, overdueTasks * 20);
   indicators.push({
-    label: 'Ризик продуктивності', value: Math.round(prodRisk), threshold: 40,
+    label: getTranslation(lang, 'riskEng.prod.label'), value: Math.round(prodRisk), threshold: 40,
     status: prodRisk < 20 ? 'low' : prodRisk < 45 ? 'medium' : prodRisk < 70 ? 'high' : 'critical',
-    description: `${overdueTasks} невиконаних критичних задач`,
+    description: getTranslation(lang, 'riskEng.prod.desc', { count: overdueTasks }),
   });
   total += prodRisk * 0.3;
 
   const incompHabits = habits.filter(h => !h.completedToday).length;
   const healthRisk = habits.length > 0 ? (incompHabits / habits.length) * 100 : 0;
   indicators.push({
-    label: 'Ризик здоров’я/звичок', value: Math.round(healthRisk), threshold: 50,
+    label: getTranslation(lang, 'riskEng.hab.label'), value: Math.round(healthRisk), threshold: 50,
     status: healthRisk < 25 ? 'low' : healthRisk < 50 ? 'medium' : healthRisk < 75 ? 'high' : 'critical',
-    description: `${incompHabits} з ${habits.length} звичок не виконано`,
+    description: getTranslation(lang, 'riskEng.hab.desc', { done: incompHabits, total: habits.length }),
   });
   total += healthRisk * 0.2;
 
@@ -715,9 +725,9 @@ function calculateRiskScore(tasks: Task[], habits: Habit[], transactions: Transa
   const todayTasks = tasks.filter(t => t.date === todayStr).length;
   const overloadRisk = Math.min(100, (todayTasks / 8) * 100);
   indicators.push({
-    label: 'Ризик перевантаження', value: Math.round(overloadRisk), threshold: 60,
+    label: getTranslation(lang, 'riskEng.ovl.label'), value: Math.round(overloadRisk), threshold: 60,
     status: overloadRisk < 40 ? 'low' : overloadRisk < 65 ? 'medium' : overloadRisk < 85 ? 'high' : 'critical',
-    description: `${todayTasks} задач на сьогодні`,
+    description: getTranslation(lang, 'riskEng.ovl.desc', { count: todayTasks }),
   });
   total += overloadRisk * 0.15;
 
@@ -807,7 +817,9 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
   const [notificationPreferences, setNotificationPreferences, l13] = useSyncedState<NotificationPreferences>(backend, 'notif-prefs', () => DEFAULT_NOTIFICATION_PREFS);
   const [financeAccounts, setFinanceAccounts, l14] = useSyncedState<FinanceAccount[]>(backend, 'accounts', () => []);
   const [pomodoroSettings, setPomodoroSettings, l15] = useSyncedState<PomodoroSettings>(backend, 'pomodoro-settings', () => DEFAULT_POMODORO);
-  const { setLanguage } = useLanguage();
+  const { language, setLanguage } = useLanguage();
+  const languageRef = useRef(language);
+  languageRef.current = language;
   const [pomodoroLogs, setPomodoroLogs, l16] = useSyncedState<PomodoroSessionLog[]>(backend, 'pomodoro-logs', () => []);
   const [dayNotes, setDayNotes, l17] = useSyncedState<DayNote[]>(backend, 'day-notes', () => []);
   const [feedbackEntries, setFeedbackEntries, l18] = useSyncedState<FeedbackEntry[]>(backend, 'feedback', () => []);
@@ -854,7 +866,7 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
     langInitializedRef.current = true;
     let storedLang: string | null = null;
     try {
-      storedLang = localStorage.getItem('nexos_lang');
+      storedLang = localStorage.getItem(LANG_STORAGE_KEY);
     } catch {
       storedLang = null;
     }
@@ -891,13 +903,13 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
   // ── Computed (memoized) ────────────────────────────────────────────────────────
 
   const recommendations = useMemo(
-    () => generateRecommendations(tasks, habits, transactions, savingsGoals),
-    [tasks, habits, transactions, savingsGoals]
+    () => generateRecommendations(tasks, habits, transactions, savingsGoals, language),
+    [tasks, habits, transactions, savingsGoals, language]
   );
 
   const riskScore = useMemo(
-    () => calculateRiskScore(tasks, habits, transactions),
-    [tasks, habits, transactions]
+    () => calculateRiskScore(tasks, habits, transactions, language),
+    [tasks, habits, transactions, language]
   );
 
   const unreadCount = useMemo(
@@ -961,7 +973,14 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
 
   const completeOnboarding = useCallback((profile: Partial<UserProfile>) => {
     setUserProfile(p => ({ ...p, ...profile, onboardingCompleted: true }));
-    logActivity({ type: 'onboarding_completed', title: 'Налаштування та гайд завершено', description: 'Профіль і стартові параметри збережено', module: 'system', status: 'success' });
+    const lang = languageRef.current;
+    logActivity({
+      type: 'onboarding_completed',
+      title: getTranslation(lang, 'sysLog.onboardingDoneTitle'),
+      description: getTranslation(lang, 'sysLog.onboardingDoneDesc'),
+      module: 'system',
+      status: 'success',
+    });
   }, [logActivity]);
 
   const reopenOnboarding = useCallback(() => {
@@ -984,12 +1003,13 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
   );
 
   const toggleTask = useCallback((id: number) => {
+    const lang = languageRef.current;
     setTasks(prev => prev.map(t => {
       if (t.id !== id) return t;
       const nowDone = !t.completed;
       logActivity({
         type: nowDone ? 'task_completed' : 'task_added',
-        title: nowDone ? 'Задачу виконано' : 'Виконання скасовано',
+        title: getTranslation(lang, nowDone ? 'sysLog.taskDoneTitle' : 'sysLog.taskUndoneTitle'),
         description: t.title,
         module: 'tasks',
         status: nowDone ? 'success' : 'info',
@@ -1005,14 +1025,16 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
   }, [logActivity]);
 
   const completeTaskWithTime = useCallback((id: number, actualTime?: string, actualDuration?: number) => {
+    const lang = languageRef.current;
     setTasks(prev => prev.map(t => {
       if (t.id !== id) return t;
       const timeUsed = actualTime ?? t.time;
       const durUsed = actualDuration ?? t.duration ?? 30;
+      const minLabel = getTranslation(lang, 'common.min');
       logActivity({
         type: 'task_completed',
-        title: 'Задачу виконано',
-        description: `${t.title}${timeUsed ? ` · ${timeUsed} (${durUsed} хв)` : ''}`,
+        title: getTranslation(lang, 'sysLog.taskDoneTitle'),
+        description: `${t.title}${timeUsed ? ` · ${timeUsed} (${durUsed} ${minLabel})` : ''}`,
         module: 'tasks',
         status: 'success',
         params: { taskId: id, priority: t.priority, actualTime: timeUsed, actualDuration: durUsed },
@@ -1031,7 +1053,14 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
   const addTask = useCallback((task: Omit<Task, 'id'>) => {
     const newTask = { ...task, id: newId() };
     setTasks(prev => [...prev, newTask]);
-    logActivity({ type: 'task_added', title: 'Нову задачу додано', description: task.title, module: 'tasks', status: 'info', params: { priority: task.priority } });
+    logActivity({
+      type: 'task_added',
+      title: getTranslation(languageRef.current, 'sysLog.taskAddedTitle'),
+      description: task.title,
+      module: 'tasks',
+      status: 'info',
+      params: { priority: task.priority },
+    });
   }, [logActivity]);
 
   const updateTask = useCallback((task: Task) => {
@@ -1039,15 +1068,25 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
   }, []);
 
   const removeTask = useCallback((id: number) => {
+    const lang = languageRef.current;
     setTasks(prev => {
       const task = prev.find(t => t.id === id);
-      if (task) logActivity({ type: 'task_removed', title: 'Задачу видалено', description: task.title, module: 'tasks', status: 'warning' });
+      if (task) {
+        logActivity({
+          type: 'task_removed',
+          title: getTranslation(lang, 'sysLog.taskRemovedTitle'),
+          description: task.title,
+          module: 'tasks',
+          status: 'warning',
+        });
+      }
       return prev.filter(t => t.id !== id);
     });
   }, [logActivity]);
 
   const toggleHabit = useCallback((id: number) => {
     const today = toDateStr();
+    const lang = languageRef.current;
     setHabits(prev => prev.map(h => {
       if (h.id !== id) return h;
       const nowDone = !h.completedToday;
@@ -1055,16 +1094,18 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
       const nextDates = nowDone
         ? (existingDates.includes(today) ? existingDates : [...existingDates, today])
         : existingDates.filter(d => d !== today);
+      const nextStreak = nowDone ? h.streak + 1 : Math.max(0, h.streak - 1);
       logActivity({
         type: nowDone ? 'habit_checked' : 'habit_unchecked',
-        title: nowDone ? `Звичку "${h.name}" виконано` : `Звичку "${h.name}" скасовано`,
-        description: `Серія: ${nowDone ? h.streak + 1 : Math.max(0, h.streak - 1)} дн.`,
-        module: 'habits', status: nowDone ? 'success' : 'info',
+        title: getTranslation(lang, nowDone ? 'sysLog.habitCheckedTitle' : 'sysLog.habitUncheckedTitle', { name: h.name }),
+        description: getTranslation(lang, 'sysLog.habitStreakDesc', { days: nextStreak }),
+        module: 'habits',
+        status: nowDone ? 'success' : 'info',
       });
       return {
         ...h,
         completedToday: nowDone,
-        streak: nowDone ? h.streak + 1 : Math.max(0, h.streak - 1),
+        streak: nextStreak,
         completedDates: nextDates,
       };
     }));
@@ -1082,21 +1123,40 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
       day: toDateStr(),
     };
     setHabits(prev => [...prev, newHabit]);
-    logActivity({ type: 'habit_checked', title: `Нову звичку "${name}" додано`, description: `Починай відстежувати щодня`, module: 'habits', status: 'success' });
+    const lang = languageRef.current;
+    logActivity({
+      type: 'habit_checked',
+      title: getTranslation(lang, 'sysLog.habitAddedTitle', { name }),
+      description: getTranslation(lang, 'sysLog.habitAddedDesc'),
+      module: 'habits',
+      status: 'success',
+    });
     return newHabit;
   }, [logActivity]);
 
   const removeHabit = useCallback((id: number) => {
+    const lang = languageRef.current;
     setHabits(prev => {
       const habit = prev.find(h => h.id === id);
       if (habit) {
-        logActivity({ type: 'habit_removed', title: `Звичку "${habit.name}" видалено`, description: `Серія була ${habit.streak} дн.`, module: 'habits', status: 'warning' });
+        logActivity({
+          type: 'habit_removed',
+          title: getTranslation(lang, 'sysLog.habitRemovedTitle', { name: habit.name }),
+          description: getTranslation(lang, 'sysLog.habitRemovedDesc', { days: habit.streak }),
+          module: 'habits',
+          status: 'warning',
+        });
       }
       return prev.filter(h => h.id !== id);
     });
   }, [logActivity]);
 
   const addTransaction = useCallback((t: Omit<Transaction, 'id'>) => {
+    const lang = languageRef.current;
+    const tr = (key: string, vars?: Record<string, string | number>) => getTranslation(lang, key, vars);
+    const catKey = `cat.${t.category}`;
+    const catLabel = t.category ? (tr(catKey) === catKey ? t.category : tr(catKey)) : '';
+
     const account = t.accountId ? accountsRef.current.find(a => a.id === t.accountId) : undefined;
     const currency: CurrencyCode = t.currency || account?.currency || 'UAH';
     const newTx: Transaction = { ...t, currency, id: newId() };
@@ -1122,18 +1182,18 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
         if (catTotal > category.limit) {
           addInternalNotification({
             type: 'critical',
-            title: 'Бюджет перевищено',
-            message: `"${t.category}" (${monthPrefix}): ₴${catTotal.toLocaleString('uk')} з ₴${category.limit.toLocaleString('uk')}. Ліміт перевищено!`,
+            title: tr('sysNotif.budgetExceededTitle'),
+            message: `"${catLabel}" (${monthPrefix}): ${formatMoney(catTotal, 'UAH', lang)} / ${formatMoney(category.limit, 'UAH', lang)}.`,
             module: 'finance',
-            action: { label: 'Переглянути', path: '/finance' },
+            action: { label: tr('sysNotif.viewAction'), path: '/finance' },
           });
         }
       }
     }
     logActivity({
       type: 'transaction_added',
-      title: `${t.type === 'income' ? 'Дохід' : 'Витрата'}: ${t.title}`,
-      description: `${formatMoney(t.amount, currency)} · ${t.category}${account ? ` (${account.name})` : ''}`,
+      title: `${tr(t.type === 'income' ? 'finance.income' : 'finance.expenses')}: ${t.title}`,
+      description: `${formatMoney(t.amount, currency, lang)} · ${catLabel}${account ? ` (${account.name})` : ''}`,
       module: 'finance',
       status: 'info',
       params: { amount: t.amount, type: t.type, category: t.category, currency },
@@ -1157,16 +1217,25 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
   }, []);
 
   const addFinanceAccount = useCallback((acc: Omit<FinanceAccount, 'id'>): FinanceAccount => {
+    const lang = languageRef.current;
+    const tr = (key: string, vars?: Record<string, string | number>) => getTranslation(lang, key, vars);
     const created: FinanceAccount = { ...acc, id: newId() };
     setFinanceAccounts(prev => {
       const next = [...prev, created];
       accountsRef.current = next;
       return next;
     });
+    const kindLabel = tr(
+      created.kind === 'card'
+        ? 'sysLog.accountKindCard'
+        : created.kind === 'cash'
+          ? 'sysLog.accountKindCash'
+          : 'sysLog.accountKindSavings'
+    );
     logActivity({
       type: 'goal_updated',
-      title: `Створено рахунок «${created.name}»`,
-      description: `${created.kind === 'card' ? 'Картка' : created.kind === 'cash' ? 'Готівка' : 'Рахунок'} · ${formatMoney(created.initialBalance, created.currency)}`,
+      title: tr('sysLog.accountCreatedTitle', { name: created.name }),
+      description: `${kindLabel} · ${formatMoney(created.initialBalance, created.currency, lang)}`,
       module: 'finance',
       status: 'info',
     });
@@ -1194,9 +1263,11 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
       const fromAcc = accountsRef.current.find(a => a.id === params.fromAccountId);
       const toAcc = accountsRef.current.find(a => a.id === params.toAccountId);
       if (!fromAcc || !toAcc || fromAcc.id === toAcc.id || params.amount <= 0) return;
+      const lang = languageRef.current;
+      const tr = (key: string, vars?: Record<string, string | number>) => getTranslation(lang, key, vars);
       const dateStr = params.date || toDateStr();
       const received = fromAcc.currency === toAcc.currency ? params.amount : Math.max(0.01, params.targetAmount ?? params.amount);
-      const label = params.note?.trim() || `Переказ: ${fromAcc.name} → ${toAcc.name}`;
+      const label = params.note?.trim() || tr('sysLog.transferDefaultTitle', { from: fromAcc.name, to: toAcc.name });
       addTransaction({
         title: label,
         amount: params.amount,
@@ -1205,7 +1276,7 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
         date: dateStr,
         currency: fromAcc.currency,
         accountId: fromAcc.id,
-        note: `На рахунок ${toAcc.name}`,
+        note: tr('sysLog.transferToNote', { name: toAcc.name }),
         isTransfer: true,
       });
       addTransaction({
@@ -1216,7 +1287,7 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
         date: dateStr,
         currency: toAcc.currency,
         accountId: toAcc.id,
-        note: `З рахунку ${fromAcc.name}`,
+        note: tr('sysLog.transferFromNote', { name: fromAcc.name }),
         isTransfer: true,
       });
     },
@@ -1238,30 +1309,54 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
   const addSavingsGoal = useCallback((goal: Omit<SavingsGoal, 'id'>): SavingsGoal => {
     const newGoal: SavingsGoal = { ...goal, id: newId() };
     setSavingsGoals(prev => [...prev, newGoal]);
-    logActivity({ type: 'goal_updated', title: 'Нова фінансова ціль додана', description: goal.title, module: 'finance', status: 'info' });
+    logActivity({
+      type: 'goal_updated',
+      title: getTranslation(languageRef.current, 'sysLog.finGoalAddedTitle'),
+      description: goal.title,
+      module: 'finance',
+      status: 'info',
+    });
     return newGoal;
   }, [logActivity]);
 
   const updateSavingsGoal = useCallback((goal: SavingsGoal) => {
+    const lang = languageRef.current;
     setSavingsGoals(prev => prev.map(g => {
       if (g.id !== goal.id) return g;
-      logActivity({ type: 'goal_updated', title: 'Фінансовий показник оновлено', description: `${goal.title}: ₴${goal.current.toLocaleString('uk')} / ₴${goal.target.toLocaleString('uk')}`, module: 'finance', status: 'info' });
+      logActivity({
+        type: 'goal_updated',
+        title: getTranslation(lang, 'sysLog.finGoalUpdatedTitle'),
+        description: `${goal.title}: ${formatMoney(goal.current, 'UAH', lang)} / ${formatMoney(goal.target, 'UAH', lang)}`,
+        module: 'finance',
+        status: 'info',
+      });
       return goal;
     }));
   }, [logActivity]);
 
   const removeSavingsGoal = useCallback((id: number) => {
+    const lang = languageRef.current;
     setSavingsGoals(prev => {
       const goal = prev.find(g => g.id === id);
-      if (goal) logActivity({ type: 'goal_updated', title: 'Фінансову ціль видалено', description: goal.title, module: 'finance', status: 'warning' });
+      if (goal) {
+        logActivity({
+          type: 'goal_updated',
+          title: getTranslation(lang, 'sysLog.finGoalRemovedTitle'),
+          description: goal.title,
+          module: 'finance',
+          status: 'warning',
+        });
+      }
       return prev.filter(g => g.id !== id);
     });
   }, [logActivity]);
 
   const transferSavingsFunds = useCallback((fromId: number | 'balance', toId: number | 'balance', amount: number, note?: string) => {
     if (amount <= 0 || fromId === toId) return;
-    let fromLabel = 'Вільний баланс';
-    let toLabel = 'Вільний баланс';
+    const lang = languageRef.current;
+    const tr = (key: string, vars?: Record<string, string | number>) => getTranslation(lang, key, vars);
+    let fromLabel = tr('sysLog.freeBalance');
+    let toLabel = tr('sysLog.freeBalance');
 
     setSavingsGoals(prev => {
       const fromGoal = fromId === 'balance' ? null : prev.find(g => g.id === fromId);
@@ -1278,7 +1373,7 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
 
     if (fromId === 'balance' && toId !== 'balance') {
       addTransaction({
-        title: note?.trim() || `Переказ у накопичення`,
+        title: note?.trim() || tr('sysLog.transferToSavings'),
         amount,
         type: 'expense',
         category: 'Перенаправлення',
@@ -1287,7 +1382,7 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
       });
     } else if (toId === 'balance' && fromId !== 'balance') {
       addTransaction({
-        title: note?.trim() || `Повернення з накопичень`,
+        title: note?.trim() || tr('sysLog.returnFromSavings'),
         amount,
         type: 'income',
         category: 'Перенаправлення',
@@ -1298,8 +1393,8 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
 
     logActivity({
       type: 'goal_updated',
-      title: 'Кошти перенаправлено',
-      description: `₴${amount.toLocaleString('uk')}: ${fromLabel} → ${toLabel}`,
+      title: tr('sysLog.fundsRedirectedTitle'),
+      description: `${formatMoney(amount, 'UAH', lang)}: ${fromLabel} → ${toLabel}`,
       module: 'finance',
       status: 'success',
     });
@@ -1308,7 +1403,13 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
   const addStrategicGoal = useCallback((goal: Omit<StrategicGoal, 'id'>): StrategicGoal => {
     const created: StrategicGoal = { ...goal, id: newId() };
     setStrategicGoals(prev => [...prev, created]);
-    logActivity({ type: 'okr_updated', title: 'Нову стратегічну ціль додано', description: goal.title, module: 'strategy', status: 'info' });
+    logActivity({
+      type: 'okr_updated',
+      title: getTranslation(languageRef.current, 'sysLog.strategicGoalAddedTitle'),
+      description: goal.title,
+      module: 'strategy',
+      status: 'info',
+    });
     return created;
   }, [logActivity]);
 
@@ -1344,10 +1445,12 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
         emoji: emoji || (type === 'income' ? '💰' : '📦'),
         limit: Math.max(0, Number(limit) || 0),
       });
+      const lang = languageRef.current;
+      const tr = (key: string, vars?: Record<string, string | number>) => getTranslation(lang, key, vars);
       logActivity({
         type: 'settings_changed',
-        title: `Створено категорію «${created.name}»`,
-        description: `${created.emoji} ${type === 'income' ? 'Дохід' : 'Витрата'} (автоматично через ШІ)`,
+        title: tr('sysLog.categoryCreatedTitle', { name: created.name }),
+        description: `${created.emoji} ${tr(type === 'income' ? 'finance.income' : 'finance.expenses')} (${tr('sysLog.categoryAutoAi')})`,
         module: 'finance',
         status: 'info',
       });
@@ -1376,7 +1479,7 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
     setCalendarEvents(prev => [...prev, { ...event, id: newId() }]);
     logActivity({
       type: 'task_added',
-      title: event.isHoliday ? 'Додано постійне свято' : 'Подію додано до календаря',
+      title: getTranslation(languageRef.current, event.isHoliday ? 'sysLog.holidayAddedTitle' : 'sysLog.eventAddedTitle'),
       description: `${event.title} · ${event.date} ${event.time}`,
       module: 'tasks',
       status: 'info',
@@ -1441,7 +1544,7 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
     });
     logActivity({
       type: 'system',
-      title: `Додано нотатку: ${created.title}`,
+      title: getTranslation(languageRef.current, 'sysLog.noteAddedTitle', { title: created.title }),
       description: `${created.date}`,
       module: 'analytics',
       status: 'info',
@@ -1509,9 +1612,14 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
         createdAt: new Date().toISOString(),
       };
       setFeedbackEntries(prev => [created, ...prev]);
+      const lang = languageRef.current;
+      const kindLabel = getTranslation(
+        lang,
+        entry.kind === 'bug' ? 'feedback.typeBug' : entry.kind === 'suggestion' ? 'feedback.typeSuggestion' : 'feedback.typeComment'
+      );
       logActivity({
         type: 'system',
-        title: `Відгук (${entry.kind === 'bug' ? 'Недолік' : entry.kind === 'suggestion' ? 'Пропозиція' : 'Коментар'}): ${entry.title}`,
+        title: getTranslation(lang, 'sysLog.feedbackLogTitle', { kind: kindLabel, title: entry.title }),
         description: entry.area,
         module: 'system',
         status: 'info',

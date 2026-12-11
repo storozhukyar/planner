@@ -7,9 +7,11 @@ import { useAppContext } from '../context/AppContext';
 import { toDateStr } from '../utils/date';
 import { generateSystemAnalyticsAudit, type AIAnalyticsAudit } from '../ai/nexosAi';
 import { generateAnalyticsDocxBlob, triggerBlobDownload } from '../utils/docxExport';
+import { useLanguage } from '../i18n/LanguageContext';
 
 export function ExportData() {
   const navigate = useNavigate();
+  const { t, language } = useLanguage();
   const {
     userProfile,
     tasks,
@@ -53,11 +55,11 @@ export function ExportData() {
       const snapshot = buildSnapshot();
       const audit = await generateSystemAnalyticsAudit(snapshot);
       setLastAudit(audit);
-      const blob = await generateAnalyticsDocxBlob(snapshot, audit);
+      const blob = await generateAnalyticsDocxBlob(snapshot, audit, language);
       triggerBlobDownload(blob, `nexos-ai-analytics-${snapshot.todayStr}.docx`);
-      toast.success('Аналітичний звіт .docx із ШІ-аудитом завантажено');
+      toast.success(t('export.toastAiOk'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не вдалося сформувати звіт');
+      setError(err instanceof Error ? err.message : t('export.errBuild'));
     } finally {
       setLoadingAiDocx(false);
     }
@@ -68,11 +70,11 @@ export function ExportData() {
     setError('');
     try {
       const snapshot = buildSnapshot();
-      const blob = await generateAnalyticsDocxBlob(snapshot, lastAudit);
+      const blob = await generateAnalyticsDocxBlob(snapshot, lastAudit, language);
       triggerBlobDownload(blob, `nexos-stats-${snapshot.todayStr}.docx`);
-      toast.success('Статистичний звіт .docx завантажено');
+      toast.success(t('export.toastStatsOk'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не вдалося сформувати файл .docx');
+      setError(err instanceof Error ? err.message : t('export.errBuild'));
     } finally {
       setLoadingStatsDocx(false);
     }
@@ -88,7 +90,7 @@ export function ExportData() {
           >
             <ChevronLeft size={20} className="text-gray-700 dark:text-gray-300" />
           </button>
-          <h1 className="text-lg font-bold text-gray-900 dark:text-white">Експорт аналітики (.docx)</h1>
+          <h1 className="text-lg font-bold text-gray-900 dark:text-white">{t('export.docxPageTitle')}</h1>
         </div>
       </div>
 
@@ -99,9 +101,9 @@ export function ExportData() {
               <FileText size={24} />
             </div>
             <div>
-              <h2 className="text-base font-bold text-gray-900 dark:text-white">Аналітичний звіт у Word (.docx)</h2>
+              <h2 className="text-base font-bold text-gray-900 dark:text-white">{t('export.docxCardTitle')}</h2>
               <p className="text-xs text-gray-500 dark:text-gray-400">
-                Повний звіт із таблицями, критичними точками, недоліками та порадами ШІ
+                {t('export.docxCardDesc')}
               </p>
             </div>
           </div>
@@ -109,19 +111,19 @@ export function ExportData() {
           <div className="mb-5 grid grid-cols-2 gap-2.5 text-xs sm:grid-cols-4">
             <div className="rounded-xl bg-gray-50 p-3 dark:bg-gray-700/30">
               <p className="font-black text-gray-900 dark:text-white">{tasks.length}</p>
-              <p className="text-[11px] text-gray-400">Задач</p>
+              <p className="text-[11px] text-gray-400">{t('export.statTasks')}</p>
             </div>
             <div className="rounded-xl bg-gray-50 p-3 dark:bg-gray-700/30">
               <p className="font-black text-gray-900 dark:text-white">{habits.length}</p>
-              <p className="text-[11px] text-gray-400">Звичок</p>
+              <p className="text-[11px] text-gray-400">{t('export.statHabits')}</p>
             </div>
             <div className="rounded-xl bg-gray-50 p-3 dark:bg-gray-700/30">
               <p className="font-black text-gray-900 dark:text-white">{transactions.length}</p>
-              <p className="text-[11px] text-gray-400">Операцій</p>
+              <p className="text-[11px] text-gray-400">{t('export.statOps')}</p>
             </div>
             <div className="rounded-xl bg-gray-50 p-3 dark:bg-gray-700/30">
               <p className="font-black text-gray-900 dark:text-white">{strategicGoals.length}</p>
-              <p className="text-[11px] text-gray-400">Місій / цілей</p>
+              <p className="text-[11px] text-gray-400">{t('export.statMissions')}</p>
             </div>
           </div>
 
@@ -139,7 +141,7 @@ export function ExportData() {
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 py-3.5 text-sm font-bold text-white shadow-md shadow-indigo-600/20 hover:bg-indigo-700 disabled:opacity-50"
             >
               {loadingAiDocx ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
-              {loadingAiDocx ? 'ШІ формує аналітику та .docx...' : 'Згенерувати ШІ-аудит і завантажити .docx'}
+              {loadingAiDocx ? t('export.btnAiDocxLoading') : t('export.btnAiDocx')}
             </button>
 
             <button
@@ -149,7 +151,7 @@ export function ExportData() {
               className="flex w-full items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white py-3 text-xs font-bold text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
             >
               {loadingStatsDocx ? <Loader2 size={15} className="animate-spin" /> : <FileDown size={15} />}
-              Завантажити .docx зі статистикою (без ШІ)
+              {t('export.btnStatsDocx')}
             </button>
           </div>
         </div>
@@ -157,7 +159,7 @@ export function ExportData() {
         {lastAudit && (
           <div className="space-y-3 rounded-[28px] border border-indigo-200 bg-white p-6 shadow-sm dark:border-indigo-900/40 dark:bg-gray-800">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-gray-900 dark:text-white">Останній ШІ-висновок</h3>
+              <h3 className="text-sm font-bold text-gray-900 dark:text-white">{t('export.lastAiTitle')}</h3>
               <span className="rounded-lg bg-indigo-50 px-2.5 py-1 text-xs font-black text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
                 {lastAudit.healthScore}/100
               </span>

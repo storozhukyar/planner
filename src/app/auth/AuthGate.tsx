@@ -1,16 +1,37 @@
 import { ReactNode } from 'react';
 import { useAuth } from './AuthContext';
 import { NexosLogo } from '../components/NexosLogo';
+import { useLanguage } from '../i18n/LanguageContext';
+import { LANGUAGES, type Language } from '../i18n/translations';
 
 function Shell({ children }: { children: ReactNode }) {
+  const { t, language, setLanguage } = useLanguage();
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-br from-[#0f172a] via-[#1e3a5f] to-[#0f172a] p-5">
       <div className="w-full max-w-sm">
-        <div className="mb-8 flex flex-col items-center">
+        <div className="mb-6 flex flex-col items-center">
           <NexosLogo size={72} />
-          <h1 className="mt-4 text-3xl font-black tracking-widest text-white">NEXOS</h1>
-          <p className="mt-1 text-sm text-blue-300">Особистий планер</p>
+          <h1 className="mt-4 text-3xl font-black tracking-widest text-white">{t('app.name')}</h1>
+          <p className="mt-1 text-center text-sm text-blue-300">{t('app.tagline')}</p>
         </div>
+
+        <div className="mb-4 flex flex-wrap justify-center gap-1.5">
+          {(Object.entries(LANGUAGES) as [Language, (typeof LANGUAGES)[Language]][]).map(([code, meta]) => (
+            <button
+              key={code}
+              type="button"
+              onClick={() => setLanguage(code)}
+              className={`rounded-lg px-2 py-1 text-[11px] font-bold transition-all ${
+                language === code
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'bg-white/10 text-blue-100 hover:bg-white/20'
+              }`}
+            >
+              {meta.flag} {code.toUpperCase()}
+            </button>
+          ))}
+        </div>
+
         {children}
       </div>
     </div>
@@ -26,10 +47,12 @@ function Card({ children }: { children: ReactNode }) {
 }
 
 export function Splash() {
+  const { t } = useLanguage();
   return (
     <Shell>
-      <div className="flex justify-center">
+      <div className="flex flex-col items-center gap-3">
         <div className="h-8 w-8 animate-spin rounded-full border-4 border-white/20 border-t-white" />
+        <p className="text-xs font-medium text-blue-200">{t('common.loading')}</p>
       </div>
     </Shell>
   );
@@ -48,6 +71,7 @@ function GoogleMark() {
 
 export function AuthGate({ children }: { children: ReactNode }) {
   const { status, user, error, signIn, signOut } = useAuth();
+  const { t } = useLanguage();
 
   if (status === 'ready') return <>{children}</>;
   if (status === 'loading' || status === 'checking') return <Splash />;
@@ -56,14 +80,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return (
       <Shell>
         <Card>
-          <h2 className="mb-2 text-lg font-bold text-gray-900 dark:text-white">Firebase ще не налаштовано</h2>
+          <h2 className="mb-2 text-lg font-bold text-gray-900 dark:text-white">{t('auth.unconfiguredTitle')}</h2>
           <p className="mb-3 text-sm leading-relaxed text-gray-600 dark:text-gray-400">
-            Для входу через Google, верифікації пошти та синхронізації між пристроями додайте параметри вашого проєкту Firebase:
+            {t('auth.unconfiguredDesc')}
           </p>
-          <ul className="space-y-1.5 text-xs text-gray-600 dark:text-gray-400">
-            <li>• або вставте значення <code className="rounded bg-gray-100 px-1 py-0.5 font-mono dark:bg-gray-800">firebaseConfig</code> у файл <code className="rounded bg-gray-100 px-1 py-0.5 font-mono dark:bg-gray-800">src/firebase-config.ts</code>;</li>
-            <li>• або задайте змінні <code className="rounded bg-gray-100 px-1 py-0.5 font-mono dark:bg-gray-800">VITE_FIREBASE_*</code> у GitHub Secrets.</li>
-          </ul>
         </Card>
       </Shell>
     );
@@ -73,15 +93,15 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return (
       <Shell>
         <Card>
-          <h2 className="mb-2 text-lg font-bold text-gray-900 dark:text-white">Немає доступу</h2>
+          <h2 className="mb-2 text-lg font-bold text-gray-900 dark:text-white">{t('auth.deniedTitle')}</h2>
           <p className="mb-5 text-sm text-gray-600 dark:text-gray-400">
-            Обліковий запис <b>{user?.email}</b> не внесено до списку дозволених (<code className="rounded bg-gray-100 px-1 py-0.5 text-xs dark:bg-gray-800">allowed</code>) або пошта не підтверджена.
+            {t('auth.deniedDesc', { email: user?.email || '' })}
           </p>
           <button
             onClick={signOut}
             className="w-full rounded-xl bg-gray-100 py-3 text-sm font-bold text-gray-700 transition-colors hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
           >
-            Увійти з іншим обліковим записом
+            {t('auth.switchAccount')}
           </button>
         </Card>
       </Shell>
@@ -91,13 +111,13 @@ export function AuthGate({ children }: { children: ReactNode }) {
   return (
     <Shell>
       <Card>
-        <h2 className="mb-1 text-xl font-bold text-gray-900 dark:text-white">Вхід і верифікація</h2>
+        <h2 className="mb-1 text-xl font-bold text-gray-900 dark:text-white">{t('auth.signInTitle')}</h2>
         <p className="mb-5 text-sm text-gray-500 dark:text-gray-400">
-          Увійдіть через обліковий запис Google. Ваші дані прив’язуються до підтвердженої пошти та синхронізуються між усіма пристроями.
+          {t('auth.syncDesc')}
         </p>
         {error && (
           <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-600 dark:border-rose-900/30 dark:bg-rose-900/20 dark:text-rose-400">
-            {error}
+            {error.startsWith('auth.') ? t(error) : error}
           </div>
         )}
         <button
@@ -105,7 +125,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
           className="flex w-full items-center justify-center gap-3 rounded-xl border border-gray-200 bg-white py-3.5 font-bold text-gray-800 shadow-sm transition-all hover:bg-gray-50 active:scale-[0.98] dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100 dark:hover:bg-gray-700"
         >
           <GoogleMark />
-          Увійти через Google
+          {t('auth.googleSignIn')}
         </button>
       </Card>
     </Shell>

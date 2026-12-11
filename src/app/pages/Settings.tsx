@@ -31,6 +31,7 @@ import {
   type NotificationPreferences,
 } from '../context/AppContext';
 import { useLanguage } from '../i18n/LanguageContext';
+import { translateAiStyle } from '../i18n/helpers';
 import { LANGUAGES, type Language } from '../i18n/translations';
 import { useAuth } from '../auth/AuthContext';
 import { isLocalMode } from '../firebase';
@@ -47,61 +48,61 @@ type CategoryKey = keyof NotificationPreferences['categories'];
 const NOTIFICATION_CATALOG: {
   key: CategoryKey;
   icon: string;
-  label: string;
-  desc: string;
-  subs: { key: string; label: string }[];
+  labelKey: string;
+  descKey: string;
+  subs: { key: string; labelKey: string }[];
 }[] = [
   {
     key: 'finance',
     icon: '💰',
-    label: 'Фінанси',
-    desc: 'Бюджети, великі витрати та фінансові резерви',
+    labelKey: 'settings.notifCat.finance',
+    descKey: 'settings.notifCat.financeDesc',
     subs: [
-      { key: 'budgetLimit', label: 'Перевищення ліміту категорії' },
-      { key: 'largeExpense', label: 'Попередження про великі витрати' },
-      { key: 'savingsGoal', label: 'Досягнення цілей і резервів' },
+      { key: 'budgetLimit', labelKey: 'settings.notifSub.budgetLimit' },
+      { key: 'largeExpense', labelKey: 'settings.notifSub.largeExpense' },
+      { key: 'savingsGoal', labelKey: 'settings.notifSub.savingsGoal' },
     ],
   },
   {
     key: 'tasks',
     icon: '✅',
-    label: 'Задачі та планер',
-    desc: 'Дедлайни, перевантаження дня та фокус',
+    labelKey: 'settings.notifCat.tasks',
+    descKey: 'settings.notifCat.tasksDesc',
     subs: [
-      { key: 'deadlines', label: 'Нагадування про дедлайни' },
-      { key: 'overload', label: 'Попередження про перевантаження' },
-      { key: 'dailyFocus', label: 'Ранковий фокус на сьогодні' },
+      { key: 'deadlines', labelKey: 'settings.notifSub.deadlines' },
+      { key: 'overload', labelKey: 'settings.notifSub.overload' },
+      { key: 'dailyFocus', labelKey: 'settings.notifSub.dailyFocus' },
     ],
   },
   {
     key: 'habits',
     icon: '🔥',
-    label: 'Звички',
-    desc: 'Щоденні серії та регулярність звичок',
+    labelKey: 'settings.notifCat.habits',
+    descKey: 'settings.notifCat.habitsDesc',
     subs: [
-      { key: 'streakRisk', label: 'Ризик втрати серії' },
-      { key: 'dailyReminder', label: 'Щоденне нагадування' },
-      { key: 'milestones', label: 'Ювілейні серії (7, 30, 100 днів)' },
+      { key: 'streakRisk', labelKey: 'settings.notifSub.streakRisk' },
+      { key: 'dailyReminder', labelKey: 'settings.notifSub.dailyReminder' },
+      { key: 'milestones', labelKey: 'settings.notifSub.milestones' },
     ],
   },
   {
     key: 'strategy',
     icon: '🎯',
-    label: 'Стратегія та цілі',
-    desc: 'Кроки стратегічних цілей та їх терміни',
+    labelKey: 'settings.notifCat.strategy',
+    descKey: 'settings.notifCat.strategyDesc',
     subs: [
-      { key: 'stepDeadlines', label: 'Терміни виконання кроків' },
-      { key: 'goalProgress', label: 'Оновлення прогресу цілей' },
+      { key: 'stepDeadlines', labelKey: 'settings.notifSub.stepDeadlines' },
+      { key: 'goalProgress', labelKey: 'settings.notifSub.goalProgress' },
     ],
   },
   {
     key: 'analytics',
     icon: '📊',
-    label: 'Аналітика та ризики',
-    desc: 'Періодичні підсумки та індекси ризику',
+    labelKey: 'settings.notifCat.analytics',
+    descKey: 'settings.notifCat.analyticsDesc',
     subs: [
-      { key: 'weeklyReport', label: 'Тижневий звіт продуктивності' },
-      { key: 'riskAlerts', label: 'Сигнали підвищеного ризику' },
+      { key: 'weeklyReport', labelKey: 'settings.notifSub.weeklyReport' },
+      { key: 'riskAlerts', labelKey: 'settings.notifSub.riskAlerts' },
     ],
   },
 ];
@@ -178,7 +179,7 @@ export function Settings() {
     updateUserProfile({ firstName, lastName, email });
     logActivity({
       type: 'settings_changed',
-      title: 'Профіль оновлено',
+      title: t('settings.profileUpdated'),
       description: `${firstName} ${lastName}`,
       module: 'system',
       status: 'success',
@@ -193,7 +194,13 @@ export function Settings() {
     try {
       const compressed = await resizeImageToDataUrl(file);
       updateUserProfile({ avatar: compressed });
-      logActivity({ type: 'settings_changed', title: 'Фото профілю оновлено', description: 'Зображення збережено', module: 'system', status: 'success' });
+      logActivity({
+        type: 'settings_changed',
+        title: t('settings.photoUpdatedLog'),
+        description: t('settings.photoSavedDesc'),
+        module: 'system',
+        status: 'success',
+      });
     } catch {
       // ignore invalid file
     }
@@ -202,7 +209,13 @@ export function Settings() {
 
   const handleRemoveAvatar = () => {
     updateUserProfile({ avatar: '' });
-    logActivity({ type: 'settings_changed', title: 'Фото профілю видалено', description: '', module: 'system', status: 'info' });
+    logActivity({
+      type: 'settings_changed',
+      title: t('settings.photoRemovedLog'),
+      description: '',
+      module: 'system',
+      status: 'info',
+    });
   };
 
   const handleLogout = async () => {
@@ -259,7 +272,7 @@ export function Settings() {
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
-            title="Змінити фото"
+            title={t('settings.change_avatar')}
             className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-blue-600 text-white shadow hover:bg-blue-700"
           >
             <Camera size={12} />
@@ -272,7 +285,7 @@ export function Settings() {
           </p>
           <p className="truncate text-xs text-gray-400">{user?.email || userProfile.email}</p>
           <p className="mt-0.5 text-[11px] font-semibold text-blue-600 dark:text-blue-400">
-            {isLocalMode ? 'Локальний режим (DEV)' : '✓ Прив’язано до Google пошти'} · Профіль →
+            {isLocalMode ? t('settings.localModeBadge') : t('settings.googleLinkedBadge')} · {t('settings.profile')} →
           </p>
         </button>
 
@@ -280,7 +293,7 @@ export function Settings() {
           <button
             type="button"
             onClick={handleRemoveAvatar}
-            title="Видалити фото"
+            title={t('settings.removePhoto')}
             className="rounded-xl p-2 text-gray-400 hover:bg-rose-50 hover:text-rose-500 dark:hover:bg-rose-900/20"
           >
             <Trash2 size={15} />
@@ -290,7 +303,7 @@ export function Settings() {
 
       {/* Groups */}
       <div className="overflow-hidden rounded-[24px] border border-gray-100 bg-white shadow-sm dark:border-gray-700/50 dark:bg-gray-800">
-        <p className="px-4 pb-1 pt-4 text-[10px] font-bold uppercase tracking-widest text-gray-400">Система та вигляд</p>
+        <p className="px-4 pb-1 pt-4 text-[10px] font-bold uppercase tracking-widest text-gray-400">{t('settings.groupSystemDesign')}</p>
         <button
           onClick={toggleDarkMode}
           className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-gray-50 dark:hover:bg-gray-700/30"
@@ -350,10 +363,10 @@ export function Settings() {
             </div>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {([
-                { key: 'classic', label: 'Класичний', hint: 'Чіткий інтерфейс' },
-                { key: 'minimal', label: 'Мінімалізм', hint: 'Стримані форми' },
-                { key: 'editorial', label: 'Журнальний', hint: 'Теплі тони' },
-                { key: 'festive', label: 'Новорічний ❄️', hint: 'Зимовий настрій' },
+                { key: 'classic', label: t('settings.designClassic'), hint: t('settings.designClassicHint') },
+                { key: 'minimal', label: t('settings.designMinimal'), hint: t('settings.designMinimalHint') },
+                { key: 'editorial', label: t('settings.designEditorial'), hint: t('settings.designEditorialHint') },
+                { key: 'festive', label: t('settings.designFestiveLabel'), hint: t('settings.designFestiveHint') },
               ] as { key: DesignTheme; label: string; hint: string }[]).map(opt => {
                 const active = (uiPreferences.designTheme || 'classic') === opt.key;
                 return (
@@ -387,9 +400,9 @@ export function Settings() {
               </div>
               <div className="grid grid-cols-3 gap-1.5">
                 {([
-                  { key: 'standard', label: 'Стандарт' },
-                  { key: 'compact', label: 'Компакт' },
-                  { key: 'executive', label: 'Фокус' },
+                  { key: 'standard', label: t('settings.formatStandard') },
+                  { key: 'compact', label: t('settings.formatCompact') },
+                  { key: 'executive', label: t('settings.formatExecutive') },
                 ] as { key: LayoutFormat; label: string }[]).map(fmt => (
                   <button
                     key={fmt.key}
@@ -441,7 +454,7 @@ export function Settings() {
               <Snowflake size={18} className="text-sky-500" />
               <div>
                 <p className="text-xs font-bold text-gray-800 dark:text-gray-100">{t('settings.festive_mode')}</p>
-                <p className="text-[10px] text-gray-500 dark:text-gray-400">Легкий зимовий сніг та святковий акцент</p>
+                <p className="text-[10px] text-gray-500 dark:text-gray-400">{t('settings.festiveDesc')}</p>
               </div>
             </div>
             <div className={`relative h-6 w-10 rounded-full transition-colors ${uiPreferences.festiveMode ? 'bg-sky-500' : 'bg-gray-300 dark:bg-gray-600'}`}>
@@ -461,7 +474,7 @@ export function Settings() {
           </div>
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold text-gray-800 dark:text-gray-200">{t('settings.guide_open')}</p>
-            <p className="text-[11px] text-gray-400">Інтерактивний огляд модулів усередині системи без скидання старту</p>
+            <p className="text-[11px] text-gray-400">{t('settings.guideOpenSub')}</p>
           </div>
           <ChevronRight size={16} className="text-gray-400" />
         </button>
@@ -480,7 +493,7 @@ export function Settings() {
           </div>
           <div className="min-w-0 flex-1">
             <p className="text-xs font-semibold text-gray-600 dark:text-gray-300">{t('settings.guide_wizard')}</p>
-            <p className="text-[10px] text-gray-400">Повернутися до стартового 5-крокового налаштування</p>
+            <p className="text-[10px] text-gray-400">{t('settings.guideWizardSub')}</p>
           </div>
           <ChevronRight size={15} className="text-gray-400" />
         </button>
@@ -492,14 +505,15 @@ export function Settings() {
           <div className="flex items-center gap-2">
             <Sparkles size={16} className="text-indigo-600 dark:text-indigo-400" />
             <div>
-              <p className="text-sm font-bold text-gray-900 dark:text-white">Стиль спілкування ШІ</p>
-              <p className="text-[11px] text-gray-400">Тон усіх порад, підсумків дня, аналітики та розборів</p>
+              <p className="text-sm font-bold text-gray-900 dark:text-white">{t('settings.aiStyleTitle')}</p>
+              <p className="text-[11px] text-gray-400">{t('settings.aiStyleDesc')}</p>
             </div>
           </div>
         </div>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {(Object.keys(AI_STYLES) as AIStyle[]).map(styleKey => {
             const meta = AI_STYLES[styleKey];
+            const styleText = translateAiStyle(styleKey, t);
             const active = (uiPreferences.aiStyle || 'friendly') === styleKey;
             return (
               <button
@@ -516,8 +530,8 @@ export function Settings() {
                   {meta.emoji}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-bold">{meta.label}</p>
-                  <p className="truncate text-[10px] opacity-75">{meta.shortDesc}</p>
+                  <p className="text-xs font-bold">{styleText.label}</p>
+                  <p className="truncate text-[10px] opacity-75">{styleText.shortDesc}</p>
                 </div>
                 {active && <Check size={15} className="shrink-0 text-indigo-600 dark:text-indigo-400" />}
               </button>
@@ -528,7 +542,7 @@ export function Settings() {
 
       {/* Notifications group */}
       <div className="overflow-hidden rounded-[24px] border border-gray-100 bg-white shadow-sm dark:border-gray-700/50 dark:bg-gray-800">
-        <p className="px-4 pb-1 pt-4 text-[10px] font-bold uppercase tracking-widest text-gray-400">Сповіщення</p>
+        <p className="px-4 pb-1 pt-4 text-[10px] font-bold uppercase tracking-widest text-gray-400">{t('settings.notifications')}</p>
         <button
           onClick={() => setSection('notifications')}
           className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-gray-50 dark:hover:bg-gray-700/30"
@@ -537,12 +551,12 @@ export function Settings() {
             <Bell size={18} />
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold text-gray-800 dark:text-gray-200">Налаштування сповіщень</p>
+            <p className="text-sm font-semibold text-gray-800 dark:text-gray-200">{t('analytics.notifications_setup')}</p>
             <p className="truncate text-[11px] text-gray-400">
-              Активно категорій: {activeCategoriesCount}/5 ·{' '}
+              {t('settings.activeCategoriesCount', { count: activeCategoriesCount })} ·{' '}
               {notificationPreferences.quietHoursEnabled
-                ? `Тиша ${notificationPreferences.quietStart}–${notificationPreferences.quietEnd}`
-                : 'Без годин тиші'}
+                ? t('settings.quietWindow', { start: notificationPreferences.quietStart, end: notificationPreferences.quietEnd })
+                : t('settings.noQuietHours')}
             </p>
           </div>
           <ChevronRight size={16} className="text-gray-400" />
@@ -551,7 +565,7 @@ export function Settings() {
 
       {/* Data & Account group */}
       <div className="overflow-hidden rounded-[24px] border border-gray-100 bg-white shadow-sm dark:border-gray-700/50 dark:bg-gray-800">
-        <p className="px-4 pb-1 pt-4 text-[10px] font-bold uppercase tracking-widest text-gray-400">Дані та акаунт</p>
+        <p className="px-4 pb-1 pt-4 text-[10px] font-bold uppercase tracking-widest text-gray-400">{t('settings.groupDataAccount')}</p>
 
         <button
           onClick={() => navigate('/export')}
@@ -561,8 +575,8 @@ export function Settings() {
             <Download size={18} />
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold text-gray-800 dark:text-gray-200">Експорт аналітики (.docx)</p>
-            <p className="text-[11px] text-gray-400">Звіт у Word із критичними точками, статистикою та порадами ШІ</p>
+            <p className="text-sm font-semibold text-gray-800 dark:text-gray-200">{t('export.docxPageTitle')}</p>
+            <p className="text-[11px] text-gray-400">{t('settings.docxSub')}</p>
           </div>
           <ChevronRight size={16} className="text-gray-400" />
         </button>
@@ -575,8 +589,8 @@ export function Settings() {
             <Trash2 size={18} />
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold text-rose-500">Очистити дані</p>
-            <p className="text-[11px] text-gray-400">Вибрати модулі для очищення</p>
+            <p className="text-sm font-semibold text-rose-500">{t('settings.clearActionTitle')}</p>
+            <p className="text-[11px] text-gray-400">{t('settings.clearSub')}</p>
           </div>
           <ChevronRight size={16} className="text-gray-400" />
         </button>
@@ -590,9 +604,9 @@ export function Settings() {
             <LogOut size={18} />
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold text-rose-500">Вийти з акаунта</p>
+            <p className="text-sm font-semibold text-rose-500">{t('settings.logout')}</p>
             <p className="text-[11px] text-gray-400">
-              {isLocalMode ? 'У локальному режимі вхід вимкнено (потрібен Firebase)' : `Вийти з ${user?.email || 'NEXOS'}`}
+              {isLocalMode ? t('settings.logoutLocalSub') : t('settings.logoutEmailSub', { email: user?.email || 'NEXOS' })}
             </p>
           </div>
           <ChevronRight size={16} className="text-gray-400" />
@@ -606,10 +620,10 @@ export function Settings() {
       {/* Avatar management */}
       <div className="rounded-[24px] border border-gray-100 bg-white p-5 shadow-sm dark:border-gray-700/50 dark:bg-gray-800">
         <div className="mb-4 flex items-center justify-between">
-          <p className="text-xs font-bold uppercase tracking-wider text-gray-500">Фото акаунта</p>
+          <p className="text-xs font-bold uppercase tracking-wider text-gray-500">{t('settings.accountPhotoTitle')}</p>
           <HelpTip
-            title="Фото профілю"
-            description="Ви можете завантажити нове фото, замінити його або повністю видалити. Зображення автоматично оптимізується та зберігається у вашому профілі."
+            title={t('settings.avatar')}
+            description={t('settings.avatarHelpDesc')}
           />
         </div>
         <div className="flex flex-wrap items-center gap-4">
@@ -636,7 +650,7 @@ export function Settings() {
               onClick={() => fileRef.current?.click()}
               className="rounded-xl bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-600 hover:bg-blue-100 dark:bg-blue-900/25 dark:text-blue-300"
             >
-              {avatar ? 'Змінити фото' : 'Додати фото'}
+              {avatar ? t('settings.change_avatar') : t('settings.addPhotoBtn')}
             </button>
             {avatar && (
               <button
@@ -644,39 +658,39 @@ export function Settings() {
                 onClick={handleRemoveAvatar}
                 className="ml-2 rounded-xl bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-600 hover:bg-rose-100 dark:bg-rose-900/25 dark:text-rose-300"
               >
-                Видалити фото
+                {t('settings.removePhoto')}
               </button>
             )}
-            <p className="text-[11px] text-gray-400">JPG, PNG або WebP</p>
+            <p className="text-[11px] text-gray-400">{t('settings.photoFormatsHint')}</p>
           </div>
         </div>
       </div>
 
       {/* Profile fields */}
       <div className="space-y-4 rounded-[24px] border border-gray-100 bg-white p-5 shadow-sm dark:border-gray-700/50 dark:bg-gray-800">
-        <p className="text-xs font-bold uppercase tracking-wider text-gray-500">Дані профілю</p>
+        <p className="text-xs font-bold uppercase tracking-wider text-gray-500">{t('settings.profileDataTitle')}</p>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-500">Ім’я</label>
+            <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-500">{t('settings.first_name')}</label>
             <input
               value={firstName}
               onChange={e => setFirstName(e.target.value)}
-              placeholder="Ім’я"
+              placeholder={t('settings.first_name')}
               className="w-full rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 text-sm text-gray-900 outline-none focus:ring-2 focus:ring-blue-500/20 dark:border-gray-700 dark:bg-gray-700/50 dark:text-white"
             />
           </div>
           <div>
-            <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-500">Прізвище</label>
+            <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-500">{t('settings.last_name')}</label>
             <input
               value={lastName}
               onChange={e => setLastName(e.target.value)}
-              placeholder="Прізвище"
+              placeholder={t('settings.last_name')}
               className="w-full rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 text-sm text-gray-900 outline-none focus:ring-2 focus:ring-blue-500/20 dark:border-gray-700 dark:bg-gray-700/50 dark:text-white"
             />
           </div>
         </div>
         <div>
-          <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-500">Ел. пошта</label>
+          <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-500">{t('settings.email')}</label>
           <input
             value={email}
             onChange={e => setEmail(e.target.value)}
@@ -689,12 +703,12 @@ export function Settings() {
       {saved && (
         <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 dark:border-emerald-900/30 dark:bg-emerald-900/20">
           <CheckCircle2 size={16} className="text-emerald-500" />
-          <span className="text-sm font-bold text-emerald-700 dark:text-emerald-400">Зміни збережено!</span>
+          <span className="text-sm font-bold text-emerald-700 dark:text-emerald-400">{t('settings.changesSaved')}</span>
         </div>
       )}
 
       <button onClick={handleSaveProfile} className="w-full rounded-xl bg-blue-600 py-3.5 font-bold text-white transition-colors hover:bg-blue-700">
-        Зберегти профіль
+        {t('settings.saveProfileBtn')}
       </button>
     </div>
   );
@@ -706,11 +720,11 @@ export function Settings() {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Clock size={16} className="text-blue-600" />
-            <h3 className="text-sm font-bold text-gray-900 dark:text-white">Часові вікна сповіщень</h3>
+            <h3 className="text-sm font-bold text-gray-900 dark:text-white">{t('settings.notifWindowsTitle')}</h3>
           </div>
           <HelpTip
-            title="Години активності та тиші"
-            description="Години активності визначають рекомендований час для нагадувань. У години тиші система блокує появу нових внутрішніх сповіщень."
+            title={t('settings.notifWindowsHelpTitle')}
+            description={t('settings.notifWindowsHelpDesc')}
           />
         </div>
 
@@ -718,8 +732,8 @@ export function Settings() {
         <div className="rounded-2xl bg-gray-50 p-3.5 dark:bg-gray-700/40">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm font-bold text-gray-900 dark:text-white">Години активності</p>
-              <p className="text-[11px] text-gray-400">Коли надсилати регулярні підказки та нагадування</p>
+              <p className="text-sm font-bold text-gray-900 dark:text-white">{t('settings.activeHoursTitle')}</p>
+              <p className="text-[11px] text-gray-400">{t('settings.activeHoursDesc')}</p>
             </div>
             <button
               type="button"
@@ -732,7 +746,7 @@ export function Settings() {
           {notificationPreferences.activeHoursEnabled && (
             <div className="mt-3 grid grid-cols-2 gap-2">
               <label className="block text-[10px] font-bold uppercase text-gray-500">
-                Початок
+                {t('settings.startLabel')}
                 <input
                   type="time"
                   value={notificationPreferences.activeStart}
@@ -741,7 +755,7 @@ export function Settings() {
                 />
               </label>
               <label className="block text-[10px] font-bold uppercase text-gray-500">
-                Кінець
+                {t('settings.endLabel')}
                 <input
                   type="time"
                   value={notificationPreferences.activeEnd}
@@ -757,8 +771,8 @@ export function Settings() {
         <div className="rounded-2xl bg-gray-50 p-3.5 dark:bg-gray-700/40">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm font-bold text-gray-900 dark:text-white">Години тиші</p>
-              <p className="text-[11px] text-gray-400">Не турбувати новими сповіщеннями у вказаний інтервал</p>
+              <p className="text-sm font-bold text-gray-900 dark:text-white">{t('settings.quietHoursTitle')}</p>
+              <p className="text-[11px] text-gray-400">{t('settings.quietHoursDesc')}</p>
             </div>
             <button
               type="button"
@@ -771,7 +785,7 @@ export function Settings() {
           {notificationPreferences.quietHoursEnabled && (
             <div className="mt-3 grid grid-cols-2 gap-2">
               <label className="block text-[10px] font-bold uppercase text-gray-500">
-                З
+                {t('settings.fromLabel')}
                 <input
                   type="time"
                   value={notificationPreferences.quietStart}
@@ -780,7 +794,7 @@ export function Settings() {
                 />
               </label>
               <label className="block text-[10px] font-bold uppercase text-gray-500">
-                До
+                {t('settings.toLabel')}
                 <input
                   type="time"
                   value={notificationPreferences.quietEnd}
@@ -795,7 +809,7 @@ export function Settings() {
 
       {/* Categories & Subcategories */}
       <div className="space-y-3">
-        <p className="px-1 text-xs font-bold uppercase tracking-wider text-gray-400">Категорії та підкатегорії сповіщень</p>
+        <p className="px-1 text-xs font-bold uppercase tracking-wider text-gray-400">{t('settings.notifCategoriesHeading')}</p>
         {NOTIFICATION_CATALOG.map(cat => {
           const catState = notificationPreferences.categories[cat.key];
           const isExpanded = expandedNotifCat === cat.key;
@@ -811,16 +825,16 @@ export function Settings() {
                   onClick={() => setExpandedNotifCat(isExpanded ? null : cat.key)}
                   className="min-w-0 flex-1 text-left"
                 >
-                  <p className="text-sm font-bold text-gray-900 dark:text-white">{cat.label}</p>
+                  <p className="text-sm font-bold text-gray-900 dark:text-white">{t(cat.labelKey)}</p>
                   <p className="truncate text-[11px] text-gray-400">
-                    {cat.desc} · {activeSubs}/{cat.subs.length} підкатегорій
+                    {t(cat.descKey)} · {t('settings.subcatCount', { active: activeSubs, total: cat.subs.length })}
                   </p>
                 </button>
                 <button
                   type="button"
                   onClick={() => setExpandedNotifCat(isExpanded ? null : cat.key)}
                   className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700"
-                  aria-label="Підкатегорії"
+                  aria-label={t('settings.subcatsAria')}
                 >
                   <ChevronDown size={16} className={`transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
                 </button>
@@ -845,7 +859,7 @@ export function Settings() {
                         onClick={() => toggleSubCategory(cat.key, sub.key)}
                         className="flex w-full items-center justify-between rounded-xl bg-white px-3.5 py-2.5 text-left disabled:opacity-45 dark:bg-gray-800"
                       >
-                        <span className="text-xs font-semibold text-gray-700 dark:text-gray-200">{sub.label}</span>
+                        <span className="text-xs font-semibold text-gray-700 dark:text-gray-200">{t(sub.labelKey)}</span>
                         <span
                           className={`flex h-5 w-5 items-center justify-center rounded-md border ${
                             checked ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-300 dark:border-gray-600'
@@ -866,9 +880,9 @@ export function Settings() {
   );
 
   const sectionTitle: Record<Section, string> = {
-    main: 'Налаштування',
-    profile: 'Профіль та фото',
-    notifications: 'Сповіщення',
+    main: t('settings.title'),
+    profile: t('settings.profileNav'),
+    notifications: t('settings.notifications'),
   };
 
   return (
@@ -896,8 +910,8 @@ export function Settings() {
             {section === 'main' && <NexosLogo size={28} />}
             <h1 className="text-xl font-bold text-gray-900 dark:text-white">{sectionTitle[section]}</h1>
             <HelpTip
-              title="Налаштування NEXOS"
-              description="Керуйте профілем, фото акаунта, розкладом і категоріями сповіщень, а також переглядайте навчальний гайд по системі."
+              title={t('settings.helpTitle')}
+              description={t('settings.helpDesc')}
             />
           </div>
         </div>
@@ -911,8 +925,8 @@ export function Settings() {
         {section === 'main' && (
           <div className="mt-5 grid grid-cols-2 gap-2.5">
             {[
-              { icon: <User size={18} />, label: 'Профіль і фото', key: 'profile' as Section },
-              { icon: <Bell size={18} />, label: 'Сповіщення', key: 'notifications' as Section },
+              { icon: <User size={18} />, label: t('settings.profileNav'), key: 'profile' as Section },
+              { icon: <Bell size={18} />, label: t('settings.notifications'), key: 'notifications' as Section },
             ].map(nav => (
               <button
                 key={nav.key}
@@ -931,36 +945,36 @@ export function Settings() {
 
       {cleared && (
         <div className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white shadow-lg">
-          ✓ Дані очищено
+          {t('settings.clearedToast')}
         </div>
       )}
 
       {/* Logout Modal */}
-      <Modal isOpen={logoutModal} onClose={() => setLogoutModal(false)} title="Вихід">
+      <Modal isOpen={logoutModal} onClose={() => setLogoutModal(false)} title={t('settings.logoutModalTitle')}>
         <div className="space-y-4">
-          <p className="text-center text-sm text-gray-600 dark:text-gray-300">Ви впевнені, що хочете вийти з акаунта?</p>
+          <p className="text-center text-sm text-gray-600 dark:text-gray-300">{t('settings.logout_confirm')}</p>
           <div className="flex gap-3">
             <button onClick={() => setLogoutModal(false)} className="flex-1 rounded-xl bg-gray-100 py-3 font-bold text-gray-700 dark:bg-gray-700 dark:text-gray-200">
-              Скасувати
+              {t('common.cancel')}
             </button>
             <button onClick={handleLogout} className="flex-1 rounded-xl bg-rose-600 py-3 font-bold text-white">
-              Так, вийти
+              {t('settings.logoutYes')}
             </button>
           </div>
         </div>
       </Modal>
 
       {/* Clear Data Modal */}
-      <Modal isOpen={clearModal} onClose={() => setClearModal(false)} title="Очистити дані">
+      <Modal isOpen={clearModal} onClose={() => setClearModal(false)} title={t('settings.clearModalTitle')}>
         <div className="space-y-4">
-          <p className="text-sm font-medium text-rose-600 dark:text-rose-400">Оберіть модулі, дані яких потрібно видалити:</p>
+          <p className="text-sm font-medium text-rose-600 dark:text-rose-400">{t('settings.clearPrompt')}</p>
           <div className="space-y-2">
             {[
-              { key: 'all' as const, label: '⚠️ Усі дані (профіль лишається)', danger: true },
-              { key: 'tasks' as const, label: '✅ Задачі', danger: false },
-              { key: 'habits' as const, label: '🔥 Звички', danger: false },
-              { key: 'transactions' as const, label: '💳 Транзакції', danger: false },
-              { key: 'goals' as const, label: '🎯 Цілі', danger: false },
+              { key: 'all' as const, label: t('settings.clearAllOption'), danger: true },
+              { key: 'tasks' as const, label: t('settings.clearTasksOpt'), danger: false },
+              { key: 'habits' as const, label: t('settings.clearHabitsOpt'), danger: false },
+              { key: 'transactions' as const, label: t('settings.clearTxOpt'), danger: false },
+              { key: 'goals' as const, label: t('settings.clearGoalsOpt'), danger: false },
             ].map(item => (
               <button
                 key={item.key}
@@ -992,14 +1006,14 @@ export function Settings() {
           </div>
           <div className="flex gap-3">
             <button onClick={() => setClearModal(false)} className="flex-1 rounded-xl bg-gray-100 py-3 font-bold text-gray-700 dark:bg-gray-700 dark:text-gray-200">
-              Скасувати
+              {t('common.cancel')}
             </button>
             <button
               onClick={handleClearData}
               disabled={!Object.values(clearItems).some(Boolean)}
               className="flex-1 rounded-xl bg-rose-600 py-3 font-bold text-white disabled:opacity-40"
             >
-              Очистити
+              {t('settings.clearAction')}
             </button>
           </div>
         </div>

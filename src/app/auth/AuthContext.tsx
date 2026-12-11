@@ -29,7 +29,7 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
-const LOCAL_USER: AppUser = { uid: 'local', email: 'local@example.com', name: 'Локальний користувач' };
+const LOCAL_USER: AppUser = { uid: 'local', email: 'local@example.com', name: '' };
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>(
@@ -88,11 +88,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const code = (e as { code?: string })?.code;
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return;
       if (code === 'auth/popup-blocked') {
-        setError('Браузер заблокував вікно входу. Дозвольте спливні вікна для цього сайту.');
+        setError('auth.errPopupBlocked');
       } else if (code === 'auth/unauthorized-domain') {
-        setError('Цю адресу сайту не додано до дозволених доменів у Firebase (Authentication → Налаштування → Авторизовані домени).');
+        setError('auth.errUnauthorizedDomain');
       } else {
-        setError('Не вдалося увійти. Спробуйте ще раз.');
+        setError('auth.errGeneric');
       }
     }
   }, []);

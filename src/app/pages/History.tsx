@@ -3,9 +3,9 @@ import { useNavigate } from 'react-router';
 import { ChevronLeft, Search, CheckCircle2, Plus, Minus, Heart, TrendingUp, Settings, LogIn, Zap, History as HistoryIcon } from 'lucide-react';
 import { useAppContext, ActivityEntry, ActivityModule, ActivityType } from '../context/AppContext';
 import { format } from 'date-fns';
-import { uk } from 'date-fns/locale';
 import { Watermark } from '../components/Watermark';
 import { HelpTip } from '../components/HelpTip';
+import { useLanguage } from '../i18n/LanguageContext';
 
 const TYPE_ICONS: Partial<Record<ActivityType, { icon: ReactElement; color: string }>> = {
   task_completed: { icon: <CheckCircle2 size={16} className="text-emerald-500" />, color: 'text-emerald-500 bg-emerald-50 dark:bg-emerald-900/20' },
@@ -23,17 +23,18 @@ const TYPE_ICONS: Partial<Record<ActivityType, { icon: ReactElement; color: stri
 
 export function History() {
   const navigate = useNavigate();
+  const { t, dateLocale } = useLanguage();
   const { activityLog } = useAppContext();
   const [search, setSearch] = useState('');
   const [activeFilter, setActiveFilter] = useState<ActivityModule | 'all'>('all');
 
   const filters: { key: ActivityModule | 'all'; label: string }[] = [
-    { key: 'all', label: 'Усі' },
-    { key: 'tasks', label: 'Задачі' },
-    { key: 'habits', label: 'Звички' },
-    { key: 'finance', label: 'Фінанси' },
-    { key: 'strategy', label: 'Стратегія' },
-    { key: 'system', label: 'Система' },
+    { key: 'all', label: t('history.all') },
+    { key: 'tasks', label: t('history.tasks') },
+    { key: 'habits', label: t('history.habits') },
+    { key: 'finance', label: t('history.finance') },
+    { key: 'strategy', label: t('nav.strategy') },
+    { key: 'system', label: t('history.system') },
   ];
 
   const filtered = activityLog.filter(e => {
@@ -46,7 +47,7 @@ export function History() {
   function groupByDate(entries: ActivityEntry[]) {
     const groups: { date: string; items: ActivityEntry[] }[] = [];
     entries.forEach(entry => {
-      const date = format(new Date(entry.timestamp), 'd MMMM yyyy', { locale: uk });
+      const date = format(new Date(entry.timestamp), 'd MMMM yyyy', { locale: dateLocale });
       const group = groups.find(g => g.date === date);
       if (group) group.items.push(entry);
       else groups.push({ date, items: [entry] });
@@ -66,12 +67,12 @@ export function History() {
             </button>
             <div className="flex flex-1 items-center gap-2">
               <div>
-                <h1 className="text-xl font-bold text-gray-900 dark:text-white">Історія дій</h1>
-                <p className="text-xs text-gray-400">{activityLog.length} подій</p>
+                <h1 className="text-xl font-bold text-gray-900 dark:text-white">{t('history.title')}</h1>
+                <p className="text-xs text-gray-400">{t('history.eventsCount', { count: activityLog.length })}</p>
               </div>
               <HelpTip
-                title="Журнал активності"
-                description="Тут зберігається хронологія всіх ваших змін: виконаних задач, звичок, фінансових операцій та оновлень стратегії."
+                title={t('history.helpTitle')}
+                description={t('history.helpDesc')}
               />
             </div>
           </div>
@@ -81,7 +82,7 @@ export function History() {
             <input
               value={search}
               onChange={e => setSearch(e.target.value)}
-              placeholder="Пошук по історії..."
+              placeholder={t('history.searchPlaceholder')}
               className="w-full rounded-xl border border-transparent bg-gray-100 py-2.5 pl-9 pr-4 text-sm text-gray-900 outline-none focus:border-blue-300 dark:bg-gray-800 dark:text-white"
             />
           </div>
@@ -106,7 +107,7 @@ export function History() {
         {grouped.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
             <HistoryIcon size={40} className="text-gray-300 dark:text-gray-700" />
-            <p className="font-medium text-gray-400">Поки що записів немає</p>
+            <p className="font-medium text-gray-400">{t('history.empty')}</p>
           </div>
         ) : (
           grouped.map(group => (

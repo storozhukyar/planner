@@ -5,29 +5,26 @@ import { useAppContext, AppNotification, NotificationType } from '../context/App
 import { Watermark } from '../components/Watermark';
 import { HelpTip } from '../components/HelpTip';
 import { formatDistanceToNow } from 'date-fns';
-import { uk } from 'date-fns/locale';
+import { useLanguage } from '../i18n/LanguageContext';
 
-const TYPE_CONFIG: Record<NotificationType, { bg: string; border: string; icon: ReactNode; iconBg: string; label: string }> = {
+const TYPE_STYLE: Record<NotificationType, { bg: string; border: string; icon: ReactNode; iconBg: string }> = {
   critical: {
     bg: 'bg-rose-50 dark:bg-rose-900/10',
     border: 'border-rose-200 dark:border-rose-800/50',
     icon: <AlertCircle size={18} />,
     iconBg: 'bg-rose-100 dark:bg-rose-900/30 text-rose-600 dark:text-rose-400',
-    label: 'Критично',
   },
   warning: {
     bg: 'bg-amber-50 dark:bg-amber-900/10',
     border: 'border-amber-200 dark:border-amber-800/50',
     icon: <AlertTriangle size={18} />,
     iconBg: 'bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400',
-    label: 'Попередження',
   },
   info: {
     bg: 'bg-blue-50 dark:bg-blue-900/10',
     border: 'border-blue-200 dark:border-blue-800/50',
     icon: <Info size={18} />,
     iconBg: 'bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400',
-    label: 'Інформація',
   },
 };
 
@@ -42,6 +39,7 @@ const MODULE_EMOJI: Record<string, string> = {
 
 export function Notifications() {
   const navigate = useNavigate();
+  const { t, dateLocale, intlLocale } = useLanguage();
   const { notifications, markNotificationRead, markAllRead, dismissNotification, unreadCount } = useAppContext();
   const [filter, setFilter] = useState<'all' | NotificationType>('all');
 
@@ -57,7 +55,11 @@ export function Notifications() {
     notifs.forEach(n => {
       const d = new Date(n.timestamp).toDateString();
       const key =
-        d === today ? 'Сьогодні' : d === yesterday ? 'Вчора' : new Date(n.timestamp).toLocaleDateString('uk', { day: 'numeric', month: 'long' });
+        d === today
+          ? t('common.today')
+          : d === yesterday
+            ? t('common.yesterday')
+            : new Date(n.timestamp).toLocaleDateString(intlLocale, { day: 'numeric', month: 'long' });
       if (!map.has(key)) map.set(key, []);
       map.get(key)!.push(n);
     });
@@ -80,12 +82,12 @@ export function Notifications() {
               </button>
               <div className="flex items-center gap-2">
                 <div>
-                  <h1 className="text-xl font-bold text-gray-900 dark:text-white">Сповіщення</h1>
-                  {unreadCount > 0 && <p className="text-[11px] text-gray-500">{unreadCount} непрочитаних</p>}
+                  <h1 className="text-xl font-bold text-gray-900 dark:text-white">{t('notif.title')}</h1>
+                  {unreadCount > 0 && <p className="text-[11px] text-gray-500">{t('notif.unreadCount', { count: unreadCount })}</p>}
                 </div>
                 <HelpTip
-                  title="Центр сповіщень"
-                  description="Тут відображаються важливі сигнали щодо бюджету, дедлайнів, звичок і ризиків. Ви можете гнучко налаштувати години тиші та підкатегорії у Налаштуваннях."
+                  title={t('notif.helpTitle')}
+                  description={t('notif.helpDesc')}
                 />
               </div>
             </div>
@@ -95,14 +97,14 @@ export function Notifications() {
                   onClick={markAllRead}
                   className="flex items-center gap-1.5 rounded-xl bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-600 dark:bg-blue-900/20 dark:text-blue-400"
                 >
-                  <CheckCheck size={14} /> Всі прочитані
+                  <CheckCheck size={14} /> {t('notif.mark_all')}
                 </button>
               )}
               <button
                 onClick={() => navigate('/settings')}
                 className="flex items-center gap-1.5 rounded-xl bg-gray-100 px-3 py-1.5 text-xs font-bold text-gray-700 dark:bg-gray-800 dark:text-gray-200"
               >
-                <Settings size={14} /> Параметри
+                <Settings size={14} /> {t('notif.settingsBtn')}
               </button>
             </div>
           </div>
@@ -116,7 +118,13 @@ export function Notifications() {
                   filter === f ? 'bg-gray-900 text-white dark:bg-white dark:text-gray-900' : 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400'
                 }`}
               >
-                {f === 'all' ? `Всі (${notifications.length})` : f === 'critical' ? '🔴 Критичні' : f === 'warning' ? '🟡 Попередження' : '🔵 Інфо'}
+                {f === 'all'
+                  ? `${t('notif.all')} (${notifications.length})`
+                  : f === 'critical'
+                    ? `🔴 ${t('notif.critical')}`
+                    : f === 'warning'
+                      ? `🟡 ${t('notif.warning')}`
+                      : `🔵 ${t('notif.info')}`}
               </button>
             ))}
           </div>
@@ -125,11 +133,11 @@ export function Notifications() {
 
       <div className="mx-auto w-full max-w-4xl flex-1 space-y-5 px-4 py-4">
         {notifications.length === 0 ? (
-          <EmptyState />
+          <EmptyState title={t('notif.allCleanTitle')} desc={t('notif.allCleanDesc')} />
         ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
             <BellOff size={48} className="mb-4 text-gray-200 dark:text-gray-700" />
-            <p className="font-medium text-gray-500">Немає сповіщень цього типу</p>
+            <p className="font-medium text-gray-500">{t('notif.emptyType')}</p>
           </div>
         ) : (
           grouped.map(group => (
@@ -140,6 +148,8 @@ export function Notifications() {
                   <NotificationCard
                     key={notif.id}
                     notif={notif}
+                    dateLocale={dateLocale}
+                    deleteTitle={t('notif.deleteTooltip')}
                     onRead={markNotificationRead}
                     onDismiss={dismissNotification}
                     onAction={path => navigate(path)}
@@ -157,17 +167,21 @@ export function Notifications() {
 
 function NotificationCard({
   notif,
+  dateLocale,
+  deleteTitle,
   onRead,
   onDismiss,
   onAction,
 }: {
   notif: AppNotification;
+  dateLocale: ReturnType<typeof useLanguage>['dateLocale'];
+  deleteTitle: string;
   onRead: (id: number) => void;
   onDismiss: (id: number) => void;
   onAction: (path: string) => void;
 }) {
-  const cfg = TYPE_CONFIG[notif.type];
-  const timeAgo = formatDistanceToNow(new Date(notif.timestamp), { addSuffix: true, locale: uk });
+  const cfg = TYPE_STYLE[notif.type];
+  const timeAgo = formatDistanceToNow(new Date(notif.timestamp), { addSuffix: true, locale: dateLocale });
 
   return (
     <div
@@ -200,6 +214,9 @@ function NotificationCard({
                 </button>
               )}
               <button
+                type="button"
+                title={deleteTitle}
+                aria-label={deleteTitle}
                 onClick={e => {
                   e.stopPropagation();
                   onDismiss(notif.id);
@@ -216,16 +233,14 @@ function NotificationCard({
   );
 }
 
-function EmptyState() {
+function EmptyState({ title, desc }: { title: string; desc: string }) {
   return (
     <div className="flex flex-col items-center justify-center px-8 py-24 text-center">
       <div className="mb-4 flex h-20 w-20 items-center justify-center rounded-3xl bg-gray-100 dark:bg-gray-800">
         <Bell size={36} className="text-gray-300 dark:text-gray-600" />
       </div>
-      <h3 className="mb-2 text-lg font-bold text-gray-900 dark:text-white">Все чисто!</h3>
-      <p className="text-sm leading-relaxed text-gray-500">
-        Наразі немає нових сповіщень. Система моніторить ваші показники та сповістить при відхиленнях.
-      </p>
+      <h3 className="mb-2 text-lg font-bold text-gray-900 dark:text-white">{title}</h3>
+      <p className="text-sm leading-relaxed text-gray-500">{desc}</p>
     </div>
   );
 }

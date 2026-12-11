@@ -1,6 +1,9 @@
-import { addDays, endOfMonth, startOfMonth, startOfWeek, subMonths } from 'date-fns';
+import { addDays, endOfMonth, startOfMonth, startOfWeek, subMonths, type Locale } from 'date-fns';
 import { isInternalTransfer, type Habit, type SavingsGoal, type Task, type Transaction } from '../context/AppContext';
 import { toDateStr } from './date';
+import { getDateLocale } from '../i18n/LanguageContext';
+import { getLocalizedDateUnits } from '../i18n/helpers';
+import { getStoredLanguage, getTranslation } from '../i18n/translations';
 
 export interface StatPoint {
   name: string;
@@ -33,13 +36,12 @@ function summarize(name: string, list: Task[], active = false): StatPoint {
   };
 }
 
-const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'];
-const MONTHS_SHORT = ['Січ', 'Лют', 'Бер', 'Кві', 'Тра', 'Чер', 'Лип', 'Сер', 'Вер', 'Жов', 'Лис', 'Гру'];
-
-export function weeklyStats(tasks: Task[], now = new Date()): StatPoint[] {
+export function weeklyStats(tasks: Task[], now = new Date(), dateLocale?: Locale): StatPoint[] {
+  const loc = dateLocale ?? getDateLocale(getStoredLanguage());
+  const { weekdaysMonSun } = getLocalizedDateUnits(loc);
   const monday = startOfWeek(now, { weekStartsOn: 1 });
   const today = toDateStr(now);
-  return WEEKDAYS.map((name, i) => {
+  return weekdaysMonSun.map((name, i) => {
     const day = toDateStr(addDays(monday, i));
     return summarize(name, tasks.filter(t => t.date === day), day === today);
   });
@@ -125,8 +127,9 @@ export interface HabitAnalyticsSummary {
   perHabit: PerHabitStat[];
 }
 
-export function habitAnalytics(habits: Habit[], now = new Date()): HabitAnalyticsSummary {
+export function habitAnalytics(habits: Habit[], now = new Date(), todayLabel?: string): HabitAnalyticsSummary {
   const todayStr = toDateStr(now);
+  const resolvedToday = todayLabel ?? getTranslation(getStoredLanguage(), 'common.today');
   const last7Dates = Array.from({ length: 7 }, (_, i) => toDateStr(addDays(now, i - 6)));
   const prev7Dates = Array.from({ length: 7 }, (_, i) => toDateStr(addDays(now, i - 13)));
   const last14Dates = [...prev7Dates, ...last7Dates];
@@ -135,7 +138,7 @@ export function habitAnalytics(habits: Habit[], now = new Date()): HabitAnalytic
     const d = new Date(dateStr + 'T00:00:00');
     const count = habits.reduce((sum, h) => sum + (isHabitDoneOnDate(h, dateStr, todayStr, now) ? 1 : 0), 0);
     const rate = habits.length ? Math.round((count / habits.length) * 100) : 0;
-    const label = idx === last14Dates.length - 1 ? 'Сьог.' : `${d.getDate()}.${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const label = idx === last14Dates.length - 1 ? resolvedToday : `${d.getDate()}.${String(d.getMonth() + 1).padStart(2, '0')}`;
     return { name: label, date: dateStr, completed: count, rate };
   });
 
@@ -193,9 +196,14 @@ export function activityStats(
   habits: Habit[],
   period: 'day' | 'month' | 'year',
   year = new Date().getFullYear(),
-  now = new Date()
+  now = new Date(),
+  dateLocale?: Locale,
+  todayLabel?: string
 ): ActivityPeriodPoint[] {
   const todayStr = toDateStr(now);
+  const resolvedToday = todayLabel ?? getTranslation(getStoredLanguage(), 'common.today');
+  const loc = dateLocale ?? getDateLocale(getStoredLanguage());
+  const { monthsShort } = getLocalizedDateUnits(loc);
 
   if (period === 'day') {
     return Array.from({ length: 14 }, (_, idx) => {
@@ -207,7 +215,7 @@ export function activityStats(
       const dwMin = dayTasks.reduce((sum, t) => sum + deepWorkMinutes(t), 0);
       return {
         key: dateStr,
-        label: idx === 13 ? 'Сьог.' : `${d.getDate()}.${String(d.getMonth() + 1).padStart(2, '0')}`,
+        label: idx === 13 ? resolvedToday : `${d.getDate()}.${String(d.getMonth() + 1).padStart(2, '0')}`,
         tasksDone,
         tasksTotal: dayTasks.length,
         habitsDone,
@@ -219,7 +227,7 @@ export function activityStats(
   }
 
   if (period === 'month') {
-    return MONTHS_SHORT.map((label, monthIdx) => {
+    return monthsShort.map((label, monthIdx) => {
       const prefix = `${year}-${String(monthIdx + 1).padStart(2, '0')}`;
       const monthTasks = tasks.filter(t => t.date?.startsWith(prefix));
       const tasksDone = monthTasks.filter(t => t.completed).length;
@@ -288,15 +296,18 @@ export interface FinancialChartPoint {
 export function financialChartData(
   transactions: Transaction[],
   savingsGoals: SavingsGoal[],
-  now = new Date()
+  now = new Date(),
+  dateLocale?: Locale
 ): FinancialChartPoint[] {
+  const loc = dateLocale ?? getDateLocale(getStoredLanguage());
+  const { monthsShort } = getLocalizedDateUnits(loc);
   const totalReserves = savingsGoals.reduce((sum, g) => sum + g.current, 0);
   const months = Array.from({ length: 6 }, (_, i) => subMonths(now, 5 - i));
 
   let runningReserves = Math.max(0, totalReserves);
   const raw = months.map(m => {
     const key = `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, '0')}`;
-    const label = MONTHS_SHORT[m.getMonth()];
+    const label = monthsShort[m.getMonth()];
     const monthTx = transactions.filter(t => t.date?.startsWith(key) && (t.currency || 'UAH') === 'UAH');
     const operatingTx = monthTx.filter(t => !isInternalTransfer(t));
     const income = operatingTx.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);

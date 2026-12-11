@@ -16,6 +16,7 @@ import {
   type TransactionItem,
   type UserProfile,
 } from '../context/AppContext';
+import { getStoredLanguage, getTranslation } from '../i18n/translations';
 import { habitAnalytics, weeklyStats, monthlyStats } from '../utils/stats';
 
 export class AIConfigError extends Error {
@@ -37,8 +38,10 @@ function getStoredAiStyle(): string {
 
 async function postAiJson<T>(endpoint: string, payload: Record<string, unknown>): Promise<T> {
   const url = `${API_BASE}${endpoint}`;
+  const language = getStoredLanguage();
   const bodyPayload = {
     aiStyle: getStoredAiStyle(),
+    language,
     ...payload,
   };
   let response: Response;
@@ -50,7 +53,7 @@ async function postAiJson<T>(endpoint: string, payload: Record<string, unknown>)
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    throw new Error(`Не вдалося зʼєднатися з сервером ШІ: ${msg}`);
+    throw new Error(`${getTranslation(language, 'aiErr.generic')} (${msg})`);
   }
 
   let data: unknown = null;
@@ -62,14 +65,12 @@ async function postAiJson<T>(endpoint: string, payload: Record<string, unknown>)
 
   if (!response.ok) {
     if (response.status === 405) {
-      throw new AIConfigError(
-        'Сервер ШІ недоступний за цією адресою (помилка 405). Статичний хостинг (наприклад GitHub Pages або vite preview) не виконує серверну частину server.ts. Запускайте додаток через Node.js-сервер (npm run dev / npm start) або вкажіть адресу бекенду у VITE_API_BASE_URL.'
-      );
+      throw new AIConfigError(getTranslation(language, 'aiErr.htmlProxy'));
     }
     const errMessage =
       data && typeof data === 'object' && 'error' in data && typeof (data as { error: unknown }).error === 'string'
         ? (data as { error: string }).error
-        : `Помилка сервера ШІ (${response.status})`;
+        : `${getTranslation(language, 'aiErr.generic')} (${response.status})`;
     if (response.status === 503 || response.status === 403) {
       throw new AIConfigError(errMessage);
     }

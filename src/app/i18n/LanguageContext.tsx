@@ -1,9 +1,13 @@
 import { createContext, useContext, useCallback, useEffect, useState, ReactNode } from 'react';
 import type { Locale } from 'date-fns';
 import { uk, enUS, pl, de, fr, es, ja, zhCN } from 'date-fns/locale';
-import { Language, LANGUAGES, getTranslation } from './translations';
-
-const LANG_STORAGE_KEY = 'nexos_lang';
+import {
+  Language,
+  LANGUAGES,
+  LANG_STORAGE_KEY,
+  getStoredLanguage,
+  getTranslation,
+} from './translations';
 
 const DATE_LOCALES: Record<Language, Locale> = {
   uk,
@@ -35,20 +39,12 @@ export function getIntlLocale(lang: Language): string {
   return INTL_LOCALES[lang] || 'uk-UA';
 }
 
-function readInitialLanguage(): Language {
-  try {
-    const saved = localStorage.getItem(LANG_STORAGE_KEY) as Language | null;
-    if (saved && saved in LANGUAGES) return saved;
-  } catch {
-    // ignore storage errors
-  }
-  return 'uk';
-}
+export type TranslateFn = (key: string, vars?: Record<string, string | number>) => string;
 
 interface LanguageContextType {
   language: Language;
   setLanguage: (lang: Language) => void;
-  t: (key: string) => string;
+  t: TranslateFn;
   dateLocale: Locale;
   intlLocale: string;
 }
@@ -56,7 +52,7 @@ interface LanguageContextType {
 const LanguageContext = createContext<LanguageContextType | null>(null);
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
-  const [language, setLanguageState] = useState<Language>(readInitialLanguage);
+  const [language, setLanguageState] = useState<Language>(getStoredLanguage);
 
   useEffect(() => {
     try {
@@ -65,17 +61,24 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
       // ignore storage errors
     }
     document.documentElement.lang = language;
+    document.title = getTranslation(language, 'app.docTitle');
   }, [language]);
 
   const setLanguage = useCallback((lang: Language) => {
     if (lang in LANGUAGES) {
+      try {
+        localStorage.setItem(LANG_STORAGE_KEY, lang);
+      } catch {
+        // ignore storage errors
+      }
+      document.documentElement.lang = lang;
       setLanguageState(lang);
     }
   }, []);
 
-  const t = useCallback(
-    (key: string): string => {
-      return getTranslation(language, key);
+  const t = useCallback<TranslateFn>(
+    (key: string, vars?: Record<string, string | number>): string => {
+      return getTranslation(language, key, vars);
     },
     [language]
   );

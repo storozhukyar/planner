@@ -1,15 +1,17 @@
-export type Language = 'uk' | 'pl' | 'en' | 'ja' | 'zh' | 'de' | 'fr' | 'es';
+import { LANGUAGES, type DictMap, type Language } from './types';
+import { commonLayoutDict } from './locales/commonLayout';
+import { dashboardPlannerDict } from './locales/dashboardPlanner';
+import { strategyFinanceDict } from './locales/strategyFinance';
+import { analyticsSettingsOnboardingDict } from './locales/analyticsSettingsOnboarding';
 
-export const LANGUAGES: Record<Language, { name: string; nativeName: string; flag: string }> = {
-  uk: { name: 'Ukrainian', nativeName: 'Українська', flag: '🇺🇦' },
-  pl: { name: 'Polish', nativeName: 'Polski', flag: '🇵🇱' },
-  en: { name: 'English', nativeName: 'English', flag: '🇬🇧' },
-  ja: { name: 'Japanese', nativeName: '日本語', flag: '🇯🇵' },
-  zh: { name: 'Chinese', nativeName: '中文', flag: '🇨🇳' },
-  de: { name: 'German', nativeName: 'Deutsch', flag: '🇩🇪' },
-  fr: { name: 'French', nativeName: 'Français', flag: '🇫🇷' },
-  es: { name: 'Spanish', nativeName: 'Español', flag: '🇪🇸' },
-};
+export { LANGUAGES, type Language };
+
+const MERGED_DICTS: DictMap[] = [
+  commonLayoutDict,
+  dashboardPlannerDict,
+  strategyFinanceDict,
+  analyticsSettingsOnboardingDict,
+];
 
 type Translations = Record<string, string>;
 
@@ -970,12 +972,43 @@ const EXTRA_TRANSLATIONS: Record<Language, Translations> = {
   },
 };
 
-export function getTranslation(lang: Language, key: string): string {
-  return (
-    EXTRA_TRANSLATIONS[lang]?.[key] ??
-    translations[lang]?.[key] ??
-    EXTRA_TRANSLATIONS['uk']?.[key] ??
-    translations['uk']?.[key] ??
-    key
+export const LANG_STORAGE_KEY = 'nexos_lang';
+
+export function getStoredLanguage(): Language {
+  try {
+    const saved = localStorage.getItem(LANG_STORAGE_KEY) as Language | null;
+    if (saved && saved in LANGUAGES) return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return 'uk';
+}
+
+export function getTranslation(
+  lang: Language,
+  key: string,
+  vars?: Record<string, string | number>
+): string {
+  let raw: string | undefined;
+  for (const dict of MERGED_DICTS) {
+    const entry = dict[key];
+    if (entry) {
+      raw = entry[lang] ?? entry.en ?? entry.uk;
+      break;
+    }
+  }
+  if (raw === undefined) {
+    raw =
+      EXTRA_TRANSLATIONS[lang]?.[key] ??
+      translations[lang]?.[key] ??
+      EXTRA_TRANSLATIONS['en']?.[key] ??
+      translations['en']?.[key] ??
+      EXTRA_TRANSLATIONS['uk']?.[key] ??
+      translations['uk']?.[key] ??
+      key;
+  }
+  if (!vars) return raw;
+  return raw.replace(/\{(\w+)\}/g, (_, k: string) =>
+    k in vars ? String(vars[k]) : `{${k}}`
   );
 }
