@@ -799,7 +799,7 @@ export function isEventCompletedOnDate(event: CalendarEvent, dateStr: string): b
 
 const AppContext = createContext<AppContextType | null>(null);
 
-export function AppProvider({ children, backend, user }: { children: ReactNode; backend: Backend; user: AppUser }) {
+export function AppProvider({ children, backend, user, holdSplash = false, onSkipSplash, onSplashInteract }: { children: ReactNode; backend: Backend; user: AppUser; holdSplash?: boolean; onSkipSplash?: () => void; onSplashInteract?: () => void }) {
   const [isDarkMode, setIsDarkMode] = useState(() => localStorage.getItem('psos_dark') === 'true');
 
   const [userProfile, setUserProfile, l1] = useSyncedState<UserProfile>(backend, 'profile', () => defaultProfile(user));
@@ -1652,7 +1652,7 @@ export function AppProvider({ children, backend, user }: { children: ReactNode; 
     }
   }, []);
 
-  if (!dataLoaded) return <Splash />;
+  if (!dataLoaded || holdSplash) return <Splash readyToEnter={dataLoaded} onSkip={onSkipSplash} onInteract={onSplashInteract} />;
 
   return (
     <AppContext.Provider value={{

@@ -1,8 +1,19 @@
-import { ReactNode } from 'react';
+import { ReactNode, useState } from 'react';
+import { ArrowRight, Compass, Lightbulb, RefreshCw, Sparkles } from 'lucide-react';
 import { useAuth } from './AuthContext';
 import { NexosLogo } from '../components/NexosLogo';
 import { useLanguage } from '../i18n/LanguageContext';
 import { LANGUAGES, type Language } from '../i18n/translations';
+
+const TOTAL_SPLASH_MESSAGES = 15;
+let activeSplashIdx: number | null = null;
+
+function getInitialSplashIdx(): number {
+  if (activeSplashIdx === null) {
+    activeSplashIdx = Math.floor(Math.random() * TOTAL_SPLASH_MESSAGES);
+  }
+  return activeSplashIdx;
+}
 
 function Shell({ children }: { children: ReactNode }) {
   const { t, language, setLanguage } = useLanguage();
@@ -46,13 +57,89 @@ function Card({ children }: { children: ReactNode }) {
   );
 }
 
-export function Splash() {
+export function Splash({
+  readyToEnter = false,
+  onSkip,
+  onInteract,
+}: {
+  readyToEnter?: boolean;
+  onSkip?: () => void;
+  onInteract?: () => void;
+}) {
   const { t } = useLanguage();
+  const [msgIdx, setMsgIdx] = useState<number>(getInitialSplashIdx);
+
+  const pickAnother = () => {
+    const offset = 1 + Math.floor(Math.random() * (TOTAL_SPLASH_MESSAGES - 1));
+    const next = (msgIdx + offset) % TOTAL_SPLASH_MESSAGES;
+    activeSplashIdx = next;
+    setMsgIdx(next);
+    onInteract?.();
+  };
+
+  const meta =
+    msgIdx < 5
+      ? {
+          catKey: 'splash.cat.tip',
+          Icon: Lightbulb,
+          badgeClass: 'border-amber-300/30 bg-amber-400/20 text-amber-200',
+        }
+      : msgIdx < 10
+        ? {
+            catKey: 'splash.cat.wish',
+            Icon: Sparkles,
+            badgeClass: 'border-sky-300/30 bg-sky-400/20 text-sky-200',
+          }
+        : {
+            catKey: 'splash.cat.prediction',
+            Icon: Compass,
+            badgeClass: 'border-violet-300/30 bg-violet-400/20 text-violet-200',
+          };
+
+  const { Icon } = meta;
+
   return (
     <Shell>
-      <div className="flex flex-col items-center gap-3">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-white/20 border-t-white" />
-        <p className="text-xs font-medium text-blue-200">{t('common.loading')}</p>
+      <div className="space-y-4">
+        <div className="rounded-2xl border border-white/15 bg-white/10 p-5 shadow-xl backdrop-blur-md">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <span className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold tracking-wide ${meta.badgeClass}`}>
+              <Icon size={13} />
+              {t(meta.catKey)}
+            </span>
+            <button
+              type="button"
+              onClick={pickAnother}
+              className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-blue-100 transition-colors hover:bg-white/20 active:scale-[0.98]"
+            >
+              <RefreshCw size={12} />
+              {t('splash.another')}
+            </button>
+          </div>
+          <p className="text-sm leading-relaxed font-medium text-white/95 sm:text-[15px]">
+            “{t(`splash.msg.${msgIdx}`)}”
+          </p>
+        </div>
+
+        <div className="flex flex-col items-center gap-2.5 pt-1">
+          {!readyToEnter ? (
+            <>
+              <div className="h-7 w-7 animate-spin rounded-full border-[3px] border-white/20 border-t-white" />
+              <p className="text-xs font-medium text-blue-200">{t('common.loading')}</p>
+            </>
+          ) : (
+            onSkip && (
+              <button
+                type="button"
+                onClick={onSkip}
+                className="inline-flex min-h-[38px] items-center gap-2 rounded-xl border border-white/20 bg-white/15 px-4 py-2 text-xs font-bold text-white shadow-sm backdrop-blur-sm transition-all hover:bg-white/25 active:scale-[0.98]"
+              >
+                {t('common.next')}
+                <ArrowRight size={14} />
+              </button>
+            )
+          )}
+        </div>
       </div>
     </Shell>
   );
