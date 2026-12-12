@@ -17,6 +17,7 @@ import {
   Moon,
   Palette,
   RotateCcw,
+  ShieldCheck,
   Snowflake,
   Sparkles,
   Trash2,
@@ -40,6 +41,11 @@ import { Watermark } from '../components/Watermark';
 import { NexosLogo } from '../components/NexosLogo';
 import { HelpTip } from '../components/HelpTip';
 import { SystemGuideModal } from '../components/SystemGuideModal';
+import {
+  getWebNotificationPermission,
+  requestWebNotificationPermission,
+  showWebNotification,
+} from '../utils/webNotifications';
 
 type Section = 'main' | 'profile' | 'notifications';
 
@@ -164,6 +170,7 @@ export function Settings() {
   const [guideOpen, setGuideOpen] = useState(false);
   const [clearItems, setClearItems] = useState({ tasks: false, habits: false, transactions: false, goals: false, all: false });
   const [cleared, setCleared] = useState(false);
+  const [webPerm, setWebPerm] = useState(getWebNotificationPermission);
 
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -563,6 +570,36 @@ export function Settings() {
         </button>
       </div>
 
+      {/* FOP Freelancer Mode shortcut */}
+      <div className="overflow-hidden rounded-[24px] border border-gray-100 bg-white shadow-sm dark:border-gray-700/50 dark:bg-gray-800">
+        <p className="px-4 pb-1 pt-4 text-[10px] font-bold uppercase tracking-widest text-gray-400">{t('fop.shieldTitle')}</p>
+        <button
+          type="button"
+          onClick={() => navigate('/finance?fop=1')}
+          className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-gray-50 dark:hover:bg-gray-700/30"
+        >
+          <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20 dark:text-emerald-400">
+            <ShieldCheck size={18} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <p className="text-sm font-semibold text-gray-800 dark:text-gray-200">{t('settings.fopTitle')}</p>
+              {userProfile.fopConfig?.enabled && (
+                <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">
+                  {t('fop.groupBadge', { group: userProfile.fopConfig.group })}
+                </span>
+              )}
+            </div>
+            <p className="truncate text-[11px] text-gray-400">
+              {userProfile.fopConfig?.enabled
+                ? t('settings.fopEnabledSub', { group: userProfile.fopConfig.group })
+                : t('settings.fopDisabledSub')}
+            </p>
+          </div>
+          <ChevronRight size={16} className="text-gray-400" />
+        </button>
+      </div>
+
       {/* Data & Account group */}
       <div className="overflow-hidden rounded-[24px] border border-gray-100 bg-white shadow-sm dark:border-gray-700/50 dark:bg-gray-800">
         <p className="px-4 pb-1 pt-4 text-[10px] font-bold uppercase tracking-widest text-gray-400">{t('settings.groupDataAccount')}</p>
@@ -715,6 +752,64 @@ export function Settings() {
 
   const Section_Notifications = (
     <div className="space-y-4">
+      {/* Browser & Push Reminders */}
+      <div className="rounded-[24px] border border-gray-100 bg-white p-5 shadow-sm dark:border-gray-700/50 dark:bg-gray-800">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-900/25 dark:text-blue-400">
+              <Bell size={18} />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-bold text-gray-900 dark:text-white">{t('notif.browserTitle')}</h3>
+                <span
+                  className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                    webPerm === 'granted'
+                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
+                      : webPerm === 'denied'
+                        ? 'bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300'
+                        : 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300'
+                  }`}
+                >
+                  {webPerm === 'granted'
+                    ? t('notif.browserEnabled')
+                    : webPerm === 'denied'
+                      ? t('notif.browserDenied')
+                      : webPerm === 'unsupported'
+                        ? t('notif.browserUnsupported')
+                        : t('notif.browserDefault')}
+                </span>
+              </div>
+              <p className="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">{t('notif.browserDesc')}</p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {webPerm === 'default' && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await requestWebNotificationPermission();
+                  setWebPerm(res);
+                }}
+                className="rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-700"
+              >
+                {t('notif.browserBtn')}
+              </button>
+            )}
+            {webPerm === 'granted' && (
+              <button
+                type="button"
+                onClick={() => void showWebNotification('NEXOS', t('notif.browserTestBody'), 'nexos-test')}
+                className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:border-blue-900/40 dark:bg-blue-900/20 dark:text-blue-300"
+              >
+                {t('notif.browserTestBtn')}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
       {/* Active & Quiet Hours */}
       <div className="space-y-4 rounded-[24px] border border-gray-100 bg-white p-5 shadow-sm dark:border-gray-700/50 dark:bg-gray-800">
         <div className="flex items-center justify-between">

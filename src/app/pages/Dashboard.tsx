@@ -4,7 +4,7 @@ import {
   Bell, CheckCircle2, Circle, ArrowUpRight, ArrowDownRight, Wallet, ChevronRight,
   Plus, Info, Flame, Play, Pause, RotateCcw, Brain, AlertTriangle, History,
   Lightbulb, ShieldAlert, Trash2, Clock, Flag, Pencil, X, SlidersHorizontal,
-  SkipForward, Sparkles, NotebookPen, Loader2
+  SkipForward, Sparkles, NotebookPen, Loader2, Target, ShieldCheck, CalendarClock, Coins
 } from 'lucide-react';
 import { addDays, format } from 'date-fns';
 import { toast } from 'sonner';
@@ -13,20 +13,28 @@ import { EmojiPicker } from '../components/EmojiPicker';
 import { HelpTip } from '../components/HelpTip';
 import {
   DEFAULT_POMODORO,
+  formatMoney,
   isInternalTransfer,
   useAppContext,
+  type CurrencyCode,
   type PomodoroSettings,
   type Recommendation,
   type RiskLevel,
   type Task,
 } from '../context/AppContext';
 import { useLanguage } from '../i18n/LanguageContext';
-import { translateRiskLevel } from '../i18n/helpers';
+import { buildFopDeadlineLabels, translateBuiltInCategory, translateRiskLevel } from '../i18n/helpers';
 import { useNavigate } from 'react-router';
 import { Watermark } from '../components/Watermark';
 import { toDateStr } from '../utils/date';
 import { deepWorkMinutes } from '../utils/stats';
 import { generateDaySummaryNote } from '../ai/nexosAi';
+import {
+  buildGoalFlowMetrics,
+  calculateFopSummary,
+  generateFopTaxDeadlines,
+  getDefaultFopConfig,
+} from '../utils/fop';
 
 // ── Pomodoro Timer ────────────────────────────────────────────────────────────
 type PomodoroPhase = 'focus' | 'shortBreak' | 'longBreak';
@@ -369,18 +377,36 @@ export function Dashboard() {
     habits, toggleHabit, addHabit, removeHabit,
     userProfile, updateUserProfile, unreadCount,
     recommendations, riskScore,
-    transactions, savingsGoals, calendarEvents, strategicGoals,
+    transactions, addTransaction, financeAccounts, budgetCategories, savingsGoals, calendarEvents, strategicGoals,
     pomodoroLogs, dayNotes, addDayNote, removeDayNote, upsertDailySummaryNote,
   } = useAppContext();
 
-  const { t, dateLocale } = useLanguage();
+  const { t, dateLocale, language } = useLanguage();
   const navigate = useNavigate();
   const today = format(new Date(), 'EEEE, d MMMM', { locale: dateLocale });
 
   const [kpiModal, setKpiModal] = useState<{ open: boolean; title: string; content: string }>({ open: false, title: '', content: '' });
   const [taskModal, setTaskModal] = useState<{ open: boolean; task: Task | null }>({ open: false, task: null });
-  const [editTaskDraft, setEditTaskDraft] = useState<{ time: string; deadline: string; deadlineTime: string; title: string; desc: string } | null>(null);
+  const [editTaskDraft, setEditTaskDraft] = useState<{ time: string; deadline: string; deadlineTime: string; title: string; desc: string; goalId?: number } | null>(null);
   const [addTaskModal, setAddTaskModal] = useState(false);
+  const [goalTxModal, setGoalTxModal] = useState<{ open: boolean; goalId?: number; goalTitle: string }>({ open: false, goalTitle: '' });
+  const [goalTxDraft, setGoalTxDraft] = useState<{
+    title: string;
+    amount: string;
+    type: 'income' | 'expense';
+    category: string;
+    accountId: string;
+    currency: CurrencyCode;
+    isFopIncome: boolean;
+  }>({
+    title: '',
+    amount: '',
+    type: 'income',
+    category: 'Фриланс',
+    accountId: '',
+    currency: 'UAH',
+    isFopIncome: true,
+  });
   const [addHabitModal, setAddHabitModal] = useState(false);
   const [habitEditMode, setHabitEditMode] = useState(false);
   const [habitToDelete, setHabitToDelete] = useState<{ id: number; name: string; icon: string } | null>(null);
@@ -398,6 +424,7 @@ export function Dashboard() {
     deadline: todayStr,
     deadlineTime: '18:00',
     desc: '',
+    goalId: undefined as number | undefined,
   });
   const [newHabit, setNewHabit] = useState({ name: '', icon: '⭐' });
 
@@ -407,6 +434,32 @@ export function Dashboard() {
   const habitsCompleted = habits.filter(h => h.completedToday).length;
   const maxStreak = Math.max(0, ...habits.map(h => h.streak));
   const deepWorkToday = Math.round(todayTasks.reduce((sum, t) => sum + deepWorkMinutes(t), 0) / 6) / 10;
+
+  const fopConfig = userProfile.fopConfig;
+  const fopEnabled = Boolean(fopConfig?.enabled);
+  const fopSummary = fopEnabled
+    ? calculateFopSummary(transactions, financeAccounts, fopConfig)
+    : null;
+  const nextFopDeadline = (() => {
+    if (!fopEnabled) return null;
+    const labels = buildFopDeadlineLabels(t, dateLocale);
+    const deadlines = generateFopTaxDeadlines(
+      fopConfig,
+      new Date().getFullYear(),
+      labels,
+      userProfile.completedFopDeadlines || []
+    );
+    return deadlines.find(d => !d.completed && d.date >= todayStr) || null;
+  })();
+
+  const goalFlowList = buildGoalFlowMetrics(
+    strategicGoals,
+    tasks,
+    transactions,
+    savingsGoals,
+    fopConfig
+  );
+  const goalTitleMap = new Map(strategicGoals.map(g => [g.id, g.title]));
 
   const uahTransactions = transactions.filter(t => (t.currency || 'UAH') === 'UAH' && !isInternalTransfer(t));
   const totalIncome   = uahTransactions.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
@@ -514,9 +567,43 @@ export function Dashboard() {
       completed: false,
       progress: 0,
       date: newTask.deadline || todayStr,
+      goalId: newTask.goalId,
     });
-    setNewTask({ title: '', priority: 'Medium', time: '09:00', deadline: todayStr, deadlineTime: '18:00', desc: '' });
+    setNewTask({ title: '', priority: 'Medium', time: '09:00', deadline: todayStr, deadlineTime: '18:00', desc: '', goalId: undefined });
     setAddTaskModal(false);
+  };
+
+  const openGoalTxModal = (goalId: number, goalTitle: string) => {
+    const defaultCat = budgetCategories.find(c => c.type === 'income')?.name || 'Фриланс';
+    setGoalTxDraft({
+      title: '',
+      amount: '',
+      type: 'income',
+      category: defaultCat,
+      accountId: financeAccounts[0] ? String(financeAccounts[0].id) : '',
+      currency: financeAccounts[0]?.currency || 'UAH',
+      isFopIncome: fopEnabled,
+    });
+    setGoalTxModal({ open: true, goalId, goalTitle });
+  };
+
+  const handleSaveGoalTx = () => {
+    const num = Number(goalTxDraft.amount);
+    if (!goalTxModal.goalId || !goalTxDraft.title.trim() || !num || num <= 0) return;
+    const acc = goalTxDraft.accountId ? financeAccounts.find(a => a.id === Number(goalTxDraft.accountId)) : undefined;
+    addTransaction({
+      title: goalTxDraft.title.trim(),
+      amount: num,
+      type: goalTxDraft.type,
+      category: goalTxDraft.category,
+      date: todayStr,
+      accountId: acc?.id,
+      currency: acc?.currency || goalTxDraft.currency || 'UAH',
+      goalId: goalTxModal.goalId,
+      isFopIncome: goalTxDraft.type === 'income' ? goalTxDraft.isFopIncome : undefined,
+    });
+    setGoalTxModal({ open: false, goalTitle: '' });
+    toast.success(t('hub.txLinkedToast'));
   };
 
   const openTaskModal = (task: Task) => {
@@ -527,6 +614,7 @@ export function Dashboard() {
       time: task.time || '09:00',
       deadline: task.deadline || task.date || todayStr,
       deadlineTime: task.deadlineTime || '',
+      goalId: task.goalId,
     });
   };
 
@@ -540,6 +628,7 @@ export function Dashboard() {
       deadline: editTaskDraft.deadline || todayStr,
       deadlineTime: editTaskDraft.deadlineTime || undefined,
       date: editTaskDraft.deadline || taskModal.task.date || todayStr,
+      goalId: editTaskDraft.goalId,
     });
     setTaskModal({ open: false, task: null });
     setEditTaskDraft(null);
@@ -606,6 +695,239 @@ export function Dashboard() {
           </button>
         </div>
       </header>
+
+      {/* FOP Tax Shield Strip */}
+      {fopEnabled && fopSummary ? (
+        <section className="rounded-[24px] border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                <ShieldCheck size={17} />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-sm font-bold text-gray-900 dark:text-white">{t('fop.shieldTitle')}</h2>
+                  <span className="rounded-lg bg-blue-50 dark:bg-blue-900/30 px-2 py-0.5 text-[11px] font-bold text-blue-700 dark:text-blue-300">
+                    {t('fop.groupBadge', { group: fopSummary.group })}
+                  </span>
+                </div>
+                <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">
+                  {nextFopDeadline
+                    ? t('fop.nextDeadlineShort', { date: nextFopDeadline.date, title: nextFopDeadline.title })
+                    : t('fop.noUpcomingDeadlines')}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => navigate('/planner')}
+                className="min-h-[36px] rounded-xl border border-gray-200 dark:border-gray-700 px-3 py-1.5 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors flex items-center gap-1.5"
+              >
+                <CalendarClock size={14} /> {t('fop.deadlinesBtn')}
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/finance')}
+                className="min-h-[36px] rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 transition-colors flex items-center gap-1"
+              >
+                {t('fop.manageBtn')} <ChevronRight size={14} />
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="rounded-2xl border border-gray-100 dark:border-gray-700/70 bg-gray-50/70 dark:bg-gray-900/40 p-3">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-gray-500 dark:text-gray-400 mb-1">
+                <span>{t('fop.ytdLimitLabel')}</span>
+                <span className={`font-bold tabular-nums ${
+                  fopSummary.limitStatus === 'danger' ? 'text-rose-600' : fopSummary.limitStatus === 'warning' ? 'text-amber-600' : 'text-emerald-600'
+                }`}>
+                  {fopSummary.limitUsedPct}%
+                </span>
+              </div>
+              <p className="text-sm font-bold tabular-nums text-gray-900 dark:text-white mb-1.5">
+                {formatMoney(fopSummary.ytdFopIncomeUah, 'UAH', language)}
+                <span className="text-[11px] font-normal text-gray-400"> / {formatMoney(fopSummary.annualLimitUah, 'UAH', language)}</span>
+              </p>
+              <div className="h-1.5 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all ${
+                    fopSummary.limitStatus === 'danger' ? 'bg-rose-500' : fopSummary.limitStatus === 'warning' ? 'bg-amber-500' : 'bg-emerald-500'
+                  }`}
+                  style={{ width: `${Math.min(100, fopSummary.limitUsedPct)}%` }}
+                />
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-gray-100 dark:border-gray-700/70 bg-gray-50/70 dark:bg-gray-900/40 p-3">
+              <p className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 mb-1">{t('fop.taxReserveDue')}</p>
+              <p className="text-base font-bold tabular-nums text-amber-600 dark:text-amber-400">
+                {formatMoney(fopSummary.taxReserveRemainingUah, 'UAH', language)}
+              </p>
+              <p className="text-[11px] text-gray-400 tabular-nums mt-0.5">
+                {t('fop.paidYtdShort', { amount: formatMoney(fopSummary.ytdTaxPaidUah, 'UAH', language) })}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-gray-100 dark:border-gray-700/70 bg-gray-50/70 dark:bg-gray-900/40 p-3">
+              <p className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 mb-1">{t('fop.netAfterTax')}</p>
+              <p className={`text-base font-bold tabular-nums ${fopSummary.netSpendableAfterTaxUah >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600'}`}>
+                {formatMoney(fopSummary.netSpendableAfterTaxUah, 'UAH', language)}
+              </p>
+              <p className="text-[11px] text-gray-400 tabular-nums mt-0.5">
+                {t('fop.totalCashShort', { amount: formatMoney(fopSummary.totalCashUah, 'UAH', language) })}
+              </p>
+            </div>
+          </div>
+        </section>
+      ) : (
+        <section className="rounded-[20px] border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+              <ShieldCheck size={17} />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-gray-900 dark:text-white">{t('fop.enablePromptTitle')}</p>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">{t('fop.enablePromptDesc')}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                updateUserProfile({ fopConfig: getDefaultFopConfig(3) });
+                toast.success(t('fop.enabledToast'));
+              }}
+              className="min-h-[38px] rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 transition-colors"
+            >
+              {t('fop.enableQuickBtn')}
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/finance')}
+              className="min-h-[38px] rounded-xl border border-gray-200 dark:border-gray-700 px-3 py-1.5 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/50"
+            >
+              {t('fop.setupBtn')}
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Goal -> Tasks -> Money Central Hub */}
+      <section className="rounded-[24px] border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+              <Target size={17} />
+            </div>
+            <div>
+              <h2 className="text-sm sm:text-base font-bold text-gray-900 dark:text-white">{t('hub.title')}</h2>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('hub.subtitle')}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate('/strategy')}
+            className="min-h-[36px] rounded-xl border border-gray-200 dark:border-gray-700 px-3 py-1.5 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/50 flex items-center gap-1"
+          >
+            {t('hub.allProjects')} <ChevronRight size={14} />
+          </button>
+        </div>
+
+        {goalFlowList.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-gray-200 dark:border-gray-700 p-5 text-center">
+            <p className="text-sm font-semibold text-gray-800 dark:text-gray-200 mb-1">{t('hub.emptyTitle')}</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">{t('hub.emptyDesc')}</p>
+            <button
+              type="button"
+              onClick={() => navigate('/strategy')}
+              className="min-h-[40px] rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700 transition-colors"
+            >
+              {t('hub.createFirstGoalBtn')}
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {goalFlowList.slice(0, 4).map(item => (
+              <div
+                key={item.goal.id}
+                className="rounded-2xl border border-gray-200 dark:border-gray-700/80 bg-gray-50/60 dark:bg-gray-900/35 p-3.5 flex flex-col gap-2.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => navigate('/strategy')}
+                      className="text-left text-sm font-bold text-gray-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 truncate block w-full"
+                    >
+                      🎯 {item.goal.title}
+                    </button>
+                    <p className="text-[11px] text-gray-400 tabular-nums mt-0.5">
+                      {item.goal.deadline ? t('hub.deadlineMeta', { date: item.goal.deadline }) : ''}
+                    </p>
+                  </div>
+                  <span className="shrink-0 rounded-lg bg-blue-50 dark:bg-blue-900/30 px-2 py-0.5 text-xs font-bold tabular-nums text-blue-700 dark:text-blue-300">
+                    {item.progressPct}%
+                  </span>
+                </div>
+
+                <div className="h-1.5 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden">
+                  <div className="h-full rounded-full bg-blue-600 transition-all" style={{ width: `${item.progressPct}%` }} />
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 text-xs">
+                  <div className="rounded-xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700/60 p-2">
+                    <p className="text-[10px] font-semibold text-gray-400 uppercase">{t('hub.colTasks')}</p>
+                    <p className="font-bold tabular-nums text-gray-900 dark:text-white mt-0.5">
+                      {item.tasksDone}/{item.tasksTotal}
+                    </p>
+                    <p className="text-[10px] tabular-nums text-gray-400">{item.focusHours} {t('dash.hoursShort')}</p>
+                  </div>
+                  <div className="rounded-xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700/60 p-2">
+                    <p className="text-[10px] font-semibold text-gray-400 uppercase">{t('hub.colMoney')}</p>
+                    <p className={`font-bold tabular-nums mt-0.5 ${item.netMoneyUah >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600'}`}>
+                      {item.netMoneyUah >= 0 ? '+' : ''}{formatMoney(item.netMoneyUah, 'UAH', language)}
+                    </p>
+                    <p className="text-[10px] tabular-nums text-gray-400">
+                      {item.reservedUah > 0 ? t('hub.reserveMeta', { amt: formatMoney(item.reservedUah, 'UAH', language) }) : t('hub.txCountMeta', { count: item.transactionCount })}
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700/60 p-2">
+                    <p className="text-[10px] font-semibold text-gray-400 uppercase">{t('hub.colRate')}</p>
+                    <p className="font-bold tabular-nums text-gray-900 dark:text-white mt-0.5">
+                      {item.effectiveHourlyRateUah !== null
+                        ? `${formatMoney(item.effectiveHourlyRateUah, 'UAH', language)}/${t('dash.hoursShort')}`
+                        : '—'}
+                    </p>
+                    <p className="text-[10px] text-gray-400">{t('hub.unitEconHint')}</p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewTask(p => ({ ...p, goalId: item.goal.id }));
+                      setAddTaskModal(true);
+                    }}
+                    className="flex-1 min-h-[36px] rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-2.5 py-1.5 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:border-blue-400 transition-colors flex items-center justify-center gap-1"
+                  >
+                    <Plus size={13} /> {t('hub.quickTaskBtn')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openGoalTxModal(item.goal.id, item.goal.title)}
+                    className="flex-1 min-h-[36px] rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/70 dark:bg-emerald-900/20 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/35 transition-colors flex items-center justify-center gap-1"
+                  >
+                    <Coins size={13} /> {t('hub.quickMoneyBtn')}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
       {/* Responsive Desktop/Mobile Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -703,6 +1025,11 @@ export function Dashboard() {
                         {(task.deadline || task.deadlineTime) && (
                           <span className="inline-flex items-center gap-1 rounded-md bg-purple-50 px-1.5 py-0.5 font-semibold text-purple-700 dark:bg-purple-900/20 dark:text-purple-300">
                             <Flag size={10} /> {t('dash.deadlineBadge', { val: `${task.deadline || todayStr}${task.deadlineTime ? ` ${task.deadlineTime}` : ''}` })}
+                          </span>
+                        )}
+                        {task.goalId && goalTitleMap.get(task.goalId) && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-1.5 py-0.5 font-semibold text-indigo-700 dark:bg-indigo-900/25 dark:text-indigo-300">
+                            🎯 {goalTitleMap.get(task.goalId)}
                           </span>
                         )}
                       </div>
@@ -1083,6 +1410,20 @@ export function Dashboard() {
             </div>
 
             <div>
+              <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1 block">{t('hub.goalLinkLabel')}</label>
+              <select
+                value={editTaskDraft.goalId ?? ''}
+                onChange={e => setEditTaskDraft(d => d ? { ...d, goalId: e.target.value ? Number(e.target.value) : undefined } : d)}
+                className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-2.5 text-sm outline-none text-gray-900 dark:text-white"
+              >
+                <option value="">{t('hub.noGoalOption')}</option>
+                {strategicGoals.map(g => (
+                  <option key={g.id} value={g.id}>🎯 {g.title}</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
               <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1 block">{t('planner.description')}</label>
               <textarea
                 value={editTaskDraft.desc}
@@ -1149,10 +1490,130 @@ export function Dashboard() {
               <input type="time" value={newTask.deadlineTime} onChange={e => setNewTask(p => ({ ...p, deadlineTime: e.target.value }))} className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-3 outline-none text-gray-900 dark:text-white" />
             </div>
           </div>
+          <div>
+            <label className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5 block">{t('hub.goalLinkLabel')}</label>
+            <select
+              value={newTask.goalId ?? ''}
+              onChange={e => setNewTask(p => ({ ...p, goalId: e.target.value ? Number(e.target.value) : undefined }))}
+              className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-3 outline-none text-gray-900 dark:text-white"
+            >
+              <option value="">{t('hub.noGoalOption')}</option>
+              {strategicGoals.map(g => (
+                <option key={g.id} value={g.id}>🎯 {g.title}</option>
+              ))}
+            </select>
+          </div>
           <textarea className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-3 outline-none min-h-[70px] resize-none text-gray-900 dark:text-white"
             placeholder={t('dashboard.task_desc')} value={newTask.desc} onChange={e => setNewTask(p => ({ ...p, desc: e.target.value }))} />
           <button onClick={handleAddTask} className="w-full py-3.5 bg-blue-600 text-white font-bold rounded-xl hover:bg-blue-700 transition-colors">
             {t('quickCreate.addTask')}
+          </button>
+        </div>
+      </Modal>
+
+      {/* Quick Goal Transaction Modal */}
+      <Modal
+        isOpen={goalTxModal.open}
+        onClose={() => setGoalTxModal({ open: false, goalTitle: '' })}
+        title={t('hub.goalTxModalTitle', { goal: goalTxModal.goalTitle })}
+      >
+        <div className="space-y-3.5">
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const cat = budgetCategories.find(c => c.type === 'income')?.name || 'Фриланс';
+                setGoalTxDraft(d => ({ ...d, type: 'income', category: cat }));
+              }}
+              className={`min-h-[40px] rounded-xl text-xs font-bold border transition-colors ${
+                goalTxDraft.type === 'income'
+                  ? 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
+                  : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300'
+              }`}
+            >
+              {t('finance.income')}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const cat = budgetCategories.find(c => c.type === 'expense')?.name || 'Освіта';
+                setGoalTxDraft(d => ({ ...d, type: 'expense', category: cat }));
+              }}
+              className={`min-h-[40px] rounded-xl text-xs font-bold border transition-colors ${
+                goalTxDraft.type === 'expense'
+                  ? 'border-rose-500 bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300'
+                  : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300'
+              }`}
+            >
+              {t('finance.expenses')}
+            </button>
+          </div>
+          <input
+            value={goalTxDraft.title}
+            onChange={e => setGoalTxDraft(d => ({ ...d, title: e.target.value }))}
+            placeholder={t('finance.opNamePh')}
+            className="w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 p-3 text-sm outline-none text-gray-900 dark:text-white"
+          />
+          <div className="grid grid-cols-2 gap-2.5">
+            <input
+              type="number"
+              min={0}
+              step="0.01"
+              value={goalTxDraft.amount}
+              onChange={e => setGoalTxDraft(d => ({ ...d, amount: e.target.value }))}
+              placeholder={t('finance.amount')}
+              className="w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 p-3 text-sm tabular-nums outline-none text-gray-900 dark:text-white"
+            />
+            <select
+              value={goalTxDraft.category}
+              onChange={e => setGoalTxDraft(d => ({ ...d, category: e.target.value }))}
+              className="w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 p-3 text-sm outline-none text-gray-900 dark:text-white"
+            >
+              {budgetCategories
+                .filter(c => c.type === goalTxDraft.type)
+                .map(c => (
+                  <option key={c.id} value={c.name}>
+                    {c.emoji} {translateBuiltInCategory(c.name, t)}
+                  </option>
+                ))}
+            </select>
+          </div>
+          {financeAccounts.length > 0 && (
+            <select
+              value={goalTxDraft.accountId}
+              onChange={e => {
+                const acc = financeAccounts.find(a => a.id === Number(e.target.value));
+                setGoalTxDraft(d => ({
+                  ...d,
+                  accountId: e.target.value,
+                  currency: acc?.currency || 'UAH',
+                }));
+              }}
+              className="w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 p-3 text-sm outline-none text-gray-900 dark:text-white"
+            >
+              {financeAccounts.map(a => (
+                <option key={a.id} value={a.id}>
+                  {a.icon || '💳'} {a.name} ({a.currency})
+                </option>
+              ))}
+            </select>
+          )}
+          {fopEnabled && goalTxDraft.type === 'income' && (
+            <label className="flex items-center justify-between rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 px-3 py-2.5 text-xs font-semibold text-gray-700 dark:text-gray-200 cursor-pointer">
+              <span>{t('fop.includeInFopIncome')}</span>
+              <input
+                type="checkbox"
+                checked={goalTxDraft.isFopIncome}
+                onChange={e => setGoalTxDraft(d => ({ ...d, isFopIncome: e.target.checked }))}
+              />
+            </label>
+          )}
+          <button
+            type="button"
+            onClick={handleSaveGoalTx}
+            className="w-full min-h-[44px] rounded-xl bg-emerald-600 text-white text-sm font-bold hover:bg-emerald-700 transition-colors"
+          >
+            {t('finance.saveOpBtn')}
           </button>
         </div>
       </Modal>

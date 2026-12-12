@@ -40,6 +40,7 @@ import { HelpTip } from '../components/HelpTip';
 import {
   AI_STYLES,
   DEFAULT_ANALYTICS_CONFIG,
+  formatMoney,
   isInternalTransfer,
   useAppContext,
   type AIStyle,
@@ -56,7 +57,6 @@ import {
 } from '../utils/stats';
 import { toDateStr } from '../utils/date';
 import { generateSystemAnalyticsAudit, type AIAnalyticsAudit } from '../ai/nexosAi';
-import { generateAnalyticsDocxBlob, triggerBlobDownload } from '../utils/docxExport';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
   getLocalizedDateUnits,
@@ -108,7 +108,7 @@ export function Analytics() {
     pomodoroLogs,
     financeAccounts,
   } = useAppContext();
-  const { t, dateLocale, intlLocale } = useLanguage();
+  const { t, dateLocale, intlLocale, language } = useLanguage();
   const navigate = useNavigate();
 
   const [metricType, setMetricType] = useState<MetricKey>('productivity');
@@ -221,6 +221,42 @@ export function Analytics() {
       : 0;
     return { totalGoals, totalSteps, doneSteps, avgProgress };
   }, [strategicGoals]);
+
+  // Тижневий огляд (Weekly Review): Цілі → Задачі → Фокус → Звички → Гроші (останні 7 днів)
+  const weeklyReview = useMemo(() => {
+    const now = new Date();
+    const dates7d = new Set<string>();
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(now);
+      d.setDate(d.getDate() - i);
+      dates7d.add(toDateStr(d));
+    }
+
+    const weekTasks = tasks.filter(item => item.date && dates7d.has(item.date));
+    const weekTasksDone = weekTasks.filter(item => item.completed).length;
+
+    const focusMinutesPomodoro = pomodoroLogs
+      .filter(log => dates7d.has(log.date))
+      .reduce((sum, log) => sum + (log.focusMinutes || 0), 0);
+    const weekDeepWorkMinutes = weekTasks.reduce((sum, item) => sum + deepWorkMinutes(item), 0);
+    const totalFocusMinutes = focusMinutesPomodoro > 0 ? focusMinutesPomodoro : weekDeepWorkMinutes;
+    const focusHours = Math.round((totalFocusMinutes / 60) * 10) / 10;
+
+    const weekUahTx = operatingUah.filter(txItem => txItem.date && dates7d.has(txItem.date));
+    const weekNetUah =
+      weekUahTx.filter(txItem => txItem.type === 'income').reduce((s, txItem) => s + txItem.amount, 0) -
+      weekUahTx.filter(txItem => txItem.type === 'expense').reduce((s, txItem) => s + txItem.amount, 0);
+
+    return {
+      tasksDone: weekTasksDone,
+      tasksTotal: weekTasks.length,
+      focusHours,
+      habitsRate: habitSummary.overallRate7d,
+      netCashflowUah: weekNetUah,
+      doneSteps: strategySummary.doneSteps,
+      totalSteps: strategySummary.totalSteps,
+    };
+  }, [tasks, pomodoroLogs, operatingUah, habitSummary.overallRate7d, strategySummary]);
 
   const orderedWidgets = useMemo(() => {
     const known = new Set(analyticsConfig.order);
@@ -970,6 +1006,7 @@ export function Analytics() {
                 setDocxExporting(true);
                 try {
                   const todayStr = toDateStr();
+                  const { generateAnalyticsDocxBlob, triggerBlobDownload } = await import('../utils/docxExport');
                   const blob = await generateAnalyticsDocxBlob(
                     {
                       userProfile,
@@ -1008,6 +1045,65 @@ export function Analytics() {
             </button>
           </div>
         </header>
+
+        {/* Weekly Review: Goals -> Tasks -> Focus -> Habits -> Money */}
+        <section className="mb-6 rounded-[26px] border border-gray-100 bg-white p-5 shadow-sm dark:border-gray-700/50 dark:bg-gray-800">
+          <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-gray-900 dark:text-white">{t('weekly.title')}</h2>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('weekly.subtitle')}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/export')}
+              className="flex items-center gap-1.5 rounded-xl bg-gray-100 px-3 py-1.5 text-[11px] font-bold text-gray-700 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-200"
+            >
+              <FileDown size={13} />
+              {t('weekly.openExport')}
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+            <button
+              type="button"
+              onClick={() => navigate('/strategy')}
+              className="rounded-2xl bg-purple-50/70 p-3 text-left transition-colors hover:bg-purple-100/70 dark:bg-purple-900/15"
+            >
+              <p className="text-[10px] font-bold uppercase tracking-wider text-purple-600 dark:text-purple-300">{t('weekly.goalsDone')}</p>
+              <p className="mt-1 text-lg font-black text-gray-900 dark:text-white">
+                {weeklyReview.doneSteps}/{weeklyReview.totalSteps}
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/planner')}
+              className="rounded-2xl bg-blue-50/70 p-3 text-left transition-colors hover:bg-blue-100/70 dark:bg-blue-900/15"
+            >
+              <p className="text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-300">{t('weekly.tasksDone')}</p>
+              <p className="mt-1 text-lg font-black text-gray-900 dark:text-white">
+                {weeklyReview.tasksDone}/{weeklyReview.tasksTotal}
+              </p>
+            </button>
+            <div className="rounded-2xl bg-indigo-50/70 p-3 text-left dark:bg-indigo-900/15">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-300">{t('weekly.focusHours')}</p>
+              <p className="mt-1 text-lg font-black text-gray-900 dark:text-white">{weeklyReview.focusHours}h</p>
+            </div>
+            <div className="rounded-2xl bg-amber-50/70 p-3 text-left dark:bg-amber-900/15">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-300">{t('weekly.habitsRate')}</p>
+              <p className="mt-1 text-lg font-black text-gray-900 dark:text-white">{weeklyReview.habitsRate}%</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/finance')}
+              className="col-span-2 rounded-2xl bg-emerald-50/70 p-3 text-left transition-colors hover:bg-emerald-100/70 dark:bg-emerald-900/15 sm:col-span-1"
+            >
+              <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-300">{t('weekly.netCashflow')}</p>
+              <p className={`mt-1 text-lg font-black ${weeklyReview.netCashflowUah < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-300'}`}>
+                {weeklyReview.netCashflowUah >= 0 ? '+' : ''}
+                {formatMoney(weeklyReview.netCashflowUah, 'UAH', language)}
+              </p>
+            </button>
+          </div>
+        </section>
 
         {aiAuditError && (
           <div className="mb-5 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs leading-relaxed text-rose-600 dark:border-rose-900/40 dark:bg-rose-900/20 dark:text-rose-400">

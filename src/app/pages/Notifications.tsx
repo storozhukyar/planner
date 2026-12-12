@@ -6,6 +6,11 @@ import { Watermark } from '../components/Watermark';
 import { HelpTip } from '../components/HelpTip';
 import { formatDistanceToNow } from 'date-fns';
 import { useLanguage } from '../i18n/LanguageContext';
+import {
+  getWebNotificationPermission,
+  requestWebNotificationPermission,
+  showWebNotification,
+} from '../utils/webNotifications';
 
 const TYPE_STYLE: Record<NotificationType, { bg: string; border: string; icon: ReactNode; iconBg: string }> = {
   critical: {
@@ -42,6 +47,7 @@ export function Notifications() {
   const { t, dateLocale, intlLocale } = useLanguage();
   const { notifications, markNotificationRead, markAllRead, dismissNotification, unreadCount } = useAppContext();
   const [filter, setFilter] = useState<'all' | NotificationType>('all');
+  const [webPerm, setWebPerm] = useState(getWebNotificationPermission);
 
   const filtered = notifications.filter(n => filter === 'all' || n.type === filter);
   const grouped = groupByDate(filtered);
@@ -132,6 +138,38 @@ export function Notifications() {
       </div>
 
       <div className="mx-auto w-full max-w-4xl flex-1 space-y-5 px-4 py-4">
+        {webPerm !== 'unsupported' && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-100 bg-blue-50/70 px-4 py-3 dark:border-blue-900/40 dark:bg-blue-900/15">
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-bold text-gray-900 dark:text-white">{t('notif.browserTitle')}</p>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('notif.browserDesc')}</p>
+            </div>
+            {webPerm === 'default' ? (
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await requestWebNotificationPermission();
+                  setWebPerm(res);
+                }}
+                className="rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700"
+              >
+                {t('notif.browserBtn')}
+              </button>
+            ) : webPerm === 'granted' ? (
+              <button
+                type="button"
+                onClick={() => void showWebNotification('NEXOS', t('notif.browserTestBody'), 'nexos-test')}
+                className="rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-blue-700 shadow-xs dark:bg-gray-800 dark:text-blue-300"
+              >
+                {t('notif.browserTestBtn')}
+              </button>
+            ) : (
+              <span className="rounded-lg bg-rose-100 px-2.5 py-1 text-[10px] font-bold text-rose-700 dark:bg-rose-900/30 dark:text-rose-300">
+                {t('notif.browserDenied')}
+              </span>
+            )}
+          </div>
+        )}
         {notifications.length === 0 ? (
           <EmptyState title={t('notif.allCleanTitle')} desc={t('notif.allCleanDesc')} />
         ) : filtered.length === 0 ? (

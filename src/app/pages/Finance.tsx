@@ -1,9 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router';
 import {
   ArrowDownRight,
   ArrowLeftRight,
   ArrowUpRight,
   Banknote,
+  CalendarClock,
   ChevronDown,
   CreditCard,
   Landmark,
@@ -13,6 +15,8 @@ import {
   Plus,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
+  Target,
   Trash2,
   Wallet,
   Receipt,
@@ -43,13 +47,26 @@ import {
 import { toDateStr } from '../utils/date';
 import { generateFinanceOptimization, type FinanceOptimizationResult } from '../ai/nexosAi';
 import { useLanguage, type TranslateFn } from '../i18n/LanguageContext';
-import { translateBuiltInCategory, translateCurrencyLabel } from '../i18n/helpers';
+import { buildFopDeadlineLabels, translateBuiltInCategory, translateCurrencyLabel } from '../i18n/helpers';
+import {
+  calculateFopSummary,
+  FOP_TAX_CATEGORY,
+  generateFopTaxDeadlines,
+  getDefaultFopConfig,
+  isFopTaxableIncomeTx,
+  isTaxPaymentTx,
+  normalizeFopConfig,
+  type FopConfig,
+  type FopGroup,
+} from '../utils/fop';
 
 const COLORS = ['bg-blue-500', 'bg-emerald-500', 'bg-violet-500', 'bg-amber-500', 'bg-rose-500'];
 const CURRENCIES: CurrencyCode[] = ['UAH', 'USD', 'EUR', 'PLN', 'GBP'];
 
 export function Finance() {
-  const { t, language, intlLocale } = useLanguage();
+  const { t, language, intlLocale, dateLocale } = useLanguage();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const {
     transactions,
     addTransaction,
@@ -69,6 +86,7 @@ export function Finance() {
     strategicGoals,
     budgetCategories,
     addBudgetCategory,
+    ensureBudgetCategory,
     updateBudgetCategory,
     removeBudgetCategory,
     userProfile,
@@ -78,6 +96,10 @@ export function Finance() {
   const [txOpen, setTxOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [fopModalOpen, setFopModalOpen] = useState(false);
+  const [fopDraft, setFopDraft] = useState<FopConfig>(() =>
+    normalizeFopConfig(userProfile.fopConfig)
+  );
   const [goalOpen, setGoalOpen] = useState(false);
   const [editingSavingsGoal, setEditingSavingsGoal] = useState<SavingsGoal | null>(null);
   const [categoryOpen, setCategoryOpen] = useState(false);
@@ -143,6 +165,9 @@ export function Finance() {
     accountId: '',
     date: toDateStr(),
     note: '',
+    goalId: '',
+    isFopIncome: false,
+    isTaxPayment: false,
   });
   const [newTxItems, setNewTxItems] = useState<TransactionItem[]>([]);
 
@@ -198,6 +223,38 @@ export function Finance() {
     });
     return map;
   }, [financeAccounts, transactions, getAccountBalance]);
+
+  const fopConfig = userProfile.fopConfig;
+  const fopEnabled = Boolean(fopConfig?.enabled);
+  const fopSummary = useMemo(
+    () => (fopEnabled ? calculateFopSummary(transactions, financeAccounts, fopConfig) : null),
+    [fopEnabled, transactions, financeAccounts, fopConfig]
+  );
+  const nextFopDeadline = useMemo(() => {
+    if (!fopEnabled) return null;
+    const todayStr = toDateStr();
+    const labels = buildFopDeadlineLabels(t, dateLocale);
+    const list = generateFopTaxDeadlines(
+      fopConfig,
+      new Date().getFullYear(),
+      labels,
+      userProfile.completedFopDeadlines || []
+    );
+    return list.find(d => !d.completed && d.date >= todayStr) || null;
+  }, [fopEnabled, fopConfig, userProfile.completedFopDeadlines, t, dateLocale]);
+  const goalTitleMap = useMemo(
+    () => new Map(strategicGoals.map(g => [g.id, g.title])),
+    [strategicGoals]
+  );
+
+  useEffect(() => {
+    if (searchParams.get('fop') === '1') {
+      setFopDraft(normalizeFopConfig(userProfile.fopConfig));
+      setFopModalOpen(true);
+      searchParams.delete('fop');
+      setSearchParams(searchParams, { replace: true });
+    }
+  }, [searchParams, setSearchParams, userProfile.fopConfig]);
 
   const groups = useMemo(
     () => ({
@@ -277,9 +334,53 @@ export function Finance() {
       accountId: '',
       date: toDateStr(),
       note: '',
+      goalId: '',
+      isFopIncome: fopEnabled,
+      isTaxPayment: false,
     });
     setNewTxItems([]);
     setTxOpen(true);
+  };
+
+  const openPayFopTaxTx = () => {
+    ensureBudgetCategory(FOP_TAX_CATEGORY, 'expense', '🧾');
+    const suggestedAmt =
+      fopSummary && fopSummary.taxReserveRemainingUah > 0
+        ? Math.round(fopSummary.taxReserveRemainingUah * 100) / 100
+        : fopSummary
+          ? Math.round(fopSummary.monthTotalTaxUah * 100) / 100
+          : 0;
+    const uahAcc = financeAccounts.find(a => a.currency === 'UAH') || financeAccounts[0];
+    setEditingTx(null);
+    setNewTx({
+      title: nextFopDeadline?.title || t('fop.taxPaymentDefaultTitle'),
+      amount: suggestedAmt > 0 ? String(suggestedAmt) : '',
+      type: 'expense',
+      category: FOP_TAX_CATEGORY,
+      currency: uahAcc?.currency || 'UAH',
+      accountId: uahAcc ? String(uahAcc.id) : '',
+      date: toDateStr(),
+      note: fopSummary ? t('fop.groupBadge', { group: fopSummary.group }) : '',
+      goalId: '',
+      isFopIncome: false,
+      isTaxPayment: true,
+    });
+    setNewTxItems([]);
+    setTxOpen(true);
+  };
+
+  const openFopModal = () => {
+    setFopDraft(normalizeFopConfig(userProfile.fopConfig));
+    setFopModalOpen(true);
+  };
+
+  const saveFopSettings = () => {
+    if (fopDraft.enabled) {
+      ensureBudgetCategory(FOP_TAX_CATEGORY, 'expense', '🧾');
+    }
+    updateUserProfile({ fopConfig: normalizeFopConfig(fopDraft) });
+    setFopModalOpen(false);
+    toast.success(t('fop.savedToast'));
   };
 
   const openEditTx = (tx: Transaction) => {
@@ -293,6 +394,9 @@ export function Finance() {
       accountId: tx.accountId ? String(tx.accountId) : '',
       date: tx.date || toDateStr(),
       note: tx.note || '',
+      goalId: tx.goalId ? String(tx.goalId) : '',
+      isFopIncome: tx.type === 'income' ? isFopTaxableIncomeTx(tx, fopConfig) : false,
+      isTaxPayment: tx.type === 'expense' ? isTaxPaymentTx(tx) : false,
     });
     setNewTxItems(tx.items ? [...tx.items] : []);
     setSelectedTx(null);
@@ -305,16 +409,29 @@ export function Finance() {
     const amount = Number(newTx.amount) || itemsSum;
     if (!newTx.title.trim() || !amount || amount <= 0) return;
     const acc = newTx.accountId ? financeAccounts.find(a => String(a.id) === newTx.accountId) : undefined;
+    const resolvedCat =
+      newTx.category ||
+      (newTx.isTaxPayment
+        ? FOP_TAX_CATEGORY
+        : newTx.type === 'income'
+          ? 'Інший дохід'
+          : 'Без категорії');
+    if (newTx.isTaxPayment || resolvedCat === FOP_TAX_CATEGORY) {
+      ensureBudgetCategory(FOP_TAX_CATEGORY, 'expense', '🧾');
+    }
     const payload = {
       title: newTx.title.trim(),
       amount: Math.round(amount * 100) / 100,
       type: newTx.type,
-      category: newTx.category || (newTx.type === 'income' ? 'Інший дохід' : 'Без категорії'),
+      category: resolvedCat,
       date: newTx.date || toDateStr(),
       currency: acc ? acc.currency : newTx.currency || 'UAH',
       accountId: acc?.id,
       items: cleanItems.length > 0 ? cleanItems : undefined,
       note: newTx.note.trim() || undefined,
+      goalId: newTx.goalId ? Number(newTx.goalId) : undefined,
+      isFopIncome: newTx.type === 'income' ? newTx.isFopIncome : undefined,
+      isTaxPayment: newTx.type === 'expense' ? newTx.isTaxPayment : undefined,
     };
     if (editingTx) {
       updateTransaction({ ...editingTx, ...payload });
@@ -324,7 +441,19 @@ export function Finance() {
       toast.success(t('finance.opSavedToast'));
     }
     setEditingTx(null);
-    setNewTx({ title: '', amount: '', type: 'expense', category: '', currency: 'UAH', accountId: '', date: toDateStr(), note: '' });
+    setNewTx({
+      title: '',
+      amount: '',
+      type: 'expense',
+      category: '',
+      currency: 'UAH',
+      accountId: '',
+      date: toDateStr(),
+      note: '',
+      goalId: '',
+      isFopIncome: false,
+      isTaxPayment: false,
+    });
     setNewTxItems([]);
     setTxOpen(false);
   };
@@ -646,6 +775,165 @@ export function Finance() {
               </div>
             </section>
 
+            {/* FOP Tax Shield */}
+            {fopEnabled && fopSummary ? (
+              <section className="rounded-[24px] border border-gray-200 bg-white p-4 shadow-xs dark:border-gray-700/70 dark:bg-gray-800">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400">
+                      <ShieldCheck size={18} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="text-sm font-bold text-gray-900 dark:text-white">{t('fop.shieldTitle')}</h3>
+                        <span className="rounded-lg bg-blue-50 px-2 py-0.5 text-[11px] font-bold text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">
+                          {t('fop.groupBadge', { group: fopSummary.group })}
+                        </span>
+                      </div>
+                      <p className="truncate text-[11px] text-gray-500 dark:text-gray-400">
+                        {nextFopDeadline
+                          ? t('fop.nextDeadlineShort', { date: nextFopDeadline.date, title: nextFopDeadline.title })
+                          : t('fop.noUpcomingDeadlines')}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => navigate('/planner')}
+                      className="flex min-h-[34px] items-center gap-1 rounded-xl border border-gray-200 px-2.5 text-[11px] font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-700/50"
+                    >
+                      <CalendarClock size={13} /> {t('fop.deadlinesBtn')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={openFopModal}
+                      className="flex min-h-[34px] items-center gap-1 rounded-xl bg-gray-100 px-2.5 text-[11px] font-bold text-gray-700 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600"
+                    >
+                      <SlidersHorizontal size={13} /> {t('fop.setupBtn')}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Annual limit bar */}
+                <div className="mb-3 rounded-2xl border border-gray-100 bg-gray-50/70 p-3 dark:border-gray-700/70 dark:bg-gray-900/40">
+                  <div className="mb-1 flex items-center justify-between text-[11px] font-semibold text-gray-500 dark:text-gray-400">
+                    <span>{t('fop.ytdLimitLabel')}</span>
+                    <span
+                      className={`font-bold tabular-nums ${
+                        fopSummary.limitStatus === 'danger'
+                          ? 'text-rose-600'
+                          : fopSummary.limitStatus === 'warning'
+                            ? 'text-amber-600'
+                            : 'text-emerald-600'
+                      }`}
+                    >
+                      {fopSummary.limitUsedPct}%
+                    </span>
+                  </div>
+                  <p className="mb-1.5 text-sm font-bold tabular-nums text-gray-900 dark:text-white">
+                    {formatMoney(fopSummary.ytdFopIncomeUah, 'UAH', language)}
+                    <span className="text-[11px] font-normal text-gray-400">
+                      {' '}/ {formatMoney(fopSummary.annualLimitUah, 'UAH', language)}
+                    </span>
+                  </p>
+                  <div className="h-2 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        fopSummary.limitStatus === 'danger'
+                          ? 'bg-rose-500'
+                          : fopSummary.limitStatus === 'warning'
+                            ? 'bg-amber-500'
+                            : 'bg-emerald-500'
+                      }`}
+                      style={{ width: `${Math.min(100, fopSummary.limitUsedPct)}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Taxes breakdown + Net spendable */}
+                <div className="mb-3 grid grid-cols-3 gap-2">
+                  <div className="rounded-xl border border-gray-100 bg-gray-50/70 p-2.5 dark:border-gray-700/70 dark:bg-gray-900/40">
+                    <p className="text-[10px] font-semibold text-gray-500">{t('fop.monthAccruedLabel')}</p>
+                    <p className="mt-0.5 text-sm font-bold tabular-nums text-gray-900 dark:text-white">
+                      {formatMoney(fopSummary.monthTotalTaxUah, 'UAH', language)}
+                    </p>
+                    <p className="text-[10px] tabular-nums text-gray-400">
+                      {t('fop.taxesSplitShort', {
+                        ep: Math.round(fopSummary.monthSingleTaxUah),
+                        vz: Math.round(fopSummary.monthMilitaryLevyUah),
+                        esv: Math.round(fopSummary.monthEsvUah),
+                      })}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-gray-100 bg-gray-50/70 p-2.5 dark:border-gray-700/70 dark:bg-gray-900/40">
+                    <p className="text-[10px] font-semibold text-gray-500">{t('fop.taxReserveDue')}</p>
+                    <p className="mt-0.5 text-sm font-bold tabular-nums text-amber-600 dark:text-amber-400">
+                      {formatMoney(fopSummary.taxReserveRemainingUah, 'UAH', language)}
+                    </p>
+                    <p className="text-[10px] tabular-nums text-gray-400">
+                      {t('fop.paidYtdShort', { amount: formatMoney(fopSummary.ytdTaxPaidUah, 'UAH', language) })}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-gray-100 bg-gray-50/70 p-2.5 dark:border-gray-700/70 dark:bg-gray-900/40">
+                    <p className="text-[10px] font-semibold text-gray-500">{t('fop.netAfterTax')}</p>
+                    <p
+                      className={`mt-0.5 text-sm font-bold tabular-nums ${
+                        fopSummary.netSpendableAfterTaxUah >= 0
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-rose-600'
+                      }`}
+                    >
+                      {formatMoney(fopSummary.netSpendableAfterTaxUah, 'UAH', language)}
+                    </p>
+                    <p className="text-[10px] tabular-nums text-gray-400">
+                      {t('fop.totalCashShort', { amount: formatMoney(fopSummary.totalCashUah, 'UAH', language) })}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={openPayFopTaxTx}
+                  className="flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-amber-600"
+                >
+                  <ShieldCheck size={15} /> {t('fop.payTaxBtn')}
+                </button>
+              </section>
+            ) : (
+              <section className="flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-gray-200 bg-white px-4 py-3 dark:border-gray-700 dark:bg-gray-800">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400">
+                    <ShieldCheck size={17} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-gray-900 dark:text-white">{t('fop.enablePromptTitle')}</p>
+                    <p className="truncate text-[11px] text-gray-500 dark:text-gray-400">{t('fop.enablePromptDesc')}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      ensureBudgetCategory(FOP_TAX_CATEGORY, 'expense', '🧾');
+                      updateUserProfile({ fopConfig: getDefaultFopConfig(3) });
+                      toast.success(t('fop.enabledToast'));
+                    }}
+                    className="min-h-[36px] rounded-xl bg-blue-600 px-3 text-xs font-bold text-white hover:bg-blue-700"
+                  >
+                    {t('fop.enableQuickBtn')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openFopModal}
+                    className="min-h-[36px] rounded-xl border border-gray-200 px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-700/50"
+                  >
+                    {t('fop.setupBtn')}
+                  </button>
+                </div>
+              </section>
+            )}
+
             {/* Accounts: cards, cash, currencies */}
             <section>
               <div className="mb-3 flex items-center justify-between gap-2">
@@ -845,6 +1133,7 @@ export function Finance() {
                             currency: a.currency,
                             balance: getAccountBalance(a.id),
                           })),
+                          fopSummary,
                         });
                         setAiFinResult(res);
                       } catch (err) {
@@ -1116,11 +1405,26 @@ export function Finance() {
                           {budgetCategories.find(category => category.name === item.category)?.emoji || (item.type === 'income' ? '💰' : '📦')}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <p className="truncate text-sm font-bold text-gray-900 dark:text-white">{item.title}</p>
                             {isInternalTransfer(item) && (
                               <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-700 dark:text-slate-300">
                                 {t('finance.txTransferBadge')}
+                              </span>
+                            )}
+                            {item.type === 'income' && fopEnabled && isFopTaxableIncomeTx(item, fopConfig) && (
+                              <span className="shrink-0 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">
+                                {t('fop.txIncomeBadge')}
+                              </span>
+                            )}
+                            {item.type === 'expense' && isTaxPaymentTx(item) && (
+                              <span className="shrink-0 rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
+                                {t('fop.txTaxBadge')}
+                              </span>
+                            )}
+                            {item.goalId && goalTitleMap.has(item.goalId) && (
+                              <span className="max-w-[140px] truncate shrink-0 rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
+                                🎯 {goalTitleMap.get(item.goalId)}
                               </span>
                             )}
                             {item.items && item.items.length > 0 && (
@@ -1134,7 +1438,7 @@ export function Finance() {
                             {acc ? ` · ${acc.icon || '💳'} ${acc.name}` : ''}
                           </p>
                         </div>
-                        <span className={`shrink-0 text-sm font-bold ${item.type === 'income' ? 'text-emerald-600' : 'text-gray-900 dark:text-white'}`}>
+                        <span className={`shrink-0 text-sm font-bold tabular-nums ${item.type === 'income' ? 'text-emerald-600' : 'text-gray-900 dark:text-white'}`}>
                           {item.type === 'income' ? '+' : '-'}{formatMoney(item.amount, cur, language)}
                         </span>
                       </button>
@@ -1165,11 +1469,28 @@ export function Finance() {
           <div className="space-y-4">
             <div className="flex items-center justify-between rounded-2xl bg-gray-50 p-4 dark:bg-gray-800">
               <div>
-                <span className={`inline-block rounded-lg px-2 py-0.5 text-[10px] font-bold uppercase ${
-                  selectedTx.type === 'income' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
-                }`}>
-                  {selectedTx.type === 'income' ? t('finance.txIncomeOp') : t('finance.txExpenseOp')}
-                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className={`inline-block rounded-lg px-2 py-0.5 text-[10px] font-bold uppercase ${
+                    selectedTx.type === 'income' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
+                  }`}>
+                    {selectedTx.type === 'income' ? t('finance.txIncomeOp') : t('finance.txExpenseOp')}
+                  </span>
+                  {selectedTx.type === 'income' && fopEnabled && isFopTaxableIncomeTx(selectedTx, fopConfig) && (
+                    <span className="rounded-lg bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">
+                      {t('fop.txIncomeBadge')}
+                    </span>
+                  )}
+                  {selectedTx.type === 'expense' && isTaxPaymentTx(selectedTx) && (
+                    <span className="rounded-lg bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
+                      {t('fop.txTaxBadge')}
+                    </span>
+                  )}
+                  {selectedTx.goalId && goalTitleMap.has(selectedTx.goalId) && (
+                    <span className="rounded-lg bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
+                      🎯 {goalTitleMap.get(selectedTx.goalId)}
+                    </span>
+                  )}
+                </div>
                 <p className="mt-1 text-xs text-gray-500">
                   {translateBuiltInCategory(selectedTx.category, t)} · {selectedTx.date}
                 </p>
@@ -1177,7 +1498,7 @@ export function Finance() {
                   <p className="text-xs font-semibold text-gray-700 dark:text-gray-300">{t('finance.merchantLabel', { name: selectedTx.merchant })}</p>
                 )}
               </div>
-              <p className={`text-xl font-black ${selectedTx.type === 'income' ? 'text-emerald-600' : 'text-gray-900 dark:text-white'}`}>
+              <p className={`text-xl font-black tabular-nums ${selectedTx.type === 'income' ? 'text-emerald-600' : 'text-gray-900 dark:text-white'}`}>
                 {selectedTx.type === 'income' ? '+' : '-'}{formatMoney(selectedTx.amount, selectedTx.currency || 'UAH', language)}
               </p>
             </div>
@@ -1321,7 +1642,14 @@ export function Finance() {
 
           <select
             value={newTx.category}
-            onChange={event => setNewTx(current => ({ ...current, category: event.target.value }))}
+            onChange={event => {
+              const val = event.target.value;
+              setNewTx(current => ({
+                ...current,
+                category: val,
+                isTaxPayment: val === FOP_TAX_CATEGORY ? true : current.isTaxPayment,
+              }));
+            }}
             className="w-full rounded-xl bg-gray-50 p-3 text-gray-900 dark:bg-gray-800 dark:text-white"
           >
             <option value="">{newTx.type === 'income' ? t('cat.Інший дохід') : t('cat.Без категорії')}</option>
@@ -1331,6 +1659,54 @@ export function Finance() {
               </option>
             ))}
           </select>
+
+          {strategicGoals.length > 0 && (
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500">
+              {t('hub.goalLinkLabel')}
+              <select
+                value={newTx.goalId}
+                onChange={e => setNewTx(c => ({ ...c, goalId: e.target.value }))}
+                className="mt-1 w-full rounded-xl bg-gray-50 p-3 text-sm font-normal text-gray-900 dark:bg-gray-800 dark:text-white"
+              >
+                <option value="">{t('hub.noGoalOption')}</option>
+                {strategicGoals.map(g => (
+                  <option key={g.id} value={String(g.id)}>
+                    🎯 {g.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          {fopEnabled && newTx.type === 'income' && (
+            <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2.5 text-xs font-semibold text-emerald-900 dark:border-emerald-900/40 dark:bg-emerald-900/15 dark:text-emerald-200">
+              <input
+                type="checkbox"
+                checked={newTx.isFopIncome}
+                onChange={e => setNewTx(c => ({ ...c, isFopIncome: e.target.checked }))}
+                className="h-4 w-4 rounded accent-emerald-600"
+              />
+              <span>{t('fop.includeInFopIncome')}</span>
+            </label>
+          )}
+
+          {fopEnabled && newTx.type === 'expense' && (
+            <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2.5 text-xs font-semibold text-amber-900 dark:border-amber-900/40 dark:bg-amber-900/15 dark:text-amber-200">
+              <input
+                type="checkbox"
+                checked={newTx.isTaxPayment}
+                onChange={e =>
+                  setNewTx(c => ({
+                    ...c,
+                    isTaxPayment: e.target.checked,
+                    category: e.target.checked ? FOP_TAX_CATEGORY : c.category,
+                  }))
+                }
+                className="h-4 w-4 rounded accent-amber-600"
+              />
+              <span>{t('fop.markAsTaxPayment')}</span>
+            </label>
+          )}
 
           {/* Optional itemized goods list */}
           <div className="space-y-2 rounded-xl border border-gray-100 bg-gray-50/60 p-2.5 dark:border-gray-700 dark:bg-gray-800/40">
@@ -1841,6 +2217,186 @@ export function Finance() {
 
       <AIAssistantModal isOpen={receiptOpen} onClose={() => setReceiptOpen(false)} initialTab="receipt" />
       <StatementImportModal isOpen={importOpen} onClose={() => setImportOpen(false)} />
+
+      {/* FOP Tax Configuration Modal */}
+      <Modal isOpen={fopModalOpen} onClose={() => setFopModalOpen(false)} title={t('fop.configModalTitle')} size="lg">
+        <div className="space-y-4">
+          <div className="flex items-center justify-between rounded-2xl border border-gray-200 bg-gray-50/70 p-3.5 dark:border-gray-700 dark:bg-gray-800/60">
+            <div>
+              <p className="text-sm font-bold text-gray-900 dark:text-white">{t('fop.enableModeLabel')}</p>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('fop.enableModeDesc')}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setFopDraft(d => ({ ...d, enabled: !d.enabled }))}
+              className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${fopDraft.enabled ? 'bg-blue-600' : 'bg-gray-300 dark:bg-gray-600'}`}
+              aria-label={t('fop.enableModeLabel')}
+            >
+              <span className={`absolute top-1 h-4 w-4 rounded-full bg-white transition-all ${fopDraft.enabled ? 'left-6' : 'left-1'}`} />
+            </button>
+          </div>
+
+          <div>
+            <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-gray-500">{t('fop.groupLabel')}</p>
+            <div className="grid grid-cols-3 gap-2">
+              {([1, 2, 3] as FopGroup[]).map(g => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => {
+                    const preset = getDefaultFopConfig(g);
+                    setFopDraft(d => ({
+                      ...preset,
+                      enabled: true,
+                      showTaxDeadlines: d.showTaxDeadlines,
+                      includeAllNonTransferIncome: d.includeAllNonTransferIncome,
+                      fxRates: d.fxRates,
+                    }));
+                  }}
+                  className={`min-h-[42px] rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
+                    fopDraft.group === g
+                      ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
+                      : 'border-gray-200 bg-gray-50 text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300'
+                  }`}
+                >
+                  {t('fop.groupBadge', { group: g })}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {fopDraft.group === 3 ? (
+              <>
+                <label className="text-xs font-bold text-gray-500">
+                  {t('fop.singleTaxPctLabel')}
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    value={fopDraft.singleTaxRatePct}
+                    onChange={e => setFopDraft(d => ({ ...d, singleTaxRatePct: Math.max(0, Number(e.target.value) || 0) }))}
+                    className="mt-1 w-full rounded-xl bg-gray-50 p-2.5 text-sm font-bold text-gray-900 dark:bg-gray-800 dark:text-white"
+                  />
+                </label>
+                <label className="text-xs font-bold text-gray-500">
+                  {t('fop.militaryPctLabel')}
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    value={fopDraft.militaryLevyPct}
+                    onChange={e => setFopDraft(d => ({ ...d, militaryLevyPct: Math.max(0, Number(e.target.value) || 0) }))}
+                    className="mt-1 w-full rounded-xl bg-gray-50 p-2.5 text-sm font-bold text-gray-900 dark:bg-gray-800 dark:text-white"
+                  />
+                </label>
+              </>
+            ) : (
+              <>
+                <label className="text-xs font-bold text-gray-500">
+                  {t('fop.fixedSingleTaxLabel')}
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    value={fopDraft.fixedMonthlySingleTaxUah}
+                    onChange={e => setFopDraft(d => ({ ...d, fixedMonthlySingleTaxUah: Math.max(0, Number(e.target.value) || 0) }))}
+                    className="mt-1 w-full rounded-xl bg-gray-50 p-2.5 text-sm font-bold text-gray-900 dark:bg-gray-800 dark:text-white"
+                  />
+                </label>
+                <label className="text-xs font-bold text-gray-500">
+                  {t('fop.fixedMilitaryLabel')}
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    value={fopDraft.fixedMonthlyMilitaryLevyUah}
+                    onChange={e => setFopDraft(d => ({ ...d, fixedMonthlyMilitaryLevyUah: Math.max(0, Number(e.target.value) || 0) }))}
+                    className="mt-1 w-full rounded-xl bg-gray-50 p-2.5 text-sm font-bold text-gray-900 dark:bg-gray-800 dark:text-white"
+                  />
+                </label>
+              </>
+            )}
+
+            <label className="text-xs font-bold text-gray-500">
+              {t('fop.monthlyEsvLabel')}
+              <input
+                type="number"
+                step="1"
+                min="0"
+                value={fopDraft.monthlyEsvUah}
+                onChange={e => setFopDraft(d => ({ ...d, monthlyEsvUah: Math.max(0, Number(e.target.value) || 0) }))}
+                className="mt-1 w-full rounded-xl bg-gray-50 p-2.5 text-sm font-bold text-gray-900 dark:bg-gray-800 dark:text-white"
+              />
+            </label>
+
+            <label className="text-xs font-bold text-gray-500">
+              {t('fop.annualLimitInputLabel')}
+              <input
+                type="number"
+                step="1000"
+                min="0"
+                value={fopDraft.annualLimitUah}
+                onChange={e => setFopDraft(d => ({ ...d, annualLimitUah: Math.max(0, Number(e.target.value) || 0) }))}
+                className="mt-1 w-full rounded-xl bg-gray-50 p-2.5 text-sm font-bold text-gray-900 dark:bg-gray-800 dark:text-white"
+              />
+            </label>
+          </div>
+
+          <div className="rounded-2xl border border-gray-100 bg-gray-50/70 p-3 dark:border-gray-700 dark:bg-gray-800/40">
+            <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-gray-500">{t('fop.fxRatesTitle')}</p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {(['USD', 'EUR', 'PLN', 'GBP'] as const).map(cur => (
+                <label key={cur} className="text-[11px] font-bold text-gray-500">
+                  {cur} → ₴
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    value={fopDraft.fxRates[cur]}
+                    onChange={e =>
+                      setFopDraft(d => ({
+                        ...d,
+                        fxRates: { ...d.fxRates, [cur]: Math.max(0.01, Number(e.target.value) || 1) },
+                      }))
+                    }
+                    className="mt-1 w-full rounded-lg bg-white px-2.5 py-2 text-xs font-bold text-gray-900 dark:bg-gray-900 dark:text-white"
+                  />
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-gray-700 dark:text-gray-200">
+              <input
+                type="checkbox"
+                checked={fopDraft.showTaxDeadlines}
+                onChange={e => setFopDraft(d => ({ ...d, showTaxDeadlines: e.target.checked }))}
+                className="h-4 w-4 rounded accent-blue-600"
+              />
+              <span>{t('fop.showDeadlinesOpt')}</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-gray-700 dark:text-gray-200">
+              <input
+                type="checkbox"
+                checked={fopDraft.includeAllNonTransferIncome}
+                onChange={e => setFopDraft(d => ({ ...d, includeAllNonTransferIncome: e.target.checked }))}
+                className="h-4 w-4 rounded accent-blue-600"
+              />
+              <span>{t('fop.includeAllIncomeOpt')}</span>
+            </label>
+          </div>
+
+          <button
+            type="button"
+            onClick={saveFopSettings}
+            className="min-h-[44px] w-full rounded-xl bg-blue-600 py-3 font-bold text-white hover:bg-blue-700"
+          >
+            {t('fop.saveConfigBtn')}
+          </button>
+        </div>
+      </Modal>
 
       <Modal isOpen={aiFinOpen} onClose={() => setAiFinOpen(false)} title={t('finance.aiBudgetModalTitle')} size="lg">
         {aiFinLoading ? (

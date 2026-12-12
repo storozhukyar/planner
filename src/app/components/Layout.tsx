@@ -4,14 +4,16 @@ import {
   ArrowLeft, CheckSquare, Repeat2, ReceiptText, Target, Settings as SettingsIcon,
   History as HistoryIcon, Trash2, Sparkles, SlidersHorizontal, MessageSquarePlus,
   Compass, CheckCircle2, Circle, Flame, ArrowDownRight, ArrowUpRight, Copy, Check,
-  Download, Snowflake, Bug, Lightbulb, MessageCircle
+  Download, Snowflake, Bug, Lightbulb, MessageCircle, Search
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Modal } from './Modal';
 import { AIAssistantModal } from './AIAssistantModal';
 import { NexosLogo } from './NexosLogo';
 import { FestiveOverlay } from './FestiveOverlay';
 import { SystemGuideModal } from './SystemGuideModal';
+import { SyncStatusBadge } from './SyncStatusBadge';
+import { CommandSearchModal } from './CommandSearchModal';
 import { HelpTip } from './HelpTip';
 import {
   CURRENCY_META,
@@ -58,6 +60,7 @@ export function Layout() {
     addStrategicGoal,
     budgetCategories,
     financeAccounts,
+    strategicGoals,
     feedbackEntries,
     addFeedback,
     toggleFeedbackResolved,
@@ -84,11 +87,23 @@ export function Layout() {
   const [createAction, setCreateAction] = useState<CreateAction>(null);
   const [aiOpen, setAiOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen(prev => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   // Quick create form state
-  const [task, setTask] = useState({ title: '', priority: 'Medium' as 'High' | 'Medium' | 'Low', time: '09:00', deadline: toDateStr(), deadlineTime: '', desc: '' });
+  const [task, setTask] = useState({ title: '', priority: 'Medium' as 'High' | 'Medium' | 'Low', time: '09:00', deadline: toDateStr(), deadlineTime: '', desc: '', goalId: '' });
   const [habit, setHabit] = useState({ name: '', icon: '⭐' });
-  const [transaction, setTransaction] = useState({ title: '', amount: '', type: 'expense' as 'income' | 'expense', category: '', currency: 'UAH' as CurrencyCode, accountId: '' });
+  const [transaction, setTransaction] = useState({ title: '', amount: '', type: 'expense' as 'income' | 'expense', category: '', currency: 'UAH' as CurrencyCode, accountId: '', goalId: '', isFopIncome: Boolean(userProfile.fopConfig?.enabled) });
   const [goal, setGoal] = useState({ title: '', deadline: '' });
   const [goalSteps, setGoalSteps] = useState<DraftStep[]>([{ title: '', deadline: '', comment: '' }]);
   const [goalTasks, setGoalTasks] = useState<DraftGoalTask[]>([{ title: '', deadline: toDateStr(), time: '09:00' }]);
@@ -156,8 +171,9 @@ export function Layout() {
         date: task.deadline || todayDate,
         deadline: task.deadline || todayDate,
         deadlineTime: task.deadlineTime || undefined,
+        goalId: task.goalId ? Number(task.goalId) : undefined,
       });
-      setTask({ title: '', priority: 'Medium', time: '09:00', deadline: todayDate, deadlineTime: '', desc: '' });
+      setTask({ title: '', priority: 'Medium', time: '09:00', deadline: todayDate, deadlineTime: '', desc: '', goalId: '' });
     } else if (createAction === 'habit' && habit.name.trim()) {
       addHabit(habit.name.trim(), habit.icon || '⭐');
       setHabit({ name: '', icon: '⭐' });
@@ -171,8 +187,10 @@ export function Layout() {
         date: todayDate,
         currency: transaction.currency || acc?.currency || 'UAH',
         accountId: acc?.id,
+        goalId: transaction.goalId ? Number(transaction.goalId) : undefined,
+        isFopIncome: transaction.type === 'income' && userProfile.fopConfig?.enabled ? transaction.isFopIncome : undefined,
       });
-      setTransaction({ title: '', amount: '', type: 'expense', category: '', currency: 'UAH', accountId: '' });
+      setTransaction({ title: '', amount: '', type: 'expense', category: '', currency: 'UAH', accountId: '', goalId: '', isFopIncome: Boolean(userProfile.fopConfig?.enabled) });
     } else if (createAction === 'goal' && goal.title.trim()) {
       const created = addStrategicGoal({
         title: goal.title.trim(),
@@ -318,9 +336,12 @@ export function Layout() {
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-gray-400 mt-0.5">
-                {isFestiveActive ? t('layout.festiveMode') : t('layout.personalOs')}
-              </p>
+              <div className="mt-0.5 flex items-center gap-1.5">
+                <p className="text-[11px] text-gray-400">
+                  {isFestiveActive ? t('layout.festiveMode') : t('layout.personalOs')}
+                </p>
+                <SyncStatusBadge compact />
+              </div>
             </div>
           </div>
           <HelpTip
@@ -345,15 +366,27 @@ export function Layout() {
           )}
         </button>
 
-        {/* Unified AI Assistant entry */}
-        <button
-          type="button"
-          onClick={() => setAiOpen(true)}
-          className="mb-5 flex min-h-[42px] w-full items-center justify-center gap-2 rounded-2xl border border-indigo-200 bg-gradient-to-r from-indigo-50 via-blue-50 to-purple-50 py-2 text-xs font-bold text-indigo-700 transition-colors hover:from-indigo-100 hover:to-purple-100 dark:border-indigo-900/50 dark:from-indigo-900/25 dark:via-blue-900/20 dark:to-purple-900/25 dark:text-indigo-300"
-        >
-          <Sparkles size={15} />
-          <span>{t('nav.ai')}</span>
-        </button>
+        {/* Unified AI Assistant & Quick Search entries */}
+        <div className="mb-5 flex gap-1.5">
+          <button
+            type="button"
+            onClick={() => setAiOpen(true)}
+            className="flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-2xl border border-indigo-200 bg-gradient-to-r from-indigo-50 via-blue-50 to-purple-50 py-2 text-xs font-bold text-indigo-700 transition-colors hover:from-indigo-100 hover:to-purple-100 dark:border-indigo-900/50 dark:from-indigo-900/25 dark:via-blue-900/20 dark:to-purple-900/25 dark:text-indigo-300"
+          >
+            <Sparkles size={15} />
+            <span>{t('nav.ai')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            title={`${t('cmdk.openBtn')} (Ctrl+K)`}
+            aria-label={t('cmdk.openBtn')}
+            className="flex min-h-[42px] items-center justify-center gap-1 rounded-2xl border border-gray-200 bg-gray-50 px-3 text-xs font-bold text-gray-600 transition-colors hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
+          >
+            <Search size={15} />
+            <span className="hidden xl:inline text-[10px] text-gray-400">⌘K</span>
+          </button>
+        </div>
 
         <nav className="flex-1 space-y-1.5 overflow-y-auto">
           {navItems.map(item => (
@@ -426,17 +459,28 @@ export function Layout() {
       <main className="flex-1 flex flex-col overflow-y-auto overflow-x-hidden pb-32 md:pb-8">
         {/* Mobile Top Utility Bar (1-tap access to AI, Guide, Notifications, History, Settings) */}
         <div className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-gray-200/60 bg-white/90 px-3.5 py-2 pt-safe backdrop-blur-xl dark:border-gray-800 dark:bg-[#18181b]/90 md:hidden">
-          <button
-            type="button"
-            onClick={() => navigate('/')}
-            className="flex items-center gap-2 min-w-0"
-          >
-            <NexosLogo size={26} />
-            <span className="text-sm font-black tracking-widest text-gray-900 dark:text-white">NEXOS</span>
-            {isFestiveActive && <Snowflake size={12} className="text-sky-500 shrink-0" />}
-          </button>
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="flex items-center gap-2 min-w-0"
+            >
+              <NexosLogo size={26} />
+              <span className="text-sm font-black tracking-widest text-gray-900 dark:text-white">NEXOS</span>
+              {isFestiveActive && <Snowflake size={12} className="text-sky-500 shrink-0" />}
+            </button>
+            <SyncStatusBadge compact />
+          </div>
 
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label={t('cmdk.openBtn')}
+              className="flex h-9 w-9 items-center justify-center rounded-xl bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+            >
+              <Search size={16} />
+            </button>
             <button
               type="button"
               onClick={() => setAiOpen(true)}
@@ -1035,6 +1079,14 @@ export function Layout() {
                 </div>
               </div>
               <textarea value={task.desc} onChange={event => setTask(current => ({ ...current, desc: event.target.value }))} placeholder={t('layout.taskDetailsPh')} className="min-h-20 w-full resize-none rounded-xl bg-gray-50 p-3 outline-none focus:ring-2 focus:ring-blue-500/20 dark:bg-gray-800" />
+              {strategicGoals.length > 0 && (
+                <select value={task.goalId} onChange={event => setTask(current => ({ ...current, goalId: event.target.value }))} className="w-full rounded-xl bg-gray-50 p-3 text-sm dark:bg-gray-800">
+                  <option value="">{t('hub.noGoalOption')}</option>
+                  {strategicGoals.map(g => (
+                    <option key={g.id} value={String(g.id)}>🎯 {g.title}</option>
+                  ))}
+                </select>
+              )}
             </>}
 
             {createAction === 'habit' && <>
@@ -1081,6 +1133,25 @@ export function Layout() {
                 <option value="">{transaction.type === 'income' ? t('layout.otherIncome') : t('layout.noCategory')}</option>
                 {budgetCategories.filter(category => (category.type || 'expense') === transaction.type).map(category => <option key={category.id} value={category.name}>{category.emoji} {translateBuiltInCategory(category.name, t)}</option>)}
               </select>
+              {strategicGoals.length > 0 && (
+                <select value={transaction.goalId} onChange={event => setTransaction(current => ({ ...current, goalId: event.target.value }))} className="w-full rounded-xl bg-gray-50 p-3 text-sm dark:bg-gray-800">
+                  <option value="">{t('hub.noGoalOption')}</option>
+                  {strategicGoals.map(g => (
+                    <option key={g.id} value={String(g.id)}>🎯 {g.title}</option>
+                  ))}
+                </select>
+              )}
+              {userProfile.fopConfig?.enabled && transaction.type === 'income' && (
+                <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs font-semibold text-emerald-900 dark:border-emerald-900/40 dark:bg-emerald-900/15 dark:text-emerald-200">
+                  <input
+                    type="checkbox"
+                    checked={transaction.isFopIncome}
+                    onChange={e => setTransaction(c => ({ ...c, isFopIncome: e.target.checked }))}
+                    className="h-4 w-4 rounded accent-emerald-600"
+                  />
+                  <span>{t('fop.includeInFopIncome')}</span>
+                </label>
+              )}
             </>}
 
             {createAction === 'goal' && <>
@@ -1200,6 +1271,7 @@ export function Layout() {
 
       <AIAssistantModal isOpen={aiOpen} onClose={() => setAiOpen(false)} initialTab="agent" />
       <SystemGuideModal isOpen={guideOpen} onClose={() => setGuideOpen(false)} />
+      <CommandSearchModal isOpen={searchOpen} onClose={() => setSearchOpen(false)} onOpenAi={() => setAiOpen(true)} />
     </div>
   );
 }

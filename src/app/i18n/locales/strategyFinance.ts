@@ -973,4 +973,192 @@ export const strategyFinanceDict: DictMap = {
   'finance.noIndicatorsYet': { uk: 'Показників ще немає', en: 'No goals added yet', pl: 'Brak celów', de: 'Noch keine Ziele', fr: 'Aucun objectif pour le moment', es: 'Sin metas aún', ja: '目標がまだありません', zh: '暂无指标' },
   'finance.changeAmtAria': { uk: 'Змінити суму', en: 'Adjust amount', pl: 'Zmień kwotę', de: 'Betrag ändern', fr: 'Modifier le montant', es: 'Ajustar monto', ja: '金額を調整', zh: '调整金额' },
   'finance.editGoalAria': { uk: 'Редагувати ціль', en: 'Edit goal', pl: 'Edytuj cel', de: 'Ziel bearbeiten', fr: 'Modifier l’objectif', es: 'Editar meta', ja: '目標を編集', zh: '编辑目标' },
+
+  // FOP Tax Shield & Freelancer Config
+  'fop.shieldTitle': {
+    uk: 'Податковий щит ФОП', en: 'FOP Tax Shield', pl: 'Tarcza podatkowa FOP', de: 'FOP-Steuerschutz',
+    fr: 'Bouclier fiscal FOP', es: 'Escudo fiscal FOP', ja: 'FOP税務シールド', zh: 'FOP 税务护盾',
+  },
+  'fop.groupBadge': {
+    uk: '{group} група', en: 'Group {group}', pl: 'Grupa {group}', de: 'Gruppe {group}',
+    fr: 'Groupe {group}', es: 'Grupo {group}', ja: '第{group}グループ', zh: '第 {group} 组',
+  },
+  'fop.nextDeadlineShort': {
+    uk: 'Найближче: {date} — {title}', en: 'Next: {date} — {title}', pl: 'Następny: {date} — {title}', de: 'Nächste: {date} — {title}',
+    fr: 'Prochain : {date} — {title}', es: 'Próximo: {date} — {title}', ja: '直近: {date} — {title}', zh: '最近期限：{date} — {title}',
+  },
+  'fop.noUpcomingDeadlines': {
+    uk: 'Усі найближчі податкові дедлайни закрито', en: 'All upcoming tax deadlines completed', pl: 'Wszystkie najbliższe terminy zamknięte', de: 'Alle anstehenden Steuerfristen erledigt',
+    fr: 'Toutes les prochaines échéances fiscales sont réglées', es: 'Todos los próximos vencimientos fiscales están al día', ja: '直近の税務期限はすべて完了しています', zh: '近期所有报税截止日均已完成',
+  },
+  'fop.deadlinesBtn': {
+    uk: 'Календар', en: 'Deadlines', pl: 'Terminy', de: 'Fristen',
+    fr: 'Échéances', es: 'Vencimientos', ja: '期限表', zh: '税务日历',
+  },
+  'fop.manageBtn': {
+    uk: 'Керувати', en: 'Manage', pl: 'Zarządzaj', de: 'Verwalten',
+    fr: 'Gérer', es: 'Gestionar', ja: '管理', zh: '管理',
+  },
+  'fop.ytdLimitLabel': {
+    uk: 'Річний ліміт ФОП', en: 'Annual FOP Limit', pl: 'Roczny limit FOP', de: 'Jahreslimit FOP',
+    fr: 'Plafond annuel FOP', es: 'Límite anual FOP', ja: '年間収入上限', zh: '年度营收限额',
+  },
+  'fop.taxReserveDue': {
+    uk: 'До сплати в податковий резерв', en: 'Tax Reserve Due', pl: 'Do zapłaty (rezerwa)', de: 'Offene Steuerrücklage',
+    fr: 'Réserve fiscale due', es: 'Reserva fiscal pendiente', ja: '要積立税額', zh: '应留存税款',
+  },
+  'fop.paidYtdShort': {
+    uk: 'Сплачено за рік: {amount}', en: 'Paid YTD: {amount}', pl: 'Zapłacono w roku: {amount}', de: 'Bezahlt lfd. Jahr: {amount}',
+    fr: 'Payé cette année : {amount}', es: 'Pagado en el año: {amount}', ja: '今年納付済: {amount}', zh: '本年已缴：{amount}',
+  },
+  'fop.netAfterTax': {
+    uk: 'Чистими після податків', en: 'Net After Taxes', pl: 'Netto po podatkach', de: 'Netto nach Steuern',
+    fr: 'Net après impôts', es: 'Neto tras impuestos', ja: '税引後純手取り', zh: '税后净余额',
+  },
+  'fop.totalCashShort': {
+    uk: 'Вільні кошти: {amount}', en: 'Available cash: {amount}', pl: 'Dostępne środki: {amount}', de: 'Verfügbar: {amount}',
+    fr: 'Trésorerie : {amount}', es: 'Efectivo total: {amount}', ja: '手元資金: {amount}', zh: '可用现金：{amount}',
+  },
+  'fop.enablePromptTitle': {
+    uk: 'Режим фрилансера та ФОП', en: 'Freelancer & FOP Mode', pl: 'Tryb freelancera i FOP', de: 'Freelancer- & FOP-Modus',
+    fr: 'Mode freelance & FOP', es: 'Modo freelancer y FOP', ja: 'フリーランス・FOPモード', zh: '自由职业者与 FOP 模式',
+  },
+  'fop.enablePromptDesc': {
+    uk: 'Автоматичний підрахунок ЄП, ВЗ, ЄСВ, контроль річного ліміту та нагадування про дедлайни.',
+    en: 'Automatic single tax, military levy & ESV calculations, annual limit tracking, and filing deadlines.',
+    pl: 'Automatyczne wyliczanie podatków FOP, kontrola limitu rocznego i kalendarz terminów.',
+    de: 'Automatische Berechnung von FOP-Steuern, Jahreslimit-Kontrolle und Fristenkalender.',
+    fr: 'Calcul automatique des impôts FOP, suivi du plafond annuel et rappels d’échéances.',
+    es: 'Cálculo automático de impuestos FOP, control de límite anual y recordatorios de plazos.',
+    ja: '単一税・軍税・社会保険の自動計算、年間上限管理、申告期限通知を有効化します。',
+    zh: '自动计算单一税、军税与社保，监控年度限额并提醒报税截止日。',
+  },
+  'fop.enabledToast': {
+    uk: 'Режим ФОП увімкнено', en: 'FOP mode enabled', pl: 'Tryb FOP włączony', de: 'FOP-Modus aktiviert',
+    fr: 'Mode FOP activé', es: 'Modo FOP activado', ja: 'FOPモードを有効化しました', zh: '已启用 FOP 模式',
+  },
+  'fop.enableQuickBtn': {
+    uk: 'Увімкнути ФОП', en: 'Enable FOP', pl: 'Włącz FOP', de: 'FOP aktivieren',
+    fr: 'Activer FOP', es: 'Activar FOP', ja: 'FOPを有効化', zh: '启用 FOP',
+  },
+  'fop.setupBtn': {
+    uk: 'Налаштувати', en: 'Configure', pl: 'Konfiguruj', de: 'Konfigurieren',
+    fr: 'Configurer', es: 'Configurar', ja: '設定', zh: '设置',
+  },
+  'fop.includeInFopIncome': {
+    uk: 'Врахувати в дохід ФОП (для ліміту й податків)', en: 'Include in FOP taxable income', pl: 'Uwzględnij w przychodzie FOP', de: 'In FOP-Einkommen einbeziehen',
+    fr: 'Inclure dans le revenu FOP', es: 'Incluir en ingresos FOP', ja: 'FOP課税対象売上に含める', zh: '计入 FOP 应税收入',
+  },
+  'fop.markAsTaxPayment': {
+    uk: 'Це сплата податку ФОП (ЄП / ВЗ / ЄСВ)', en: 'Mark as FOP tax payment', pl: 'To zapłata podatku FOP', de: 'Als FOP-Steuerzahlung markieren',
+    fr: 'Marquer comme paiement d’impôt FOP', es: 'Marcar como pago de impuesto FOP', ja: 'FOP税金納付として記録', zh: '标记为 FOP 税款缴纳',
+  },
+  'fop.txIncomeBadge': {
+    uk: 'ФОП', en: 'FOP', pl: 'FOP', de: 'FOP',
+    fr: 'FOP', es: 'FOP', ja: 'FOP', zh: 'FOP',
+  },
+  'fop.txTaxBadge': {
+    uk: '🧾 Податок', en: '🧾 Tax', pl: '🧾 Podatek', de: '🧾 Steuer',
+    fr: '🧾 Impôt', es: '🧾 Impuesto', ja: '🧾 税金', zh: '🧾 税款',
+  },
+  'fop.monthAccruedLabel': {
+    uk: 'Нараховано за місяць', en: 'Accrued this month', pl: 'Naliczono w miesiącu', de: 'Monatlich fällig',
+    fr: 'Calculé ce mois-ci', es: 'Devengado este mes', ja: '今月の発生税額', zh: '本月应计税额',
+  },
+  'fop.taxesSplitShort': {
+    uk: 'ЄП {ep} · ВЗ {vz} · ЄСВ {esv}', en: 'ST {ep} · ML {vz} · ESV {esv}', pl: 'EP {ep} · WZ {vz} · ESV {esv}', de: 'EP {ep} · WZ {vz} · ESV {esv}',
+    fr: 'IU {ep} · CM {vz} · ESV {esv}', es: 'IU {ep} · CM {vz} · ESV {esv}', ja: '単 {ep}·軍 {vz}·社 {esv}', zh: '单 {ep} · 军 {vz} · 社 {esv}',
+  },
+  'fop.payTaxBtn': {
+    uk: 'Сплатити податок в 1 клік', en: 'Pay FOP tax in 1 tap', pl: 'Zapłać podatek 1 kliknięciem', de: 'Steuer per 1-Klick zahlen',
+    fr: 'Payer l’impôt en 1 clic', es: 'Pagar impuesto en 1 clic', ja: 'ワンタップで納税を記録', zh: '一键记录缴税',
+  },
+  'fop.taxPaymentDefaultTitle': {
+    uk: 'Сплата податків ФОП (ЄП / ВЗ / ЄСВ)', en: 'FOP Tax Payment (ST / ML / ESV)', pl: 'Zapłata podatków FOP', de: 'FOP-Steuerzahlung',
+    fr: 'Paiement des impôts FOP', es: 'Pago de impuestos FOP', ja: 'FOP税金納付', zh: '缴纳 FOP 税款',
+  },
+  'fop.savedToast': {
+    uk: 'Налаштування ФОП збережено', en: 'FOP settings saved', pl: 'Zapisano ustawienia FOP', de: 'FOP-Einstellungen gespeichert',
+    fr: 'Paramètres FOP enregistrés', es: 'Configuración FOP guardada', ja: 'FOP設定を保存しました', zh: 'FOP 设置已保存',
+  },
+  'fop.configModalTitle': {
+    uk: 'Налаштування ФОП і податків', en: 'FOP & Tax Settings', pl: 'Ustawienia FOP i podatków', de: 'FOP- & Steuereinstellungen',
+    fr: 'Paramètres FOP & Impôts', es: 'Configuración FOP e Impuestos', ja: 'FOP・税金設定', zh: 'FOP 与税务设置',
+  },
+  'fop.enableModeLabel': {
+    uk: 'Увімкнути режим ФОП', en: 'Enable FOP mode', pl: 'Włącz tryb FOP', de: 'FOP-Modus aktivieren',
+    fr: 'Activer le mode FOP', es: 'Activar modo FOP', ja: 'FOPモードを有効にする', zh: '启用 FOP 模式',
+  },
+  'fop.enableModeDesc': {
+    uk: 'Показувати податковий щит, ліміт групи, чисті кошти й дедлайни звітності',
+    en: 'Show tax shield, group limit, net after tax, and reporting deadlines',
+    pl: 'Pokazuj tarczę podatkową, limit grupy, saldo netto i terminy deklaracji',
+    de: 'Steuerschutz, Gruppenlimit, Netto-Saldo und Fristen anzeigen',
+    fr: 'Afficher le bouclier fiscal, le plafond, le net après impôt et les échéances',
+    es: 'Mostrar escudo fiscal, límite de grupo, neto y plazos de declaración',
+    ja: '税務シールド、年間上限、税引後残高、申告期限を表示します',
+    zh: '显示税务护盾、组别限额、税后净额及报税期限',
+  },
+  'fop.groupLabel': {
+    uk: 'Група ФОП', en: 'FOP Group', pl: 'Grupa FOP', de: 'FOP-Gruppe',
+    fr: 'Groupe FOP', es: 'Grupo FOP', ja: 'FOPグループ', zh: 'FOP 组别',
+  },
+  'fop.singleTaxPctLabel': {
+    uk: 'Єдиний податок, %', en: 'Single Tax, %', pl: 'Podatek jednolity, %', de: 'Einheitssteuer, %',
+    fr: 'Impôt unique, %', es: 'Impuesto único, %', ja: '単一税率 (%)', zh: '单一税率 (%)',
+  },
+  'fop.militaryPctLabel': {
+    uk: 'Військовий збір, %', en: 'Military Levy, %', pl: 'Opłata wojskowa, %', de: 'Militärabgabe, %',
+    fr: 'Contribution militaire, %', es: 'Tasa militar, %', ja: '軍事税率 (%)', zh: '军税税率 (%)',
+  },
+  'fop.fixedSingleTaxLabel': {
+    uk: 'Фіксований ЄП / міс, ₴', en: 'Fixed Single Tax / mo, ₴', pl: 'Stały EP / mies., ₴', de: 'Feste EP / Mo., ₴',
+    fr: 'Impôt fixe / mois, ₴', es: 'Impuesto fijo / mes, ₴', ja: '固定単一税 / 月 (₴)', zh: '每月固定单一税 (₴)',
+  },
+  'fop.fixedMilitaryLabel': {
+    uk: 'Фіксований ВЗ / міс, ₴', en: 'Fixed Military Levy / mo, ₴', pl: 'Stała WZ / mies., ₴', de: 'Feste WZ / Mo., ₴',
+    fr: 'Contribution fixe / mois, ₴', es: 'Tasa fija / mes, ₴', ja: '固定軍事税 / 月 (₴)', zh: '每月固定军税 (₴)',
+  },
+  'fop.monthlyEsvLabel': {
+    uk: 'ЄСВ / міс, ₴', en: 'ESV / mo, ₴', pl: 'ESV / mies., ₴', de: 'ESV / Mo., ₴',
+    fr: 'ESV / mois, ₴', es: 'ESV / mes, ₴', ja: '社会保険 ESV / 月 (₴)', zh: '每月社保 ESV (₴)',
+  },
+  'fop.annualLimitInputLabel': {
+    uk: 'Річний ліміт доходу, ₴', en: 'Annual income limit, ₴', pl: 'Roczny limit przychodu, ₴', de: 'Jährliches Einkommenslimit, ₴',
+    fr: 'Plafond annuel de revenu, ₴', es: 'Límite anual de ingresos, ₴', ja: '年間売上上限 (₴)', zh: '年度收入限额 (₴)',
+  },
+  'fop.fxRatesTitle': {
+    uk: 'Курси валют для перерахунку в ₴ (ліміт і податки)',
+    en: 'FX rates to UAH (for limit & tax calculation)',
+    pl: 'Kursy walut do UAH (do limitu i podatków)',
+    de: 'Wechselkurse zu UAH (für Limit & Steuerberechnung)',
+    fr: 'Taux de change vers UAH (plafond et impôts)',
+    es: 'Tipos de cambio a UAH (para límite e impuestos)',
+    ja: 'UAH換算レート（上限・税額計算用）',
+    zh: '折算 UAH 汇率（用于计算限额与税款）',
+  },
+  'fop.showDeadlinesOpt': {
+    uk: 'Додавати податкові дедлайни у Планер та сповіщення',
+    en: 'Show FOP tax deadlines in Planner & notifications',
+    pl: 'Pokazuj terminy podatkowe w Planerze i powiadomieniach',
+    de: 'Steuerfristen im Planer & in Benachrichtigungen anzeigen',
+    fr: 'Afficher les échéances fiscales dans le Planificateur',
+    es: 'Mostrar vencimientos fiscales en Planificador y avisos',
+    ja: 'プランナーと通知にFOP税務期限を表示',
+    zh: '在日程表与通知中显示报税截止日',
+  },
+  'fop.includeAllIncomeOpt': {
+    uk: 'Вважати всі надходження (крім кешбеку/подарунків) доходом ФОП за замовчуванням',
+    en: 'Treat all non-cashback income as FOP revenue by default',
+    pl: 'Domyślnie traktuj wszystkie wpływy (poza cashbackiem) jako przychód FOP',
+    de: 'Alle regulären Einnahmen standardmäßig als FOP-Umsatz zählen',
+    fr: 'Considérer par défaut les revenus courants comme chiffre d’affaires FOP',
+    es: 'Tratar ingresos regulares como facturación FOP por defecto',
+    ja: 'キャッシュバック等を除く通常収入をデフォルトでFOP売上に計上',
+    zh: '默认将常规收入（除返现/礼金外）计入 FOP 营收',
+  },
+  'fop.saveConfigBtn': {
+    uk: 'Зберегти налаштування ФОП', en: 'Save FOP Settings', pl: 'Zapisz ustawienia FOP', de: 'FOP-Einstellungen speichern',
+    fr: 'Enregistrer les paramètres FOP', es: 'Guardar configuración FOP', ja: 'FOP設定を保存', zh: '保存 FOP 设置',
+  },
 };

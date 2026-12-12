@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import * as XLSX from 'xlsx';
 import {
   AlertCircle,
   Check,
@@ -22,6 +21,7 @@ import {
 import { useLanguage, type TranslateFn } from '../i18n/LanguageContext';
 import { translateBuiltInCategory } from '../i18n/helpers';
 import { toDateStr } from '../utils/date';
+import { FOP_TAX_CATEGORY, isFopTaxableIncomeTx, isTaxPaymentTx } from '../utils/fop';
 
 interface StatementImportModalProps {
   isOpen: boolean;
@@ -33,6 +33,11 @@ interface ParsedSheetData {
   activeSheet: string;
   headers: string[];
   rows: unknown[][];
+}
+
+interface ParsedWorkbook {
+  sheetNames: string[];
+  sheets: Record<string, unknown[][]>;
 }
 
 interface ColumnMapping {
@@ -59,6 +64,8 @@ interface ImportRow {
   externalId?: string;
   isDuplicate: boolean;
   selected: boolean;
+  isFopIncome?: boolean;
+  isTaxPayment?: boolean;
 }
 
 const CURRENCIES: CurrencyCode[] = ['UAH', 'USD', 'EUR', 'PLN', 'GBP'];
@@ -72,9 +79,11 @@ function normalizeDate(val: unknown): string {
     return `${val.getFullYear()}-${pad2(val.getMonth() + 1)}-${pad2(val.getDate())}`;
   }
   if (typeof val === 'number' && Number.isFinite(val) && val > 20000 && val < 90000) {
-    const parsed = XLSX.SSF.parse_date_code(val);
-    if (parsed && parsed.y && parsed.m && parsed.d) {
-      return `${parsed.y}-${pad2(parsed.m)}-${pad2(parsed.d)}`;
+    // Excel serial date (days since 1899-12-30) -> UTC date
+    const utcMs = Math.round((val - 25569) * 86400 * 1000);
+    const d = new Date(utcMs);
+    if (!Number.isNaN(d.getTime())) {
+      return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
     }
   }
   const s = String(val ?? '').trim();
@@ -169,6 +178,9 @@ function guessCategory(title: string, rawCategory: string, type: 'income' | 'exp
     if (/кешбек|cashback|відсотк|депозит|дивіденд/.test(q)) return 'Інвестиції';
     return 'Інший дохід';
   }
+  if (type === 'expense' && /єсв|єдиний податок|військовий збір|податок|дпс|казначейств|tax service|unified tax/.test(q)) {
+    return FOP_TAX_CATEGORY;
+  }
   if (/сільпо|атб|фора|новус|варус|ашан|metro|продукт|супермаркет|кафе|кав|coffee|food|restaurant|glovo|bolt food|мак|kfc/.test(q)) {
     return 'Продукти';
   }
@@ -249,10 +261,72 @@ function autoGuessMapping(headers: string[]): ColumnMapping {
   };
 }
 
-function extractSheetRows(wb: XLSX.WorkBook, sheetName: string, t: TranslateFn): { headers: string[]; rows: unknown[][] } {
-  const sheet = wb.Sheets[sheetName];
-  if (!sheet) return { headers: [], rows: [] };
-  const rawMatrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: true, defval: '' });
+function parseDelimitedText(text: string, delimiter: string): unknown[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          cell += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        cell += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === delimiter) {
+      row.push(cell);
+      cell = '';
+    } else if (ch === '\r') {
+      if (text[i + 1] === '\n') i += 1;
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = '';
+    } else if (ch === '\n') {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+  if (cell.length > 0 || row.length > 0) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows;
+}
+
+function unwrapExcelCellValue(raw: unknown): unknown {
+  if (raw === null || raw === undefined) return '';
+  if (raw instanceof Date) return raw;
+  if (typeof raw === 'object') {
+    const obj = raw as Record<string, unknown>;
+    if ('result' in obj && obj.result !== undefined) return unwrapExcelCellValue(obj.result);
+    if ('text' in obj && typeof obj.text === 'string') return obj.text;
+    if ('richText' in obj && Array.isArray(obj.richText)) {
+      return obj.richText
+        .map(part => (part && typeof part === 'object' && 'text' in part ? String((part as { text?: unknown }).text ?? '') : ''))
+        .join('');
+    }
+    if ('error' in obj) return '';
+  }
+  return raw;
+}
+
+function extractSheetRows(wb: ParsedWorkbook, sheetName: string, t: TranslateFn): { headers: string[]; rows: unknown[][] } {
+  const rawMatrix = wb.sheets[sheetName];
+  if (!rawMatrix) return { headers: [], rows: [] };
   const cleaned = rawMatrix.filter(r => Array.isArray(r) && r.some(c => String(c ?? '').trim() !== ''));
   if (cleaned.length === 0) return { headers: [], rows: [] };
 
@@ -282,12 +356,16 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
     financeAccounts,
     getAccountBalance,
     updateFinanceAccount,
+    strategicGoals,
+    userProfile,
   } = useAppContext();
   const { language, t } = useLanguage();
+  const fopConfig = userProfile.fopConfig;
+  const fopEnabled = Boolean(fopConfig?.enabled);
 
   const [fileName, setFileName] = useState('');
   const [parseError, setParseError] = useState('');
-  const [workbook, setWorkbook] = useState<XLSX.WorkBook | null>(null);
+  const [workbook, setWorkbook] = useState<ParsedWorkbook | null>(null);
   const [sheetData, setSheetData] = useState<ParsedSheetData | null>(null);
   const [mapping, setMapping] = useState<ColumnMapping>({
     dateCol: -1,
@@ -304,13 +382,16 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
   const [targetAccountId, setTargetAccountId] = useState<string>(() =>
     financeAccounts[0] ? String(financeAccounts[0].id) : ''
   );
+  const [targetGoalId, setTargetGoalId] = useState<string>('');
   const [fallbackCurrency, setFallbackCurrency] = useState<CurrencyCode>(() =>
     financeAccounts[0]?.currency || 'UAH'
   );
   const [skipDuplicates, setSkipDuplicates] = useState(true);
   const [autoCreateCategories, setAutoCreateCategories] = useState(true);
   const [closingBalanceInput, setClosingBalanceInput] = useState('');
-  const [rowOverrides, setRowOverrides] = useState<Record<number, { selected?: boolean; type?: 'income' | 'expense'; category?: string }>>({});
+  const [rowOverrides, setRowOverrides] = useState<
+    Record<number, { selected?: boolean; type?: 'income' | 'expense'; category?: string; isFopIncome?: boolean; isTaxPayment?: boolean }>
+  >({});
 
   const resetState = () => {
     setFileName('');
@@ -319,6 +400,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
     setSheetData(null);
     setRowOverrides({});
     setClosingBalanceInput('');
+    setTargetGoalId('');
   };
 
   const handleClose = () => {
@@ -326,14 +408,14 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
     onClose();
   };
 
-  const applySheet = (wb: XLSX.WorkBook, sheetName: string) => {
+  const applySheet = (wb: ParsedWorkbook, sheetName: string) => {
     const { headers, rows } = extractSheetRows(wb, sheetName, t);
     if (headers.length === 0 || rows.length === 0) {
       setParseError(t('stmt.errNoRowsSheet'));
       setSheetData(null);
       return;
     }
-    setSheetData({ sheetNames: wb.SheetNames, activeSheet: sheetName, headers, rows });
+    setSheetData({ sheetNames: wb.sheetNames, activeSheet: sheetName, headers, rows });
     setMapping(autoGuessMapping(headers));
     setRowOverrides({});
     setParseError('');
@@ -364,9 +446,11 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
           return;
         }
         const keys = Array.from(new Set(arr.flatMap(obj => (obj && typeof obj === 'object' ? Object.keys(obj) : []))));
-        const ws = XLSX.utils.json_to_sheet(arr, { header: keys });
-        const wb = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(wb, ws, 'JSON');
+        const matrix: unknown[][] = [
+          keys,
+          ...arr.map(obj => keys.map(k => (obj && typeof obj === 'object' ? obj[k] : ''))),
+        ];
+        const wb: ParsedWorkbook = { sheetNames: ['JSON'], sheets: { JSON: matrix } };
         setWorkbook(wb);
         applySheet(wb, 'JSON');
         return;
@@ -379,20 +463,46 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
         const commaCount = (firstSample.match(/,/g) || []).length;
         const tabCount = (firstSample.match(/\t/g) || []).length;
         const fs = tabCount > semiCount && tabCount > commaCount ? '\t' : semiCount > commaCount ? ';' : ',';
-        const wb = XLSX.read(rawText, { type: 'string', FS: fs, raw: false });
+        const matrix = parseDelimitedText(rawText, fs);
+        const wb: ParsedWorkbook = { sheetNames: ['CSV'], sheets: { CSV: matrix } };
         setWorkbook(wb);
-        applySheet(wb, wb.SheetNames[0]);
+        applySheet(wb, 'CSV');
         return;
       }
 
       const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: 'array', cellDates: true });
-      if (!wb.SheetNames.length) {
+      const head = new Uint8Array(buf.slice(0, 4));
+      if (head[0] === 0xd0 && head[1] === 0xcf && head[2] === 0x11 && head[3] === 0xe0) {
+        setParseError(t('stmt.errLegacyXls'));
+        return;
+      }
+
+      const ExcelJS = await import('exceljs');
+      const excelWb = new ExcelJS.Workbook();
+      await excelWb.xlsx.load(buf);
+
+      const sheetNames: string[] = [];
+      const sheets: Record<string, unknown[][]> = {};
+      excelWb.worksheets.forEach(ws => {
+        const name = ws.name || `Sheet ${sheetNames.length + 1}`;
+        sheetNames.push(name);
+        const rows: unknown[][] = [];
+        ws.eachRow({ includeEmpty: false }, row => {
+          const vals = row.values;
+          if (Array.isArray(vals)) {
+            rows.push(vals.slice(1).map(unwrapExcelCellValue));
+          }
+        });
+        sheets[name] = rows;
+      });
+
+      if (!sheetNames.length) {
         setParseError(t('stmt.errEmptySheet'));
         return;
       }
+      const wb: ParsedWorkbook = { sheetNames, sheets };
       setWorkbook(wb);
-      applySheet(wb, wb.SheetNames[0]);
+      applySheet(wb, wb.sheetNames[0]);
     } catch (err) {
       setParseError(
         err instanceof Error ? t('stmt.errParseFile', { msg: err.message }) : t('stmt.errNoValidRows')
@@ -458,6 +568,16 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
       const override = rowOverrides[idx];
       const finalType = override?.type ?? type;
       const category = override?.category ?? guessCategory(title, rawCat, finalType);
+      const parsedGoalId = targetGoalId ? Number(targetGoalId) : undefined;
+      const autoTaxPayment =
+        finalType === 'expense' &&
+        isTaxPaymentTx({ type: finalType, category, title });
+      const isTaxPayment = override?.isTaxPayment ?? autoTaxPayment;
+      const autoFopIncome =
+        fopEnabled &&
+        finalType === 'income' &&
+        isFopTaxableIncomeTx({ type: finalType, category, goalId: parsedGoalId }, fopConfig);
+      const isFopIncome = override?.isFopIncome ?? autoFopIncome;
 
       const isDupByExt = Boolean(externalId && existingDuplicateKeys.extIds.has(externalId));
       const isDupByKey = existingDuplicateKeys.keys.has(txDuplicateKey(date, finalType, amount, title));
@@ -473,16 +593,18 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
         amount: Math.round(amount * 100) / 100,
         type: finalType,
         currency,
-        category,
+        category: isTaxPayment && finalType === 'expense' && category === 'Інші витрати' ? FOP_TAX_CATEGORY : category,
         note,
         externalId,
         isDuplicate,
         selected,
+        isFopIncome: finalType === 'income' ? isFopIncome : undefined,
+        isTaxPayment: finalType === 'expense' ? isTaxPayment : undefined,
       });
     });
 
     return out;
-  }, [sheetData, mapping, targetAccount, fallbackCurrency, rowOverrides, existingDuplicateKeys, skipDuplicates, t]);
+  }, [sheetData, mapping, targetAccount, fallbackCurrency, rowOverrides, existingDuplicateKeys, skipDuplicates, targetGoalId, fopEnabled, fopConfig, t]);
 
   const selectedRows = useMemo(() => parsedRows.filter(r => r.selected), [parsedRows]);
   const duplicateCount = useMemo(() => parsedRows.filter(r => r.isDuplicate).length, [parsedRows]);
@@ -541,6 +663,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
       });
     }
 
+    const parsedGoalId = targetGoalId ? Number(targetGoalId) : undefined;
     selectedRows.forEach(r => {
       const accountMatch = targetAccount && r.currency === targetAccount.currency ? targetAccount.id : undefined;
       const importTag = t('stmt.importNotePrefix', { file: fileName });
@@ -554,6 +677,9 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
         accountId: accountMatch,
         note: r.note ? `${r.note} (${importTag})` : importTag,
         externalId: r.externalId,
+        goalId: parsedGoalId,
+        isFopIncome: r.type === 'income' ? r.isFopIncome : undefined,
+        isTaxPayment: r.type === 'expense' ? r.isTaxPayment : undefined,
       });
     });
 
@@ -623,8 +749,8 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
               </label>
             )}
 
-            {/* Target account & default currency */}
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {/* Target account, default currency, and optional project link */}
+            <div className={`grid grid-cols-1 gap-2.5 ${strategicGoals.length > 0 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
               <label className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
                 {t('stmt.targetAccount')}
                 <select
@@ -659,6 +785,24 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                   ))}
                 </select>
               </label>
+
+              {strategicGoals.length > 0 && (
+                <label className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                  {t('hub.goalLinkLabel')}
+                  <select
+                    value={targetGoalId}
+                    onChange={e => setTargetGoalId(e.target.value)}
+                    className="mt-1 w-full rounded-xl bg-gray-50 p-2.5 text-xs font-semibold text-gray-900 dark:bg-gray-800 dark:text-white"
+                  >
+                    <option value="">{t('hub.noGoalOption')}</option>
+                    {strategicGoals.map(g => (
+                      <option key={g.id} value={String(g.id)}>
+                        🎯 {g.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
 
             {/* Column mapping */}
@@ -821,6 +965,46 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                         </p>
                       </div>
 
+                      {fopEnabled && r.type === 'income' && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRowOverrides(prev => ({
+                              ...prev,
+                              [r.rowIndex]: { ...prev[r.rowIndex], isFopIncome: !r.isFopIncome },
+                            }))
+                          }
+                          className={`shrink-0 rounded-md px-1.5 py-1 text-[10px] font-bold transition-colors ${
+                            r.isFopIncome
+                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
+                              : 'bg-gray-100 text-gray-400 dark:bg-gray-700 dark:text-gray-400'
+                          }`}
+                          title={t('fop.includeInFopIncome')}
+                        >
+                          {t('fop.txIncomeBadge')}
+                        </button>
+                      )}
+
+                      {fopEnabled && r.type === 'expense' && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRowOverrides(prev => ({
+                              ...prev,
+                              [r.rowIndex]: { ...prev[r.rowIndex], isTaxPayment: !r.isTaxPayment },
+                            }))
+                          }
+                          className={`shrink-0 rounded-md px-1.5 py-1 text-[10px] font-bold transition-colors ${
+                            r.isTaxPayment
+                              ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'
+                              : 'bg-gray-100 text-gray-400 dark:bg-gray-700 dark:text-gray-400'
+                          }`}
+                          title={t('fop.markAsTaxPayment')}
+                        >
+                          🧾
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={() =>
@@ -832,7 +1016,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                             },
                           }))
                         }
-                        className={`shrink-0 rounded-lg px-2 py-1 text-[11px] font-bold ${
+                        className={`shrink-0 rounded-lg px-2 py-1 text-[11px] font-bold tabular-nums ${
                           r.type === 'income'
                             ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
                             : 'bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300'

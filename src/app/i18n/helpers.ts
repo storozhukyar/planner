@@ -50,9 +50,12 @@ export function translateRiskIndicator(
   };
 }
 
+import type { FopDeadlineLabels } from '../utils/fop';
+
 export function getLocalizedDateUnits(locale: Locale): {
   weekdaysMonSun: string[];
   monthsShort: string[];
+  monthsFull: string[];
 } {
   // 2024-01-01 was a Monday
   const monday = startOfWeek(new Date(2024, 0, 1), { weekStartsOn: 1 });
@@ -67,5 +70,27 @@ export function getLocalizedDateUnits(locale: Locale): {
     return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
   });
 
-  return { weekdaysMonSun, monthsShort };
+  const monthsFull = Array.from({ length: 12 }, (_, m) => {
+    const raw = format(new Date(2024, m, 1), 'LLLL', { locale });
+    return raw.charAt(0).toUpperCase() + raw.slice(1);
+  });
+
+  return { weekdaysMonSun, monthsShort, monthsFull };
+}
+
+export function buildFopDeadlineLabels(t: TranslateFn, locale: Locale): FopDeadlineLabels {
+  const units = getLocalizedDateUnits(locale);
+  return {
+    epVzMonthlyTitle: monthLabel => t('fop.dlEpVzMonthlyTitle', { month: monthLabel }),
+    epVzMonthlyDesc: amountLabel => t('fop.dlEpVzMonthlyDesc', { amount: amountLabel }),
+    annualDeclTitle: prevYear => t('fop.dlAnnualDeclTitle', { year: prevYear }),
+    annualDeclDesc: t('fop.dlAnnualDeclDesc'),
+    qDeclTitle: quarterLabel => t('fop.dlQDeclTitle', { quarter: quarterLabel }),
+    qDeclDesc: t('fop.dlQDeclDesc'),
+    qTaxTitle: quarterLabel => t('fop.dlQTaxTitle', { quarter: quarterLabel }),
+    qTaxDesc: rateLabel => t('fop.dlQTaxDesc', { rate: rateLabel }),
+    qEsvTitle: quarterLabel => t('fop.dlQEsvTitle', { quarter: quarterLabel }),
+    qEsvDesc: amountLabel => t('fop.dlQEsvDesc', { amount: amountLabel }),
+    monthNames: units.monthsFull,
+  };
 }

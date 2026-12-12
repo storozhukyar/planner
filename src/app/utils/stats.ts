@@ -1,5 +1,6 @@
 import { addDays, endOfMonth, startOfMonth, startOfWeek, subMonths, type Locale } from 'date-fns';
-import { isInternalTransfer, type Habit, type SavingsGoal, type Task, type Transaction } from '../context/AppContext';
+import type { Habit, SavingsGoal, Task, Transaction } from '../context/AppContext';
+import { isInternalTransfer } from './domainHelpers';
 import { toDateStr } from './date';
 import { getDateLocale } from '../i18n/LanguageContext';
 import { getLocalizedDateUnits } from '../i18n/helpers';

@@ -1,8 +1,11 @@
 import express from 'express';
-import type { Request, Response } from 'express';
+import type { Request, Response, NextFunction } from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, type GenerateContentParameters, type GenerateContentResponse } from '@google/genai';
+import { Type } from '@google/genai';
+import { getApp, getApps, initializeApp } from 'firebase-admin/app';
+import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 
 try {
   process.loadEnvFile?.();
@@ -11,7 +14,18 @@ try {
 }
 
 const PORT = Number(process.env.PORT) || 3000;
-const MODEL_NAME = process.env.GEMINI_MODEL?.trim() || 'gemini-4-hydrogen';
+const PRIMARY_MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-4-hydrogen';
+const FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL?.trim() || 'gemini-3.5-flash-lite';
+const FIREBASE_PROJECT_ID = (
+  process.env.FIREBASE_PROJECT_ID?.trim() ||
+  process.env.VITE_FIREBASE_PROJECT_ID?.trim() ||
+  ''
+);
+const FIREBASE_DATABASE_ID = process.env.FIREBASE_DATABASE_ID?.trim() || '(default)';
+const ALLOWED_EMAILS = (process.env.ALLOWED_EMAILS || '')
+  .split(',')
+  .map(e => e.trim().toLowerCase())
+  .filter(Boolean);
 
 type AIStyle =
   | 'friendly'
@@ -276,9 +290,146 @@ function handleAiError(res: Response, err: unknown, lang: LangCode = 'uk') {
   });
 }
 
+const fbAdminApp = FIREBASE_PROJECT_ID
+  ? (getApps().length ? getApp() : initializeApp({ projectId: FIREBASE_PROJECT_ID }))
+  : null;
+
+const allowedEmailCache = new Map<string, { allowed: boolean; expiresAt: number }>();
+const ALLOWED_CACHE_TTL_MS = 5 * 60 * 1000;
+
+async function isEmailAllowed(email: string, idToken: string): Promise<boolean> {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return false;
+  if (ALLOWED_EMAILS.length > 0) {
+    return ALLOWED_EMAILS.includes(normalized);
+  }
+  if (!FIREBASE_PROJECT_ID) return false;
+
+  const cached = allowedEmailCache.get(normalized);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.allowed;
+  }
+
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/allowed/${encodeURIComponent(normalized)}`;
+    const resp = await fetch(url, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${idToken}` },
+    });
+    const ok = resp.ok;
+    allowedEmailCache.set(normalized, { allowed: ok, expiresAt: Date.now() + ALLOWED_CACHE_TTL_MS });
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+const RATE_WINDOW_MS = 60_000;
+const RATE_MAX_REQUESTS = Math.max(5, Number(process.env.AI_RATE_LIMIT_PER_MIN) || 30);
+
+function checkRateLimit(key: string): { ok: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  if (rateBuckets.size > 5000) {
+    for (const [k, v] of rateBuckets.entries()) {
+      if (v.resetAt <= now) rateBuckets.delete(k);
+    }
+  }
+  const entry = rateBuckets.get(key);
+  if (!entry || entry.resetAt <= now) {
+    rateBuckets.set(key, { count: 1, resetAt: now + RATE_WINDOW_MS });
+    return { ok: true, retryAfterSec: 0 };
+  }
+  if (entry.count >= RATE_MAX_REQUESTS) {
+    return { ok: false, retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)) };
+  }
+  entry.count += 1;
+  return { ok: true, retryAfterSec: 0 };
+}
+
+interface AuthedRequest extends Request {
+  authUid?: string;
+  authEmail?: string;
+}
+
+async function requireAiAuth(req: AuthedRequest, res: Response, next: NextFunction) {
+  const lang = normalizeLang((req.body as { language?: unknown } | undefined)?.language);
+  const dict = SERVER_ERRORS[lang];
+
+  if (!fbAdminApp) {
+    if (process.env.NODE_ENV !== 'production' || process.env.ALLOW_UNAUTH_LOCAL_DEV === 'true') {
+      return next();
+    }
+    return res.status(503).json({
+      error: `${dict.invalidKey} (FIREBASE_PROJECT_ID not configured on server)`,
+    });
+  }
+
+  const authHeader = req.headers.authorization || '';
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  const idToken = match?.[1]?.trim();
+  if (!idToken) {
+    return res.status(401).json({ error: 'Authentication required' });
+  }
+
+  try {
+    const decoded = await getAdminAuth(fbAdminApp).verifyIdToken(idToken);
+    const email = (decoded.email || '').trim().toLowerCase();
+    if (!email || !decoded.email_verified) {
+      return res.status(403).json({ error: 'Verified email required' });
+    }
+    const allowed = await isEmailAllowed(email, idToken);
+    if (!allowed) {
+      return res.status(403).json({ error: 'Account is not in allowed list' });
+    }
+    req.authUid = decoded.uid;
+    req.authEmail = email;
+    return next();
+  } catch {
+    return res.status(401).json({ error: 'Invalid or expired authentication token' });
+  }
+}
+
+function aiRateLimiter(req: AuthedRequest, res: Response, next: NextFunction) {
+  const lang = normalizeLang((req.body as { language?: unknown } | undefined)?.language);
+  const key = req.authUid || req.ip || 'anonymous';
+  const result = checkRateLimit(key);
+  if (!result.ok) {
+    res.setHeader('Retry-After', String(result.retryAfterSec));
+    return res.status(429).json({ error: SERVER_ERRORS[lang].quotaExceeded });
+  }
+  return next();
+}
+
+async function generateWithFallback(
+  ai: GoogleGenAI,
+  params: Omit<GenerateContentParameters, 'model'>
+): Promise<GenerateContentResponse> {
+  try {
+    return await ai.models.generateContent({
+      ...params,
+      model: PRIMARY_MODEL,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const isModelMissing =
+      (msg.includes('NOT_FOUND') || msg.includes('404') || msg.toLowerCase().includes('not found')) &&
+      Boolean(FALLBACK_MODEL) &&
+      FALLBACK_MODEL !== PRIMARY_MODEL;
+    if (!isModelMissing) {
+      throw err;
+    }
+    return await ai.models.generateContent({
+      ...params,
+      model: FALLBACK_MODEL,
+    });
+  }
+}
+
 async function createApp() {
   const app = express();
-  app.use(express.json({ limit: '12mb' }));
+  app.set('trust proxy', 1);
+  app.use(express.json({ limit: '5mb' }));
 
   const allowedOrigins = (process.env.ALLOWED_ORIGINS || '')
     .split(',')
@@ -287,14 +438,24 @@ async function createApp() {
 
   app.use('/api', (req: Request, res: Response, next) => {
     const origin = req.headers.origin;
-    if (origin && (allowedOrigins.length === 0 || allowedOrigins.includes(origin))) {
+    const host = req.get('host');
+    const isSameOrigin = Boolean(
+      origin &&
+      host &&
+      (origin === `https://${host}` || origin === `http://${host}`)
+    );
+    const isLocalOrigin = Boolean(
+      origin &&
+      process.env.NODE_ENV !== 'production' &&
+      /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)
+    );
+
+    if (origin && (allowedOrigins.includes(origin) || isSameOrigin || isLocalOrigin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
-    } else if (allowedOrigins.length === 0) {
-      res.setHeader('Access-Control-Allow-Origin', '*');
     }
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
     if (req.method === 'OPTIONS') {
       return res.sendStatus(204);
     }
@@ -302,8 +463,15 @@ async function createApp() {
   });
 
   app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ ok: true, aiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()) });
+    res.json({
+      ok: true,
+      aiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      authEnforced: Boolean(fbAdminApp),
+      primaryModel: PRIMARY_MODEL,
+    });
   });
+
+  app.use('/api/ai', requireAiAuth, aiRateLimiter);
 
   // 1. Парсер природної мови / голосу
   app.post('/api/ai/parse', async (req: Request, res: Response) => {
@@ -329,8 +497,7 @@ async function createApp() {
         ? ` Recent user notes for context: ${JSON.stringify(notesContext.slice(0, 5))}.`
         : '';
 
-      const response = await ai.models.generateContent({
-        model: MODEL_NAME,
+      const response = await generateWithFallback(ai, {
         contents: text.trim(),
         config: {
           systemInstruction:
@@ -492,8 +659,7 @@ async function createApp() {
         `If none fits well, propose a new concise category in ${LANG_NAMES[lang]}, set isNewCategory=true, pick a categoryEmoji, and suggest a monthly limit (suggestedCategoryLimit). If an existing category fits, return its exact name from the list above and isNewCategory=false. ` +
         `All text descriptions, title, note, and any new category name MUST be written in ${LANG_NAMES[lang]}.`;
 
-      const response = await ai.models.generateContent({
-        model: MODEL_NAME,
+      const response = await generateWithFallback(ai, {
         contents: {
           parts: [
             { inlineData: { data: base64Data, mimeType } },
@@ -568,8 +734,7 @@ async function createApp() {
         `For financial items, match against expense categories [${expenseCats.join(', ')}] and income categories [${incomeCats.join(', ')}]; if none fits, propose a new one in ${LANG_NAMES[lang]} and set isNewCategory=true. ` +
         `Return empty arrays [] for categories with no items. All generated descriptions, summaries, and extracted titles MUST be in ${LANG_NAMES[lang]}.`;
 
-      const response = await ai.models.generateContent({
-        model: MODEL_NAME,
+      const response = await generateWithFallback(ai, {
         contents: {
           parts: [
             { inlineData: { data: base64Data, mimeType } },
@@ -691,14 +856,13 @@ async function createApp() {
 
       const ai = getAiClient(lang);
 
-      const response = await ai.models.generateContent({
-        model: MODEL_NAME,
+      const response = await generateWithFallback(ai, {
         contents: JSON.stringify(summary),
         config: {
           systemInstruction:
             `${getStyleDirective(aiStyle, lang)} ` +
             'You are a senior personal productivity and finance analyst in NEXOS. ' +
-            'Analyze the user metrics including historicalComparison, daily summary notes, notebook notes, Pomodoro focus logs, multi-currency accounts, and strategic goals. ' +
+            'Analyze the user metrics including historicalComparison, daily summary notes, notebook notes, Pomodoro focus logs, multi-currency accounts, projectUnitEconomics (Goal -> Tasks -> Focus Hours -> Net Money -> UAH/hour), fopSummary (Ukrainian FOP tax group, annual limit %, tax reserve due, net cash after taxes when enabled), and strategic goals. ' +
             'Provide: (1) healthScore and executiveSummary, (2) criticalPoints, (3) budgetOptimizations, (4) planningImprovements, (5) actionPlan7Days, (6) deep historicalAnalysis comparing current vs previous period, (7) practical systemProposals, and (8) strategicDirections with horizon, rationale, and actions. ' +
             `Base every insight strictly on provided numbers without inventing figures. Write all response text in ${LANG_NAMES[lang]}.`,
           responseMimeType: 'application/json',
@@ -852,8 +1016,7 @@ async function createApp() {
         `Propose 3 distinct strategic approaches to achieve this goal (e.g., Intensive Sprint, Balanced Rhythm, Steady Sustainable), each containing: approach name, brief summary, pace, 3-4 concrete steps (no duplicates), 3-4 actionable planner tasks, 1 supportive suggestedHabit, and if relevant 1 suggestedFinanceGoal (target in UAH if financial, else target=0). ` +
         `Also populate top-level steps and tasks from the best recommended approach. Write ALL generated text strictly in ${LANG_NAMES[lang]}.`;
 
-      const response = await ai.models.generateContent({
-        model: MODEL_NAME,
+      const response = await generateWithFallback(ai, {
         contents: prompt,
         config: {
           systemInstruction: getStyleDirective(aiStyle, lang),
@@ -975,8 +1138,7 @@ async function createApp() {
 
       const ai = getAiClient(lang);
 
-      const response = await ai.models.generateContent({
-        model: MODEL_NAME,
+      const response = await generateWithFallback(ai, {
         contents:
           `Analyze the schedule for ${dateStr} considering active goals and recent user notes/day summaries. Identify overload risks, open slots, and suggest concrete advice, tasks, and focus event blocks strictly in ${LANG_NAMES[lang]}:\n` +
           JSON.stringify(payload),
@@ -1042,10 +1204,9 @@ async function createApp() {
 
       const ai = getAiClient(lang);
 
-      const response = await ai.models.generateContent({
-        model: MODEL_NAME,
+      const response = await generateWithFallback(ai, {
         contents:
-          `Analyze the user's finances (including cards, cash, currencies, and categories). Suggest spending plan improvements, reserves, and exact updated monthly limits for expense categories (use the exact categoryId from the input data). Write all explanations, summary, tips, and reasons in ${LANG_NAMES[lang]}:\n` +
+          `Analyze the user's finances (including cards, cash, currencies, categories, and if present fopSummary with Ukrainian FOP group tax reserve & annual limit usage). Suggest spending plan improvements, tax/cash reserves, and exact updated monthly limits for expense categories (use the exact categoryId from the input data). Write all explanations, summary, tips, and reasons in ${LANG_NAMES[lang]}:\n` +
           JSON.stringify(params),
         config: {
           systemInstruction: getStyleDirective(aiStyle, lang),
@@ -1101,8 +1262,7 @@ async function createApp() {
 
       const ai = getAiClient(lang);
 
-      const response = await ai.models.generateContent({
-        model: MODEL_NAME,
+      const response = await generateWithFallback(ai, {
         contents:
           `Summarize the day's results for ${dateStr} based strictly on real user data (tasks, Pomodoro focus sessions, habits, expenses/income, events, notes). Do not invent facts. Write a clear, actionable daily summary note in ${LANG_NAMES[lang]}:\n` +
           JSON.stringify(daySnapshot),

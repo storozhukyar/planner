@@ -9,6 +9,34 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/allowed/$(request.auth.token.email.lower()));
     }
 
+    function isValidPayload(maxBytes) {
+      return request.resource.data.keys().hasOnly(['json', 'updatedAt'])
+        && request.resource.data.json is string
+        && request.resource.data.json.size() < maxBytes;
+    }
+
+    function isSmallConfigKey(key) {
+      return key in ['ui', 'analytics-config', 'notif-prefs', 'pomodoro-settings'];
+    }
+
+    function isStandardDataKey(key) {
+      return key in [
+        'tasks',
+        'habits',
+        'transactions',
+        'goals',
+        'strategic-goals',
+        'budget-categories',
+        'activity',
+        'notifications',
+        'calendar-events',
+        'accounts',
+        'pomodoro-logs',
+        'day-notes',
+        'feedback'
+      ] || key.matches('^transactions-[0-9]{4}-[0-9]{2}$') || key == 'transactions-unknown';
+    }
+
     // Список дозволених: кожен може перевірити лише власну пошту. Змінювати список можна тільки в консолі Firebase.
     match /allowed/{email} {
       allow get: if request.auth != null
@@ -16,12 +44,14 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
-    // Дані користувача: лише власник і лише якщо він у списку
+    // Дані користувача: лише власник, лише у списку allowed, і лише дозволені ключі з обмеженням розміру
     match /users/{uid}/store/{key} {
       allow read: if allowed() && request.auth.uid == uid;
-      allow write: if allowed() && request.auth.uid == uid
-        && request.resource.data.json is string
-        && request.resource.data.json.size() < 900000;
+      allow write: if allowed() && request.auth.uid == uid && (
+        (key == 'profile' && isValidPayload(350000)) ||
+        (isSmallConfigKey(key) && isValidPayload(60000)) ||
+        (isStandardDataKey(key) && isValidPayload(900000))
+      );
     }
 
     // Усе інше заборонено

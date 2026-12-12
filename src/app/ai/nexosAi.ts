@@ -16,8 +16,10 @@ import {
   type TransactionItem,
   type UserProfile,
 } from '../context/AppContext';
+import { auth } from '../firebase';
 import { getStoredLanguage, getTranslation } from '../i18n/translations';
 import { habitAnalytics, weeklyStats, monthlyStats } from '../utils/stats';
+import { buildGoalFlowMetrics, calculateFopSummary } from '../utils/fop';
 
 export class AIConfigError extends Error {
   constructor(message: string) {
@@ -28,7 +30,16 @@ export class AIConfigError extends Error {
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
 
+let syncedAiStyleCache: string | null = null;
+
+export function setSyncedAiStyle(style?: string) {
+  if (style) {
+    syncedAiStyleCache = style;
+  }
+}
+
 function getStoredAiStyle(): string {
+  if (syncedAiStyleCache) return syncedAiStyleCache;
   try {
     return localStorage.getItem('nexos_ai_style') || 'friendly';
   } catch {
@@ -44,11 +55,21 @@ async function postAiJson<T>(endpoint: string, payload: Record<string, unknown>)
     language,
     ...payload,
   };
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (auth?.currentUser) {
+    try {
+      const token = await auth.currentUser.getIdToken();
+      if (token) headers.Authorization = `Bearer ${token}`;
+    } catch {
+      // proceed; server will return 401 if auth is required
+    }
+  }
+
   let response: Response;
   try {
     response = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(bodyPayload),
     });
   } catch (err) {
@@ -71,7 +92,7 @@ async function postAiJson<T>(endpoint: string, payload: Record<string, unknown>)
       data && typeof data === 'object' && 'error' in data && typeof (data as { error: unknown }).error === 'string'
         ? (data as { error: string }).error
         : `${getTranslation(language, 'aiErr.generic')} (${response.status})`;
-    if (response.status === 503 || response.status === 403) {
+    if (response.status === 503 || response.status === 403 || response.status === 401) {
       throw new AIConfigError(errMessage);
     }
     throw new Error(errMessage);
@@ -350,6 +371,28 @@ export function buildCompactSystemSummary(input: SystemSnapshotInput) {
   const hSummary = habitAnalytics(habits);
   const weekSummary = weeklyStats(tasks);
   const monthSummary = monthlyStats(tasks);
+  const goalFlow = buildGoalFlowMetrics(
+    strategicGoals,
+    tasks,
+    transactions,
+    savingsGoals,
+    userProfile.fopConfig
+  ).map(item => ({
+    goalTitle: item.goal.title,
+    deadline: item.goal.deadline,
+    progressPct: item.progressPct,
+    tasksDone: item.tasksDone,
+    tasksTotal: item.tasksTotal,
+    focusHours: item.focusHours,
+    incomeUah: item.incomeUah,
+    expenseUah: item.expenseUah,
+    netMoneyUah: item.netMoneyUah,
+    reservedUah: item.reservedUah,
+    effectiveHourlyRateUah: item.effectiveHourlyRateUah,
+  }));
+  const fopSummary = userProfile.fopConfig?.enabled
+    ? calculateFopSummary(transactions, financeAccounts, userProfile.fopConfig, new Date(`${todayStr}T12:00:00`))
+    : null;
 
   return {
     todayStr,
@@ -427,6 +470,8 @@ export function buildCompactSystemSummary(input: SystemSnapshotInput) {
       highlights: n.highlights || [],
       nextDayFocus: n.nextDayFocus || [],
     })),
+    projectUnitEconomics: goalFlow,
+    fopSummary,
     riskScore,
   };
 }
@@ -539,6 +584,7 @@ export async function generateFinanceOptimization(params: {
   categories: { id: number; name: string; type: 'income' | 'expense'; limit: number; spent: number }[];
   savingsGoals: SavingsGoal[];
   accounts?: { name: string; kind: string; currency: string; balance: number }[];
+  fopSummary?: ReturnType<typeof calculateFopSummary> | null;
 }): Promise<FinanceOptimizationResult> {
   return postAiJson<FinanceOptimizationResult>('/api/ai/finance', { params });
 }

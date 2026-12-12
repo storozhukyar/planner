@@ -1914,4 +1914,28 @@ export const analyticsSettingsOnboardingDict: DictMap = {
     uk: '🎯 Цілі', en: '🎯 Goals', pl: '🎯 Cele', de: '🎯 Ziele',
     fr: '🎯 Objectifs', es: '🎯 Metas', ja: '🎯 目標', zh: '🎯 目标',
   },
+  'settings.fopTitle': {
+    uk: 'Податковий профіль ФОП', en: 'FOP Tax Profile', pl: 'Profil podatkowy FOP', de: 'FOP-Steuerprofil',
+    fr: 'Profil fiscal FOP', es: 'Perfil fiscal FOP', ja: 'FOP税務プロフィール', zh: 'FOP 税务配置',
+  },
+  'settings.fopEnabledSub': {
+    uk: 'Активна група {group} · Налаштувати ставки, ліміт і курси',
+    en: 'Group {group} active · Configure rates, limit & FX',
+    pl: 'Aktywna grupa {group} · Stawki, limit i kursy',
+    de: 'Gruppe {group} aktiv · Steuersätze, Limit & Kurse',
+    fr: 'Groupe {group} actif · Taux, plafond et devises',
+    es: 'Grupo {group} activo · Tasas, límite y divisas',
+    ja: 'グループ{group}有効 · 税率・上限・為替レート設定',
+    zh: '已启用第 {group} 组 · 设置税率、限额与汇率',
+  },
+  'settings.fopDisabledSub': {
+    uk: 'Увімкніть облік ЄП, ВЗ, ЄСВ, ліміту доходу та дедлайнів',
+    en: 'Enable single tax, military levy, ESV, limit & deadlines',
+    pl: 'Włącz podatek jednolity, składki, limit i terminy',
+    de: 'Einheitssteuer, Abgaben, Limit & Fristen aktivieren',
+    fr: 'Activer impôt unique, cotisations, plafond et échéances',
+    es: 'Activa impuesto único, aportes, límite y vencimientos',
+    ja: '単一税・軍税・社会保険・上限・期限管理を有効化',
+    zh: '启用单一税、军税、社保、年度限额与报税提醒',
+  },
 };

@@ -1036,6 +1036,10 @@ export const commonLayoutDict: DictMap = {
     uk: 'Інші витрати', en: 'Other Expenses', pl: 'Inne wydatki', de: 'Sonstige Ausgaben',
     fr: 'Autres dépenses', es: 'Otros gastos', ja: 'その他の支出', zh: '其他支出',
   },
+  'cat.Податки ФОП': {
+    uk: 'Податки ФОП', en: 'FOP Taxes', pl: 'Podatki FOP', de: 'FOP-Steuern',
+    fr: 'Impôts FOP', es: 'Impuestos FOP', ja: 'FOP税金', zh: 'FOP 税费',
+  },
 
   // Risk score indicators & levels
   'risk.ind.workload.label': {
@@ -2097,5 +2101,217 @@ export const commonLayoutDict: DictMap = {
     es: 'Todo juega a tu favor: aunque cambien los planes, el nuevo rumbo será aún mejor.',
     ja: '流れはあなたの味方です。予定が少し変わっても、結果的により良い方向へ進みます。',
     zh: '一切都在向好的方向发展，即使计划临时微调，新路线也会带来更好的结果。',
+  },
+
+  // Statement import legacy .xls notice
+  'stmt.errLegacyXls': {
+    uk: 'Застарілий бінарний формат .xls не підтримується. Збережіть файл як .xlsx або .csv в Excel і спробуйте ще раз.',
+    en: 'Legacy binary .xls format is not supported. Please save the file as .xlsx or .csv in Excel and try again.',
+    pl: 'Starszy format binarny .xls nie jest obsługiwany. Zapisz plik jako .xlsx lub .csv w Excelu i spróbuj ponownie.',
+    de: 'Das alte Binärformat .xls wird nicht unterstützt. Bitte als .xlsx oder .csv speichern und erneut versuchen.',
+    fr: 'L’ancien format binaire .xls n’est pas pris en charge. Enregistrez le fichier en .xlsx ou .csv puis réessayez.',
+    es: 'El formato binario antiguo .xls no es compatible. Guarda el archivo como .xlsx o .csv e inténtalo de nuevo.',
+    ja: '旧形式のバイナリ .xls ファイルは非対応です。Excel等で .xlsx または .csv として保存し直してください。',
+    zh: '不支持旧版二进制 .xls 格式，请先在表格软件中另存为 .xlsx 或 .csv 后再导入。',
+  },
+
+  // Cloud sync status
+  'sync.synced': {
+    uk: 'Синхронізовано', en: 'Synced', pl: 'Zsynchronizowano', de: 'Synchronisiert',
+    fr: 'Synchronisé', es: 'Sincronizado', ja: '同期済み', zh: '已同步',
+  },
+  'sync.saving': {
+    uk: 'Збереження...', en: 'Saving...', pl: 'Zapisywanie...', de: 'Speichern...',
+    fr: 'Enregistrement...', es: 'Guardando...', ja: '保存中...', zh: '保存中...',
+  },
+  'sync.offline': {
+    uk: 'Офлайн-кеш', en: 'Offline cache', pl: 'Tryb offline', de: 'Offline-Cache',
+    fr: 'Hors ligne', es: 'Sin conexión', ja: 'オフライン', zh: '离线缓存',
+  },
+  'sync.error': {
+    uk: 'Не збережено', en: 'Not saved', pl: 'Błąd zapisu', de: 'Nicht gespeichert',
+    fr: 'Non enregistré', es: 'No guardado', ja: '保存エラー', zh: '未保存',
+  },
+  'sync.writeError': {
+    uk: 'Помилка синхронізації з хмарою. Перевірте інтернет або розмір даних — зміни збережено локально.',
+    en: 'Cloud sync write failed. Check your connection or data limits — changes remain safe locally.',
+    pl: 'Błąd zapisu w chmurze. Sprawdź połączenie — zmiany są bezpieczne lokalnie.',
+    de: 'Cloud-Synchronisierung fehlgeschlagen. Verbindung prüfen — Änderungen bleiben lokal gespeichert.',
+    fr: 'Échec de synchronisation cloud. Vérifiez votre connexion — les données restent enregistrées localement.',
+    es: 'Error al sincronizar en la nube. Revisa tu conexión: los cambios siguen a salvo en tu dispositivo.',
+    ja: 'クラウド同期に失敗しました。通信状況を確認してください（変更はローカルに保持されます）。',
+    zh: '云端同步写入失败，请检查网络或数据限制——您的更改已暂存在本地。',
+  },
+
+  // Backup & Restore
+  'backup.importDone': {
+    uk: 'Відновлено дані з резервної копії', en: 'Data restored from backup', pl: 'Przywrócono dane z kopii', de: 'Daten aus Backup wiederhergestellt',
+    fr: 'Données restaurées depuis la sauvegarde', es: 'Datos restaurados desde la copia', ja: 'バックアップから復元しました', zh: '已从备份恢复数据',
+  },
+  'backup.confirmTitle': {
+    uk: 'Підтвердити відновлення?', en: 'Confirm backup restore?', pl: 'Potwierdzić przywracanie?', de: 'Wiederherstellung bestätigen?',
+    fr: 'Confirmer la restauration ?', es: '¿Confirmar restauración?', ja: '復元の確認', zh: '确认从备份恢复？',
+  },
+  'backup.confirmRestore': {
+    uk: 'Дані з обраного JSON-файлу замінять поточні задачі, звички, рахунки, операції та налаштування. Продовжити?',
+    en: 'Data from the selected JSON file will replace your current tasks, habits, accounts, transactions, and settings. Continue?',
+    pl: 'Dane z wybranego pliku JSON zastąpią obecne zadania, nawyki, konta, operacje i ustawienia. Kontynuować?',
+    de: 'Die Daten aus der gewählten JSON-Datei ersetzen aktuelle Aufgaben, Gewohnheiten, Konten, Buchungen und Einstellungen. Fortfahren?',
+    fr: 'Les données du fichier JSON remplaceront vos tâches, habitudes, comptes, opérations et paramètres actuels. Continuer ?',
+    es: 'Los datos del archivo JSON reemplazarán tus tareas, hábitos, cuentas, operaciones y ajustes actuales. ¿Continuar?',
+    ja: '選択したJSONファイルの内容で現在のタスク・習慣・口座・取引・設定を上書きします。よろしいですか？',
+    zh: '所选 JSON 文件的数据将覆盖当前的任务、习惯、账户、交易和设置。是否继续？',
+  },
+
+  // Quick Search & Command Bar (Ctrl+K / Cmd+K)
+  'cmdk.openBtn': {
+    uk: 'Швидкий пошук', en: 'Quick search', pl: 'Szybkie szukanie', de: 'Schnellsuche',
+    fr: 'Recherche rapide', es: 'Búsqueda rápida', ja: 'クイック検索', zh: '快捷搜索',
+  },
+  'cmdk.placeholder': {
+    uk: 'Пошук задач, цілей, нотаток або команда ШІ (напр.: «Кава 95 грн»)...',
+    en: 'Search tasks, goals, notes or type an AI command (e.g. "Coffee 95 UAH")...',
+    pl: 'Szukaj zadań, celów, notatek lub wpisz polecenie AI...',
+    de: 'Aufgaben, Ziele, Notizen suchen oder KI-Befehl eingeben...',
+    fr: 'Rechercher tâches, objectifs, notes ou saisir une commande IA...',
+    es: 'Busca tareas, metas, notas o escribe un comando IA...',
+    ja: 'タスク・目標・メモを検索、またはAIコマンドを入力...',
+    zh: '搜索任务、目标、笔记，或直接输入 AI 指令（如「咖啡 30 元」）...',
+  },
+  'cmdk.empty': {
+    uk: 'Нічого не знайдено. Спробуйте запустити запит через ШІ нижче.',
+    en: 'No matches found. Try running your query with AI below.',
+    pl: 'Brak wyników. Wypróbuj polecenie AI poniżej.',
+    de: 'Keine Treffer. Starten Sie die Anfrage unten per KI.',
+    fr: 'Aucun résultat. Essayez d’exécuter votre demande via l’IA ci-dessous.',
+    es: 'Sin resultados. Prueba a ejecutar tu consulta con IA abajo.',
+    ja: '一致する項目はありません。下のAIコマンド実行もお試しください。',
+    zh: '未找到匹配项，您可以尝试使用下方的 AI 指令执行。',
+  },
+  'cmdk.nav': {
+    uk: 'Навігація', en: 'Navigation', pl: 'Nawigacja', de: 'Navigation',
+    fr: 'Navigation', es: 'Navegación', ja: 'ナビゲーション', zh: '页面导航',
+  },
+  'cmdk.actions': {
+    uk: 'Швидкі дії', en: 'Quick actions', pl: 'Szybkie akcje', de: 'Schnellaktionen',
+    fr: 'Actions rapides', es: 'Acciones rápidas', ja: 'クイック操作', zh: '快捷操作',
+  },
+  'cmdk.tasks': {
+    uk: 'Задачі', en: 'Tasks', pl: 'Zadania', de: 'Aufgaben',
+    fr: 'Tâches', es: 'Tareas', ja: 'タスク', zh: '任务',
+  },
+  'cmdk.goals': {
+    uk: 'Стратегічні цілі', en: 'Strategic goals', pl: 'Cele strategiczne', de: 'Strategische Ziele',
+    fr: 'Objectifs stratégiques', es: 'Metas estratégicas', ja: '戦略目標', zh: '战略目标',
+  },
+  'cmdk.notes': {
+    uk: 'Нотатки', en: 'Notes', pl: 'Notatki', de: 'Notizen',
+    fr: 'Notes', es: 'Notas', ja: 'メモ', zh: '笔记',
+  },
+  'cmdk.finance': {
+    uk: 'Операції', en: 'Transactions', pl: 'Operacje', de: 'Buchungen',
+    fr: 'Opérations', es: 'Operaciones', ja: '取引', zh: '财务记录',
+  },
+  'cmdk.aiRun': {
+    uk: 'Виконати через ШІ: «{query}»', en: 'Run via AI: "{query}"', pl: 'Wykonaj przez AI: «{query}»', de: 'Per KI ausführen: „{query}“',
+    fr: 'Exécuter via l’IA : « {query} »', es: 'Ejecutar con IA: «{query}»', ja: 'AIで実行：「{query}」', zh: '通过 AI 执行：「{query}」',
+  },
+  'cmdk.aiAdded': {
+    uk: 'ШІ обробив команду та додав записи', en: 'AI processed the command and updated your data', pl: 'AI przetworzyło polecenie i dodało wpisy', de: 'KI hat den Befehl ausgeführt und Daten ergänzt',
+    fr: 'L’IA a traité la commande et mis à jour vos données', es: 'La IA procesó el comando y actualizó tus datos', ja: 'AIがコマンドを処理して記録を追加しました', zh: 'AI 已处理指令并更新了数据',
+  },
+
+  // Weekly Review card in Analytics
+  'weekly.title': {
+    uk: 'Тижневий огляд (Weekly Review)', en: 'Weekly Review', pl: 'Przegląd tygodnia', de: 'Wochenrückblick',
+    fr: 'Bilan hebdomadaire', es: 'Resumen semanal', ja: 'ウィークリーレビュー', zh: '每周复盘 (Weekly Review)',
+  },
+  'weekly.subtitle': {
+    uk: 'Зведення за останні 7 днів: Цілі → Задачі → Фокус → Звички → Гроші',
+    en: 'Last 7 days snapshot: Goals → Tasks → Focus → Habits → Money',
+    pl: 'Podsumowanie 7 dni: Cele → Zadania → Fokus → Nawyki → Finanse',
+    de: '7-Tage-Überblick: Ziele → Aufgaben → Fokus → Gewohnheiten → Finanzen',
+    fr: 'Synthèse sur 7 jours : Objectifs → Tâches → Focus → Habitudes → Finances',
+    es: 'Resumen de 7 días: Metas → Tareas → Enfoque → Hábitos → Dinero',
+    ja: '過去7日間の総括：目標 → タスク → 集中 → 習慣 → お金',
+    zh: '近 7 天联动复盘：目标 → 任务 → 专注 → 习惯 → 财务',
+  },
+  'weekly.goalsDone': {
+    uk: 'Кроки стратегії', en: 'Goal steps', pl: 'Kroki strategii', de: 'Zielschritte',
+    fr: 'Étapes d’objectifs', es: 'Pasos de metas', ja: '目標ステップ', zh: '目标拆解进度',
+  },
+  'weekly.tasksDone': {
+    uk: 'Виконано задач (7 дн.)', en: 'Tasks done (7d)', pl: 'Zadania (7 dn.)', de: 'Aufgaben (7T)',
+    fr: 'Tâches (7 j.)', es: 'Tareas (7 d.)', ja: '達成タスク (7日)', zh: '7天完成任务',
+  },
+  'weekly.netCashflow': {
+    uk: 'Чистий потік за 7 дн.', en: '7-day net cashflow', pl: 'Bilans netto (7 dn.)', de: 'Netto-Cashflow (7T)',
+    fr: 'Flux net (7 j.)', es: 'Flujo neto (7 d.)', ja: '7日間の純収支', zh: '7天净现金流',
+  },
+  'weekly.habitsRate': {
+    uk: 'Дисципліна звичок', en: 'Habit discipline', pl: 'Dyscyplina nawyków', de: 'Gewohnheitsrate',
+    fr: 'Régularité habitudes', es: 'Disciplina hábitos', ja: '習慣達成率', zh: '习惯坚持率',
+  },
+  'weekly.focusHours': {
+    uk: 'Годин фокусу', en: 'Focus time', pl: 'Czas fokusu', de: 'Fokuszeit',
+    fr: 'Temps de focus', es: 'Tiempo de enfoque', ja: '集中時間', zh: '专注时长',
+  },
+  'weekly.openExport': {
+    uk: 'Резервна копія та .docx', en: 'Backup & .docx', pl: 'Kopia i .docx', de: 'Backup & .docx',
+    fr: 'Sauvegarde & .docx', es: 'Copia y .docx', ja: 'バックアップ / .docx', zh: '备份与 .docx',
+  },
+
+  // Browser Push Reminders
+  'notif.habitReminderTitle': {
+    uk: 'Нагадування про звички', en: 'Habit reminder', pl: 'Przypomnienie o nawykach', de: 'Gewohnheits-Erinnerung',
+    fr: 'Rappel d’habitudes', es: 'Recordatorio de hábitos', ja: '習慣リマインダー', zh: '习惯打卡提醒',
+  },
+  'notif.browserTitle': {
+    uk: 'Сповіщення браузера та фону', en: 'Browser & Push Notifications', pl: 'Powiadomienia przeglądarki', de: 'Browser-Benachrichtigungen',
+    fr: 'Notifications du navigateur', es: 'Notificaciones del navegador', ja: 'ブラウザ・プッシュ通知', zh: '浏览器推送提醒',
+  },
+  'notif.browserDesc': {
+    uk: 'Отримуйте нагадування за 15 хв до задач і подій календаря, а також вечірній чек-ін звичок.',
+    en: 'Receive reminders 15 min before scheduled tasks and calendar events, plus evening habit nudges.',
+    pl: 'Otrzymuj powiadomienia 15 min przed zadaniami i wydarzeniami oraz wieczorne przypomnienie o nawykach.',
+    de: 'Erhalte Erinnerungen 15 Min. vor Aufgaben/Terminen sowie abendliche Gewohnheits-Hinweise.',
+    fr: 'Recevez des rappels 15 min avant vos tâches/événements et un rappel le soir pour vos habitudes.',
+    es: 'Recibe avisos 15 min antes de tareas/eventos y recordatorios nocturnos de hábitos.',
+    ja: 'タスクや予定の15分前通知、および夜の習慣チェック通知を受け取れます。',
+    zh: '在日程和任务开始前 15 分钟以及晚间习惯打卡时间发送系统通知提醒。',
+  },
+  'notif.browserBtn': {
+    uk: 'Увімкнути сповіщення', en: 'Enable notifications', pl: 'Włącz powiadomienia', de: 'Benachrichtigungen aktivieren',
+    fr: 'Activer les notifications', es: 'Activar notificaciones', ja: '通知を有効にする', zh: '开启浏览器通知',
+  },
+  'notif.browserTestBtn': {
+    uk: 'Надіслати тест', en: 'Send test alert', pl: 'Wyślij test', de: 'Test senden',
+    fr: 'Envoyer un test', es: 'Enviar prueba', ja: 'テスト通知を送信', zh: '发送测试通知',
+  },
+  'notif.browserTestBody': {
+    uk: 'Сповіщення браузера працюють! NEXOS вчасно нагадає про важливі події та звички.',
+    en: 'Browser alerts are active! NEXOS will remind you ahead of key events and habits.',
+    pl: 'Powiadomienia działają! NEXOS przypomni Ci o ważnych wydarzeniach i nawykach.',
+    de: 'Browser-Benachrichtigungen sind aktiv! NEXOS erinnert Sie rechtzeitig an Termine.',
+    fr: 'Les notifications fonctionnent ! NEXOS vous préviendra avant vos événements clés.',
+    es: '¡Las notificaciones funcionan! NEXOS te avisará a tiempo de tus eventos y hábitos.',
+    ja: 'ブラウザ通知が有効です！大切な予定や習慣を時間通りにお知らせします。',
+    zh: '浏览器通知已就绪！NEXOS 会准时提醒您的重要日程与习惯。',
+  },
+  'notif.browserEnabled': {
+    uk: 'Увімкнено', en: 'Enabled', pl: 'Włączone', de: 'Aktiviert',
+    fr: 'Activé', es: 'Activado', ja: '有効', zh: '已开启',
+  },
+  'notif.browserDenied': {
+    uk: 'Заблоковано в браузері', en: 'Blocked in browser', pl: 'Zablokowane w przeglądarce', de: 'Im Browser blockiert',
+    fr: 'Bloqué dans le navigateur', es: 'Bloqueado en navegador', ja: 'ブラウザでブロック中', zh: '浏览器已阻止',
+  },
+  'notif.browserDefault': {
+    uk: 'Ще не активовано', en: 'Not enabled yet', pl: 'Nie włączono', de: 'Noch nicht aktiviert',
+    fr: 'Pas encore activé', es: 'Aún no activado', ja: '未設定', zh: '尚未开启',
+  },
+  'notif.browserUnsupported': {
+    uk: 'Не підтримується', en: 'Not supported', pl: 'Nieobsługiwane', de: 'Nicht unterstützt',
+    fr: 'Non pris en charge', es: 'No compatible', ja: '非対応', zh: '当前不支持',
   },
 };

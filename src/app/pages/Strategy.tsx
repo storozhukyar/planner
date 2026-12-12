@@ -1,15 +1,17 @@
 import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router';
 import {
   CheckCircle2, ChevronDown, Circle, Flag, Landmark, Lightbulb,
-  MessageSquare, Pencil, Plus, Target, Trash2, Calendar, X, Sparkles, Loader2, Check, Flame
+  MessageSquare, Pencil, Plus, Target, Trash2, Calendar, X, Sparkles, Loader2, Check, Flame, Coins
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Modal } from '../components/Modal';
 import { HelpTip } from '../components/HelpTip';
 import { Watermark } from '../components/Watermark';
-import { newId, useAppContext, type StrategicGoal, type StrategicStep } from '../context/AppContext';
+import { formatMoney, newId, useAppContext, type StrategicGoal, type StrategicStep } from '../context/AppContext';
 import { toDateStr } from '../utils/date';
 import { useLanguage } from '../i18n/LanguageContext';
+import { buildGoalFlowMetrics } from '../utils/fop';
 import {
   generateStrategyDecomposition,
   type StrategyApproach,
@@ -29,11 +31,13 @@ const PACE_META: Record<StrategyApproach['pace'], { labelKey: string; prefix: st
 };
 
 export function Strategy() {
-  const { t, intlLocale } = useLanguage();
+  const { t, intlLocale, language } = useLanguage();
+  const navigate = useNavigate();
   const {
     strategicGoals, addStrategicGoal, updateStrategicGoal, removeStrategicGoal,
     savingsGoals, addSavingsGoal,
     tasks, addTask, toggleTask,
+    transactions,
     habits, addHabit, toggleHabit,
     dayNotes,
     userProfile, updateUserProfile,
@@ -83,6 +87,11 @@ export function Strategy() {
     });
     return result;
   }, [savingsGoals]);
+
+  const goalFlowMap = useMemo(() => {
+    const items = buildGoalFlowMetrics(strategicGoals, tasks, transactions, savingsGoals, userProfile.fopConfig);
+    return new Map(items.map(it => [it.goal.id, it]));
+  }, [strategicGoals, tasks, transactions, savingsGoals, userProfile.fopConfig]);
 
   const addStepField = () => setSteps(current => [...current, { title: '', deadline: '', comment: '' }]);
 
@@ -434,6 +443,39 @@ export function Strategy() {
                     <div className="h-2 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-700">
                       <div className="h-full rounded-full bg-blue-600 transition-all" style={{ width: `${progress}%` }} />
                     </div>
+                    {(() => {
+                      const flow = goalFlowMap.get(goal.id);
+                      if (!flow) return null;
+                      return (
+                        <div className="mt-3 grid grid-cols-3 gap-2 text-[11px]">
+                          <div className="rounded-xl border border-gray-100 bg-gray-50/70 p-2 dark:border-gray-700/60 dark:bg-gray-900/40">
+                            <p className="text-[10px] font-semibold uppercase text-gray-400">{t('hub.colTasks')}</p>
+                            <p className="font-bold tabular-nums text-gray-900 dark:text-white">
+                              {flow.tasksDone}/{flow.tasksTotal} · {flow.focusHours} {t('dash.hoursShort')}
+                            </p>
+                          </div>
+                          <div className="rounded-xl border border-gray-100 bg-gray-50/70 p-2 dark:border-gray-700/60 dark:bg-gray-900/40">
+                            <p className="text-[10px] font-semibold uppercase text-gray-400">{t('hub.colMoney')}</p>
+                            <p className={`font-bold tabular-nums ${flow.netMoneyUah >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600'}`}>
+                              {flow.netMoneyUah >= 0 ? '+' : ''}{formatMoney(flow.netMoneyUah, 'UAH', language)}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => navigate('/finance')}
+                            className="rounded-xl border border-gray-100 bg-gray-50/70 p-2 text-left transition-colors hover:bg-blue-50/60 dark:border-gray-700/60 dark:bg-gray-900/40 dark:hover:bg-blue-900/20"
+                          >
+                            <p className="flex items-center justify-between text-[10px] font-semibold uppercase text-gray-400">
+                              <span>{t('hub.colRate')}</span>
+                              <Coins size={11} className="text-blue-500" />
+                            </p>
+                            <p className="font-bold tabular-nums text-gray-900 dark:text-white">
+                              {flow.effectiveHourlyRateUah !== null ? `${formatMoney(flow.effectiveHourlyRateUah, 'UAH', language)}/${t('dash.hoursShort')}` : '—'}
+                            </p>
+                          </button>
+                        </div>
+                      );
+                    })()}
                   </div>
                   <button
                     onClick={() => setExpandedId(expandedId === goal.id ? null : goal.id)}

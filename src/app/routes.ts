@@ -1,15 +1,37 @@
+import { Suspense, createElement, lazy, type ComponentType } from 'react';
 import { createHashRouter, redirect } from 'react-router';
-import { Layout } from './components/Layout';
-import { Onboarding } from './pages/Onboarding';
-import { Dashboard } from './pages/Dashboard';
-import { Planner } from './pages/Planner';
-import { Strategy } from './pages/Strategy';
-import { Finance } from './pages/Finance';
-import { Analytics } from './pages/Analytics';
-import { History } from './pages/History';
-import { Notifications } from './pages/Notifications';
-import { Settings } from './pages/Settings';
-import { ExportData } from './pages/ExportData';
+
+function lazyRoute<T extends ComponentType<Record<string, never>>>(
+  loader: () => Promise<Record<string, unknown>>,
+  exportName: string
+) {
+  const LazyComp = lazy(async () => {
+    const mod = await loader();
+    return { default: mod[exportName] as T };
+  });
+  return function RouteWrapper() {
+    const fallback = createElement(
+      'div',
+      { className: 'flex min-h-[45vh] items-center justify-center' },
+      createElement('div', {
+        className: 'h-7 w-7 animate-spin rounded-full border-3 border-blue-500/20 border-t-blue-600',
+      })
+    );
+    return createElement(Suspense, { fallback }, createElement(LazyComp));
+  };
+}
+
+const Layout = lazyRoute(() => import('./components/Layout'), 'Layout');
+const Onboarding = lazyRoute(() => import('./pages/Onboarding'), 'Onboarding');
+const Dashboard = lazyRoute(() => import('./pages/Dashboard'), 'Dashboard');
+const Planner = lazyRoute(() => import('./pages/Planner'), 'Planner');
+const Strategy = lazyRoute(() => import('./pages/Strategy'), 'Strategy');
+const Finance = lazyRoute(() => import('./pages/Finance'), 'Finance');
+const Analytics = lazyRoute(() => import('./pages/Analytics'), 'Analytics');
+const History = lazyRoute(() => import('./pages/History'), 'History');
+const Notifications = lazyRoute(() => import('./pages/Notifications'), 'Notifications');
+const Settings = lazyRoute(() => import('./pages/Settings'), 'Settings');
+const ExportData = lazyRoute(() => import('./pages/ExportData'), 'ExportData');
 
 export const router = createHashRouter([
   { path: '/onboarding', Component: Onboarding },

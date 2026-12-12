@@ -1,10 +1,28 @@
 import { createContext, useContext, useEffect, useRef, useState, useCallback, useMemo, ReactNode } from 'react';
-import { Backend, useSyncedState } from '../data/sync';
+import { Backend, useMonthlyTransactions, useSyncedState } from '../data/sync';
+import { setSyncedAiStyle } from '../ai/nexosAi';
+import { showWebNotification } from '../utils/webNotifications';
+import {
+  isInternalTransfer,
+  rollHabit,
+  eventMatchesDate,
+  isEventCompletedOnDate,
+} from '../utils/domainHelpers';
+
+export { isInternalTransfer, rollHabit, eventMatchesDate, isEventCompletedOnDate };
 import { Splash } from '../auth/AuthGate';
 import type { AppUser } from '../auth/AuthContext';
 import { toDateStr } from '../utils/date';
-import { getIntlLocale, useLanguage } from '../i18n/LanguageContext';
+import { getDateLocale, getIntlLocale, useLanguage } from '../i18n/LanguageContext';
 import { getStoredLanguage, getTranslation, LANGUAGES, LANG_STORAGE_KEY, type Language } from '../i18n/translations';
+import {
+  FOP_TAX_CATEGORY,
+  generateFopTaxDeadlines,
+  type FopConfig,
+} from '../utils/fop';
+import { buildFopDeadlineLabels } from '../i18n/helpers';
+
+export const SCHEMA_VERSION = 2;
 
 // Унікальні числові ID: кілька записів, створених в одну мілісекунду, не збігаються
 let lastId = 0;
@@ -82,10 +100,9 @@ export interface Transaction {
   note?: string;
   isTransfer?: boolean;
   externalId?: string;
-}
-
-export function isInternalTransfer(tx: Pick<Transaction, 'category' | 'isTransfer'>): boolean {
-  return Boolean(tx.isTransfer) || tx.category === 'Переказ між рахунками' || tx.category === 'Перенаправлення';
+  goalId?: number;
+  isFopIncome?: boolean;
+  isTaxPayment?: boolean;
 }
 
 export interface FinanceAccount {
@@ -354,7 +371,37 @@ export interface UserProfile {
   vision?: string;
   /** Автоматичне формування щоденних ШІ-підсумків дня */
   autoDaySummary?: boolean;
+  /** Версія схеми даних профілю */
+  schemaVersion?: number;
+  /** Профіль українського ФОП / фрилансера */
+  fopConfig?: FopConfig;
+  /** Позначені виконаними ключі дедлайнів ФОП */
+  completedFopDeadlines?: string[];
   onboardingCompleted: boolean;
+}
+
+export interface NexosFullBackup {
+  app: 'NEXOS';
+  schemaVersion: number;
+  exportedAt: string;
+  data: {
+    userProfile?: Partial<UserProfile>;
+    uiPreferences?: Partial<UIPreferences>;
+    tasks?: Task[];
+    habits?: Habit[];
+    transactions?: Transaction[];
+    financeAccounts?: FinanceAccount[];
+    savingsGoals?: SavingsGoal[];
+    strategicGoals?: StrategicGoal[];
+    budgetCategories?: BudgetCategory[];
+    calendarEvents?: CalendarEvent[];
+    analyticsConfig?: Partial<AnalyticsConfig>;
+    notificationPreferences?: Partial<NotificationPreferences>;
+    pomodoroSettings?: Partial<PomodoroSettings>;
+    pomodoroLogs?: PomodoroSessionLog[];
+    dayNotes?: DayNote[];
+    feedbackEntries?: FeedbackEntry[];
+  };
 }
 
 // ─── Context Type ─────────────────────────────────────────────────────────────
@@ -367,6 +414,7 @@ interface AppContextType {
   // User
   userProfile: UserProfile;
   updateUserProfile: (updates: Partial<UserProfile>) => void;
+  toggleFopDeadline: (deadlineKey: string) => void;
   completeOnboarding: (profile: Partial<UserProfile>) => void;
   reopenOnboarding: () => void;
 
@@ -453,8 +501,10 @@ interface AppContextType {
   toggleFeedbackResolved: (id: number) => void;
   removeFeedback: (id: number) => void;
 
-  // Data
+  // Data & Backup
   clearData: (items: { tasks?: boolean; habits?: boolean; transactions?: boolean; goals?: boolean; all?: boolean }) => void;
+  exportFullBackup: () => NexosFullBackup;
+  importFullBackup: (raw: unknown) => boolean;
 
   // Activity Log
   activityLog: ActivityEntry[];
@@ -489,6 +539,7 @@ function defaultProfile(user: AppUser): UserProfile {
     monthlySavingsTarget: 0,
     mainChallenge: 'productivity',
     autoDaySummary: true,
+    schemaVersion: SCHEMA_VERSION,
     onboardingCompleted: false,
   };
 }
@@ -511,6 +562,7 @@ const DEFAULT_BUDGET_CATEGORIES: BudgetCategory[] = [
   { id: 204, name: 'Здоров’я', emoji: '💊', limit: 2500, type: 'expense' },
   { id: 205, name: 'Освіта', emoji: '🎓', limit: 2000, type: 'expense' },
   { id: 206, name: 'Відпочинок', emoji: '🎮', limit: 2500, type: 'expense' },
+  { id: 207, name: FOP_TAX_CATEGORY, emoji: '🧾', limit: 0, type: 'expense' },
 ];
 
 const DEFAULT_UI: UIPreferences = {
@@ -563,25 +615,7 @@ export const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
   },
 };
 
-// ─── Щоденне скидання звичок ──────────────────────────────────────────────────
-
-function daysBetween(from: string, to: string): number {
-  const a = new Date(from + 'T00:00:00').getTime();
-  const b = new Date(to + 'T00:00:00').getTime();
-  return Math.max(0, Math.round((b - a) / 86400000));
-}
-
-/** Переносить звичку на новий день: записує пройдені дні в історію, скидає «виконано» і обнуляє серію після пропуску. */
-export function rollHabit(h: Habit, today: string): Habit {
-  if (!h.day) return { ...h, day: today };
-  if (h.day === today) return h;
-  const gap = daysBetween(h.day, today);
-  if (gap <= 0) return { ...h, day: today };
-  const passed = [h.completedToday, ...Array.from({ length: gap - 1 }, () => false)];
-  const history = [...h.history, ...passed].slice(-7);
-  const kept = gap === 1 && h.completedToday;
-  return { ...h, history, completedToday: false, streak: kept ? h.streak : 0, day: today };
-}
+// ─── Habit rollover imported from ../utils/domainHelpers ─────────────────────
 
 function isQuietTimeNow(prefs: NotificationPreferences): boolean {
   if (!prefs.quietHoursEnabled) return false;
@@ -737,63 +771,7 @@ function calculateRiskScore(
   return { total: score, level, indicators };
 }
 
-// ─── Helper for recurring calendar events ─────────────────────────────────────
-
-function parseUtcDateMs(dateStr: string): number {
-  const [y, m, d] = dateStr.split('-').map(Number);
-  if (!y || !m || !d) return NaN;
-  return Date.UTC(y, m - 1, d);
-}
-
-function getUtcDayOfWeek(dateStr: string): number {
-  const [y, m, d] = dateStr.split('-').map(Number);
-  if (!y || !m || !d) return -1;
-  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
-}
-
-export function eventMatchesDate(event: CalendarEvent, dateStr: string): boolean {
-  if (!event.date || !dateStr) return false;
-  if (event.date === dateStr) return true;
-  const recurrence = event.recurrence || 'none';
-  if (recurrence === 'none') return false;
-  if (dateStr < event.date) return false;
-  if (event.repeatUntil && dateStr > event.repeatUntil) return false;
-
-  if (recurrence === 'daily') return true;
-
-  if (recurrence === 'every_n_days') {
-    const startMs = parseUtcDateMs(event.date);
-    const targetMs = parseUtcDateMs(dateStr);
-    if (Number.isNaN(startMs) || Number.isNaN(targetMs)) return false;
-    const diffDays = Math.round((targetMs - startMs) / 86400000);
-    const interval = Math.max(1, Number(event.repeatIntervalDays) || 2);
-    return diffDays >= 0 && diffDays % interval === 0;
-  }
-
-  if (recurrence === 'weekly_days') {
-    const days = event.repeatDaysOfWeek && event.repeatDaysOfWeek.length > 0
-      ? event.repeatDaysOfWeek
-      : [getUtcDayOfWeek(event.date)];
-    return days.includes(getUtcDayOfWeek(dateStr));
-  }
-
-  if (recurrence === 'yearly') {
-    return event.date.slice(5) === dateStr.slice(5);
-  }
-
-  if (recurrence === 'monthly') {
-    return event.date.slice(8) === dateStr.slice(8);
-  }
-
-  return false;
-}
-
-export function isEventCompletedOnDate(event: CalendarEvent, dateStr: string): boolean {
-  if (event.recurrence && event.recurrence !== 'none') {
-    return Boolean(event.completedDates?.includes(dateStr));
-  }
-  return Boolean(event.completed);
-}
+// ─── Recurring calendar event helpers imported from ../utils/domainHelpers ────
 
 // ─── Context ──────────────────────────────────────────────────────────────────
 
@@ -806,7 +784,7 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
   const [uiPreferences, setUIPreferences, l2] = useSyncedState<UIPreferences>(backend, 'ui', () => DEFAULT_UI);
   const [tasks, setTasks, l3] = useSyncedState<Task[]>(backend, 'tasks', () => []);
   const [habits, setHabits, l4] = useSyncedState<Habit[]>(backend, 'habits', () => []);
-  const [transactions, setTransactions, l5] = useSyncedState<Transaction[]>(backend, 'transactions', () => []);
+  const [transactions, setTransactions, l5] = useMonthlyTransactions<Transaction>(backend);
   const [savingsGoals, setSavingsGoals, l6] = useSyncedState<SavingsGoal[]>(backend, 'goals', () => []);
   const [strategicGoals, setStrategicGoals, l7] = useSyncedState<StrategicGoal[]>(backend, 'strategic-goals', () => []);
   const [budgetCategories, setBudgetCategories, l8] = useSyncedState<BudgetCategory[]>(backend, 'budget-categories', () => DEFAULT_BUDGET_CATEGORIES);
@@ -854,12 +832,20 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
     document.documentElement.setAttribute('data-format', format);
     document.documentElement.setAttribute('data-density', density);
     document.documentElement.setAttribute('data-festive', String(Boolean(uiPreferences.festiveMode || theme === 'festive')));
+    setSyncedAiStyle(style);
     try {
       localStorage.setItem('nexos_ai_style', style);
     } catch {
       // ignore storage errors
     }
   }, [uiPreferences.designTheme, uiPreferences.layoutFormat, uiPreferences.density, uiPreferences.festiveMode, uiPreferences.aiStyle]);
+
+  useEffect(() => {
+    if (!l1) return;
+    if ((userProfile.schemaVersion ?? 1) < SCHEMA_VERSION) {
+      setUserProfile(p => ({ ...p, schemaVersion: SCHEMA_VERSION }));
+    }
+  }, [l1, userProfile.schemaVersion]);
 
   useEffect(() => {
     if (!l2 || langInitializedRef.current) return;
@@ -926,6 +912,15 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
     []
   );
 
+  const toggleFopDeadline = useCallback((deadlineKey: string) => {
+    setUserProfile(p => {
+      const current = p.completedFopDeadlines || [];
+      const exists = current.includes(deadlineKey);
+      const next = exists ? current.filter(k => k !== deadlineKey) : [...current, deadlineKey];
+      return { ...p, completedFopDeadlines: next };
+    });
+  }, []);
+
   const updateUIPreferences = useCallback(
     (updates: Partial<UIPreferences>) => {
       if (updates.language && updates.language in LANGUAGES) {
@@ -968,7 +963,7 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
       id: newId(),
       timestamp: new Date().toISOString(),
       read: false,
-    }, ...prev]);
+    }, ...prev.slice(0, 199)]);
   }, []);
 
   const completeOnboarding = useCallback((profile: Partial<UserProfile>) => {
@@ -1652,12 +1647,233 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
     }
   }, []);
 
+  const exportFullBackup = useCallback((): NexosFullBackup => {
+    return {
+      app: 'NEXOS',
+      schemaVersion: SCHEMA_VERSION,
+      exportedAt: new Date().toISOString(),
+      data: {
+        userProfile,
+        uiPreferences,
+        tasks,
+        habits,
+        transactions,
+        financeAccounts,
+        savingsGoals,
+        strategicGoals,
+        budgetCategories,
+        calendarEvents,
+        analyticsConfig,
+        notificationPreferences,
+        pomodoroSettings,
+        pomodoroLogs,
+        dayNotes,
+        feedbackEntries,
+      },
+    };
+  }, [
+    userProfile,
+    uiPreferences,
+    tasks,
+    habits,
+    transactions,
+    financeAccounts,
+    savingsGoals,
+    strategicGoals,
+    budgetCategories,
+    calendarEvents,
+    analyticsConfig,
+    notificationPreferences,
+    pomodoroSettings,
+    pomodoroLogs,
+    dayNotes,
+    feedbackEntries,
+  ]);
+
+  const importFullBackup = useCallback(
+    (raw: unknown): boolean => {
+      if (!raw || typeof raw !== 'object') return false;
+      const obj = raw as Record<string, unknown>;
+      if (obj.app !== 'NEXOS' || !obj.data || typeof obj.data !== 'object') return false;
+      const d = obj.data as NexosFullBackup['data'];
+
+      if (d.userProfile && typeof d.userProfile === 'object') {
+        setUserProfile(prev => ({ ...prev, ...d.userProfile, schemaVersion: SCHEMA_VERSION }));
+      }
+      if (d.uiPreferences && typeof d.uiPreferences === 'object') {
+        setUIPreferences(prev => ({ ...prev, ...d.uiPreferences }));
+        if (d.uiPreferences.language && d.uiPreferences.language in LANGUAGES) {
+          setLanguage(d.uiPreferences.language);
+        }
+      }
+      if (Array.isArray(d.tasks)) setTasks(d.tasks);
+      if (Array.isArray(d.habits)) setHabits(d.habits);
+      if (Array.isArray(d.transactions)) {
+        transactionsRef.current = d.transactions;
+        setTransactions(d.transactions);
+      }
+      if (Array.isArray(d.financeAccounts)) {
+        accountsRef.current = d.financeAccounts;
+        setFinanceAccounts(d.financeAccounts);
+      }
+      if (Array.isArray(d.savingsGoals)) setSavingsGoals(d.savingsGoals);
+      if (Array.isArray(d.strategicGoals)) setStrategicGoals(d.strategicGoals);
+      if (Array.isArray(d.budgetCategories) && d.budgetCategories.length > 0) {
+        const normalizedCats = d.budgetCategories.map(c => ({ ...c, type: c.type || 'expense' }));
+        categoriesRef.current = normalizedCats;
+        setBudgetCategories(normalizedCats);
+      }
+      if (Array.isArray(d.calendarEvents)) setCalendarEvents(d.calendarEvents);
+      if (d.analyticsConfig && typeof d.analyticsConfig === 'object') {
+        setAnalyticsConfig(prev => ({ ...prev, ...d.analyticsConfig }));
+      }
+      if (d.notificationPreferences && typeof d.notificationPreferences === 'object') {
+        setNotificationPreferences(prev => ({ ...prev, ...d.notificationPreferences }));
+      }
+      if (d.pomodoroSettings && typeof d.pomodoroSettings === 'object') {
+        setPomodoroSettings(prev => ({ ...prev, ...d.pomodoroSettings }));
+      }
+      if (Array.isArray(d.pomodoroLogs)) setPomodoroLogs(d.pomodoroLogs);
+      if (Array.isArray(d.dayNotes)) {
+        dayNotesRef.current = d.dayNotes;
+        setDayNotes(d.dayNotes);
+      }
+      if (Array.isArray(d.feedbackEntries)) setFeedbackEntries(d.feedbackEntries);
+
+      logActivity({
+        type: 'system',
+        title: getTranslation(languageRef.current, 'backup.importDone'),
+        description: `v${typeof obj.schemaVersion === 'number' ? obj.schemaVersion : 1}`,
+        module: 'system',
+        status: 'success',
+      });
+      return true;
+    },
+    [logActivity, setLanguage]
+  );
+
+  // Браузерні / Push-нагадування про події, задачі та вечірні звички
+  useEffect(() => {
+    if (!dataLoaded) return;
+    const checkReminders = () => {
+      if (isQuietTimeNow(notifPrefsRef.current)) return;
+      const now = new Date();
+      const today = toDateStr(now);
+      const currentMin = now.getHours() * 60 + now.getMinutes();
+      const lang = languageRef.current;
+
+      const parseTime = (hhmm?: string): number | null => {
+        if (!hhmm || !/^\d{1,2}:\d{2}$/.test(hhmm)) return null;
+        const [h, m] = hhmm.split(':').map(Number);
+        return h * 60 + m;
+      };
+
+      const fireOnce = (dedupKey: string, title: string, body: string, module: ActivityModule, path: string) => {
+        try {
+          if (sessionStorage.getItem(dedupKey)) return;
+          sessionStorage.setItem(dedupKey, '1');
+        } catch {
+          // ignore sessionStorage errors
+        }
+        addInternalNotification({
+          type: 'info',
+          title,
+          message: body,
+          module,
+          action: { label: getTranslation(lang, 'sysNotif.viewAction'), path },
+        });
+        void showWebNotification(title, body, dedupKey);
+      };
+
+      if (notifPrefsRef.current.categories.tasks.enabled && notifPrefsRef.current.categories.tasks.sub.deadlines) {
+        tasks.forEach(task => {
+          if (task.completed) return;
+          const targetDate = task.date || task.deadline;
+          if (targetDate !== today) return;
+          const mins = parseTime(task.time || task.deadlineTime);
+          if (mins === null) return;
+          const diff = mins - currentMin;
+          if (diff >= 0 && diff <= 15) {
+            fireOnce(
+              `nexos_rem_task_${today}_${task.id}`,
+              `✅ ${task.title}`,
+              `${task.time || task.deadlineTime}`,
+              'tasks',
+              '/planner'
+            );
+          }
+        });
+
+        calendarEvents.forEach(ev => {
+          if (!eventMatchesDate(ev, today) || isEventCompletedOnDate(ev, today)) return;
+          const mins = parseTime(ev.time);
+          if (mins === null) return;
+          const diff = mins - currentMin;
+          if (diff >= 0 && diff <= 15) {
+            fireOnce(
+              `nexos_rem_ev_${today}_${ev.id}`,
+              `📅 ${ev.title}`,
+              `${ev.time}${ev.endTime ? `–${ev.endTime}` : ''}`,
+              'tasks',
+              '/planner'
+            );
+          }
+        });
+      }
+
+      if (
+        notifPrefsRef.current.categories.habits.enabled &&
+        notifPrefsRef.current.categories.habits.sub.dailyReminder &&
+        now.getHours() >= 19
+      ) {
+        const pendingHabits = habits.filter(h => !h.completedToday);
+        if (pendingHabits.length > 0) {
+          fireOnce(
+            `nexos_rem_habits_${today}`,
+            getTranslation(lang, 'notif.habitReminderTitle'),
+            pendingHabits.slice(0, 3).map(h => `${h.icon} ${h.name}`).join(', '),
+            'habits',
+            '/'
+          );
+        }
+      }
+      if (
+        userProfile.fopConfig?.enabled &&
+        userProfile.fopConfig.showTaxDeadlines !== false &&
+        notifPrefsRef.current.categories.finance.enabled
+      ) {
+        const tr = (key: string, vars?: Record<string, string | number>) => getTranslation(lang, key, vars);
+        const labels = buildFopDeadlineLabels(tr, getDateLocale(lang));
+        const fopDeadlines = generateFopTaxDeadlines(
+          userProfile.fopConfig,
+          now.getFullYear(),
+          labels,
+          userProfile.completedFopDeadlines || []
+        );
+        const todayDeadlines = fopDeadlines.filter(d => !d.completed && d.date === today);
+        todayDeadlines.forEach(d => {
+          fireOnce(
+            `nexos_rem_fop_${today}_${d.deadlineKey}`,
+            `🧾 ${d.title}`,
+            d.description,
+            'finance',
+            '/finance'
+          );
+        });
+      }
+    };
+
+    checkReminders();
+    const id = setInterval(checkReminders, 60_000);
+    return () => clearInterval(id);
+  }, [dataLoaded, tasks, calendarEvents, habits, userProfile.fopConfig, userProfile.completedFopDeadlines, addInternalNotification]);
+
   if (!dataLoaded || holdSplash) return <Splash readyToEnter={dataLoaded} onSkip={onSkipSplash} onInteract={onSplashInteract} />;
 
   return (
     <AppContext.Provider value={{
       isDarkMode, toggleDarkMode,
-      userProfile, updateUserProfile, completeOnboarding, reopenOnboarding,
+      userProfile, updateUserProfile, toggleFopDeadline, completeOnboarding, reopenOnboarding,
       uiPreferences, updateUIPreferences,
       analyticsConfig, updateAnalyticsConfig,
       notificationPreferences, updateNotificationPreferences,
@@ -1673,6 +1889,8 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
       dayNotes, addDayNote, updateDayNote, removeDayNote, upsertDailySummaryNote,
       feedbackEntries, addFeedback, toggleFeedbackResolved, removeFeedback,
       clearData,
+      exportFullBackup,
+      importFullBackup,
       activityLog, logActivity,
       notifications, markNotificationRead, markAllRead, dismissNotification, unreadCount,
       recommendations, riskScore,

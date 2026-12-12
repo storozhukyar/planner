@@ -1,9 +1,10 @@
 import { useState, useMemo } from "react";
+import { useNavigate } from "react-router";
 import { format, addDays, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, startOfWeek, endOfWeek, getQuarter } from "date-fns";
 import type { Locale } from "date-fns";
 import {
   Clock, FileText, CheckCircle2, Circle, Flame, ChevronLeft, ChevronRight,
-  Trash2, Sun, Sunset, Moon, Sunrise, CalendarPlus, Plus, PartyPopper, Repeat, Sparkles, Loader2, Check, Pencil
+  Trash2, Sun, Sunset, Moon, Sunrise, CalendarPlus, Plus, PartyPopper, Repeat, Sparkles, Loader2, Check, Pencil, ShieldCheck
 } from "lucide-react";
 import { toast } from "sonner";
 import { Modal } from "../components/Modal";
@@ -12,10 +13,11 @@ import {
   useAppContext, eventMatchesDate, isEventCompletedOnDate, type Task, type CalendarEvent, type EventRecurrence
 } from "../context/AppContext";
 import { useLanguage, type TranslateFn } from "../i18n/LanguageContext";
-import { getLocalizedDateUnits } from "../i18n/helpers";
+import { buildFopDeadlineLabels, getLocalizedDateUnits } from "../i18n/helpers";
 import { Watermark } from "../components/Watermark";
 import { toDateStr } from '../utils/date';
 import { generateDaySummaryNote, generatePlannerOptimization, type PlannerOptimizationResult } from '../ai/nexosAi';
+import { generateFopTaxDeadlines, type FopTaxDeadline } from '../utils/fop';
 
 type ViewMode = 'day' | 'week' | 'month' | 'year';
 
@@ -99,8 +101,10 @@ export function Planner() {
     calendarEvents, addCalendarEvent, updateCalendarEvent, toggleCalendarEvent, removeCalendarEvent,
     strategicGoals, transactions, pomodoroLogs,
     dayNotes, addDayNote, removeDayNote, upsertDailySummaryNote,
+    userProfile, toggleFopDeadline,
   } = useAppContext();
   const { t, dateLocale } = useLanguage();
+  const navigate = useNavigate();
   const { weekdaysMonSun, monthsShort } = useMemo(() => getLocalizedDateUnits(dateLocale), [dateLocale]);
 
   const [viewMode, setViewMode] = useState<ViewMode>('day');
@@ -141,6 +145,7 @@ export function Planner() {
     duration: 30,
     priority: "Medium" as "High" | "Medium" | "Low",
     desc: "",
+    goalId: undefined as number | undefined,
   });
 
   const days = Array.from({ length: 7 }).map((_, i) => addDays(new Date(), i - 1));
@@ -197,7 +202,7 @@ export function Planner() {
   const handleAddTask = () => {
     if (!newTask.title.trim()) return;
     addTask({ ...newTask, completed: false, progress: 0, date: todayStr, deadline: todayStr });
-    setNewTask({ title: "", time: "09:00", duration: 30, priority: "Medium", desc: "" });
+    setNewTask({ title: "", time: "09:00", duration: 30, priority: "Medium", desc: "", goalId: undefined });
     setAddModal(false);
   };
 
@@ -264,8 +269,30 @@ export function Planner() {
     setConfirmCompleteTask(null);
   };
 
+  const fopDeadlines = useMemo(() => {
+    const cfg = userProfile.fopConfig;
+    if (!cfg?.enabled || cfg.showTaxDeadlines === false) return [] as FopTaxDeadline[];
+    const labels = buildFopDeadlineLabels(t, dateLocale);
+    const years = Array.from(new Set([new Date().getFullYear(), activeDate.getFullYear(), currentMonth.getFullYear()]));
+    const completedKeys = userProfile.completedFopDeadlines || [];
+    return years.flatMap(y => generateFopTaxDeadlines(cfg, y, labels, completedKeys));
+  }, [userProfile.fopConfig, userProfile.completedFopDeadlines, activeDate, currentMonth, t, dateLocale]);
+
+  const allEvents = useMemo(
+    () => [...calendarEvents, ...fopDeadlines],
+    [calendarEvents, fopDeadlines]
+  );
+
+  const handleToggleAnyEvent = (ev: CalendarEvent, dateStr: string) => {
+    if ('isFopTaxDeadline' in ev && (ev as FopTaxDeadline).isFopTaxDeadline) {
+      toggleFopDeadline((ev as FopTaxDeadline).deadlineKey);
+    } else {
+      toggleCalendarEvent(ev.id, dateStr);
+    }
+  };
+
   const completedToday = dayTasks.filter(t => t.completed).length;
-  const dayEvents = calendarEvents
+  const dayEvents = allEvents
     .filter(event => eventMatchesDate(event, todayStr))
     .sort((a, b) => (a.isHoliday ? -1 : 0) - (b.isHoliday ? -1 : 0) || a.time.localeCompare(b.time));
   const loadPct = Math.round((dayTasks.length / 8) * 100);
@@ -356,8 +383,9 @@ export function Planner() {
               const isToday  = isSameDay(date, new Date());
               const dateStr  = toDateStr(date);
               const hasTasks = tasks.some(t => t.date === dateStr);
-              const hasHoliday = calendarEvents.some(ev => ev.isHoliday && eventMatchesDate(ev, dateStr));
-              const hasRecurring = calendarEvents.some(ev => !ev.isHoliday && ev.recurrence && ev.recurrence !== 'none' && eventMatchesDate(ev, dateStr));
+              const hasHoliday = allEvents.some(ev => ev.isHoliday && eventMatchesDate(ev, dateStr));
+              const hasFopDeadline = fopDeadlines.some(ev => eventMatchesDate(ev, dateStr));
+              const hasRecurring = allEvents.some(ev => !ev.isHoliday && ev.recurrence && ev.recurrence !== 'none' && eventMatchesDate(ev, dateStr));
               return (
                 <button key={i} onClick={() => setActiveDate(date)}
                   className={`flex flex-col items-center justify-center h-[58px] rounded-2xl border transition-all ${
@@ -367,9 +395,10 @@ export function Planner() {
                   <span className="text-base sm:text-lg font-bold">{format(date, 'd')}</span>
                   <div className="flex items-center gap-0.5 mt-0.5">
                     {hasTasks && <div className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-blue-400' : 'bg-blue-500'}`} />}
+                    {hasFopDeadline && <div className="w-1.5 h-1.5 rounded-full bg-amber-500" />}
                     {hasRecurring && <div className="w-1.5 h-1.5 rounded-full bg-purple-500" />}
                     {hasHoliday && <div className="w-1.5 h-1.5 rounded-full bg-rose-500" />}
-                    {isToday && !hasTasks && !hasHoliday && !hasRecurring && <div className="w-1 h-1 rounded-full bg-blue-300" />}
+                    {isToday && !hasTasks && !hasHoliday && !hasRecurring && !hasFopDeadline && <div className="w-1 h-1 rounded-full bg-blue-300" />}
                   </div>
                 </button>
               );
@@ -544,11 +573,12 @@ export function Planner() {
                     {dayEvents.map(event => {
                       const done = isEventCompletedOnDate(event, todayStr);
                       const isRecurring = event.recurrence && event.recurrence !== 'none';
+                      const isFopDl = 'isFopTaxDeadline' in event && Boolean((event as FopTaxDeadline).isFopTaxDeadline);
                       return (
                         <div key={event.id} className="flex w-full items-center gap-2.5 rounded-xl bg-white p-3 dark:bg-gray-800 shadow-xs">
                           <button
                             type="button"
-                            onClick={() => toggleCalendarEvent(event.id, todayStr)}
+                            onClick={() => handleToggleAnyEvent(event, todayStr)}
                             aria-label={done ? t('planner.markUndoneEvent') : t('planner.markDoneEvent')}
                             className={`shrink-0 transition-colors ${done ? 'text-emerald-500' : 'text-gray-300 hover:text-purple-500'}`}
                           >
@@ -562,6 +592,7 @@ export function Planner() {
                           >
                             <div className="flex items-center gap-1.5">
                               {event.isHoliday && <PartyPopper size={13} className="shrink-0 text-rose-500" />}
+                              {isFopDl && <ShieldCheck size={13} className="shrink-0 text-amber-500" />}
                               <p className={`text-sm font-bold truncate ${done ? 'line-through text-gray-400' : 'text-gray-900 dark:text-white'}`}>
                                 {event.title}
                               </p>
@@ -569,6 +600,11 @@ export function Planner() {
                             <p className="text-[10px] text-gray-400 flex flex-wrap items-center gap-1.5 mt-0.5">
                               {!event.isHoliday && (
                                 <span>{event.time}{event.endTime ? `–${event.endTime}` : ''}</span>
+                              )}
+                              {isFopDl && (
+                                <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
+                                  {t('fop.txTaxBadge')}
+                                </span>
                               )}
                               {isRecurring && (
                                 <span className={`inline-flex items-center gap-1 font-semibold ${event.isHoliday ? 'text-rose-500' : 'text-purple-600 dark:text-purple-400'}`}>
@@ -744,7 +780,7 @@ export function Planner() {
         {viewMode === 'week' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <div className="lg:col-span-7">
-              <WeekView tasks={tasks} events={calendarEvents} dateLocale={dateLocale} weekdaysMonSun={weekdaysMonSun} t={t} onSelectDay={(d) => { setActiveDate(d); setViewMode('day'); }} />
+              <WeekView tasks={tasks} events={allEvents} dateLocale={dateLocale} weekdaysMonSun={weekdaysMonSun} t={t} onSelectDay={(d) => { setActiveDate(d); setViewMode('day'); }} />
             </div>
             <section className="lg:col-span-5">
               <h3 className="text-sm font-bold text-gray-900 dark:text-white mb-3 uppercase tracking-wider">{t('planner.habits_week')}</h3>
@@ -775,11 +811,11 @@ export function Planner() {
 
         {/* ── MONTH VIEW */}
         {viewMode === 'month' && (
-          <MonthView month={currentMonth} tasks={tasks} events={calendarEvents} weekdaysMonSun={weekdaysMonSun} t={t} onSelectDay={(d) => { setActiveDate(d); setViewMode('day'); }} />
+          <MonthView month={currentMonth} tasks={tasks} events={allEvents} weekdaysMonSun={weekdaysMonSun} t={t} onSelectDay={(d) => { setActiveDate(d); setViewMode('day'); }} />
         )}
 
         {/* ── YEAR VIEW */}
-        {viewMode === 'year' && <YearView tasks={tasks} events={calendarEvents} monthsShort={monthsShort} t={t} onSelectDay={(d) => { setActiveDate(d); setViewMode('day'); }} />}
+        {viewMode === 'year' && <YearView tasks={tasks} events={allEvents} monthsShort={monthsShort} t={t} onSelectDay={(d) => { setActiveDate(d); setViewMode('day'); }} />}
 
         <Watermark />
       </div>
@@ -855,6 +891,22 @@ export function Planner() {
               </div>
             </div>
           </div>
+
+          {strategicGoals.length > 0 && (
+            <div>
+              <label className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5 block">{t('hub.goalLinkLabel')}</label>
+              <select
+                value={newTask.goalId ?? ''}
+                onChange={e => setNewTask(p => ({ ...p, goalId: e.target.value ? Number(e.target.value) : undefined }))}
+                className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-3 outline-none text-sm text-gray-900 dark:text-white"
+              >
+                <option value="">{t('hub.noGoalOption')}</option>
+                {strategicGoals.map(g => (
+                  <option key={g.id} value={g.id}>🎯 {g.title}</option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div>
             <label className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5 block">{t('planner.description')}</label>
@@ -1161,47 +1213,66 @@ export function Planner() {
       </Modal>
 
       <Modal isOpen={!!selectedEvent} onClose={() => setSelectedEvent(null)} title={selectedEvent?.title || t('planner.addEvent')}>
-        {selectedEvent && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="text-sm font-bold text-blue-600">
-                {selectedEvent.date}{!selectedEvent.isHoliday ? ` · ${selectedEvent.time}${selectedEvent.endTime ? `–${selectedEvent.endTime}` : ''}` : ''}
-              </p>
-              {selectedEvent.recurrence && selectedEvent.recurrence !== 'none' && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-purple-100 px-2.5 py-0.5 text-[11px] font-bold text-purple-700 dark:bg-purple-900/30 dark:text-purple-300">
-                  <Repeat size={11} /> {formatRecurrenceLabel(selectedEvent, weekdaysMonSun, t)}
-                  {selectedEvent.repeatUntil ? ` · ${t('planner.untilPrefix', { date: selectedEvent.repeatUntil })}` : ''}
-                </span>
-              )}
-              {selectedEvent.isHoliday && (
-                <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-[11px] font-bold text-rose-600">
-                  {t('planner.holidayTag')}
-                </span>
-              )}
+        {selectedEvent && (() => {
+          const isFopDl = 'isFopTaxDeadline' in selectedEvent && Boolean((selectedEvent as FopTaxDeadline).isFopTaxDeadline);
+          return (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm font-bold text-blue-600">
+                  {selectedEvent.date}{!selectedEvent.isHoliday ? ` · ${selectedEvent.time}${selectedEvent.endTime ? `–${selectedEvent.endTime}` : ''}` : ''}
+                </p>
+                {isFopDl && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
+                    <ShieldCheck size={11} /> {t('fop.txTaxBadge')}
+                  </span>
+                )}
+                {selectedEvent.recurrence && selectedEvent.recurrence !== 'none' && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-purple-100 px-2.5 py-0.5 text-[11px] font-bold text-purple-700 dark:bg-purple-900/30 dark:text-purple-300">
+                    <Repeat size={11} /> {formatRecurrenceLabel(selectedEvent, weekdaysMonSun, t)}
+                    {selectedEvent.repeatUntil ? ` · ${t('planner.untilPrefix', { date: selectedEvent.repeatUntil })}` : ''}
+                  </span>
+                )}
+                {selectedEvent.isHoliday && (
+                  <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-[11px] font-bold text-rose-600">
+                    {t('planner.holidayTag')}
+                  </span>
+                )}
+              </div>
+              <p className="rounded-xl bg-gray-50 p-4 text-sm dark:bg-gray-800">{selectedEvent.description || t('planner.noDesc')}</p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={() => { handleToggleAnyEvent(selectedEvent, todayStr); setSelectedEvent(null); }}
+                  className="flex-1 rounded-xl bg-blue-600 py-3 text-sm font-bold text-white"
+                >
+                  {isEventCompletedOnDate(selectedEvent, todayStr) ? t('planner.markUndoneEvent') : t('planner.markDoneEvent')}
+                </button>
+                {isFopDl ? (
+                  <button
+                    onClick={() => { setSelectedEvent(null); navigate('/finance'); }}
+                    className="flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-3 text-sm font-bold text-white hover:bg-amber-600"
+                  >
+                    <ShieldCheck size={14} /> {t('fop.payTaxBtn')}
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      onClick={() => openEditEventModal(selectedEvent)}
+                      className="flex items-center gap-1 rounded-xl bg-gray-100 px-4 py-3 text-sm font-bold text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200"
+                    >
+                      <Pencil size={14} /> {t('common.edit')}
+                    </button>
+                    <button
+                      onClick={() => { removeCalendarEvent(selectedEvent.id); setSelectedEvent(null); }}
+                      className="rounded-xl bg-rose-50 px-4 py-3 text-sm font-bold text-rose-600 dark:bg-rose-900/20"
+                    >
+                      {t('common.delete')}
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
-            <p className="rounded-xl bg-gray-50 p-4 text-sm dark:bg-gray-800">{selectedEvent.description || t('planner.noDesc')}</p>
-            <div className="flex flex-wrap gap-2">
-              <button
-                onClick={() => { toggleCalendarEvent(selectedEvent.id, todayStr); setSelectedEvent(null); }}
-                className="flex-1 rounded-xl bg-blue-600 py-3 text-sm font-bold text-white"
-              >
-                {isEventCompletedOnDate(selectedEvent, todayStr) ? t('planner.markUndoneEvent') : t('planner.markDoneEvent')}
-              </button>
-              <button
-                onClick={() => openEditEventModal(selectedEvent)}
-                className="flex items-center gap-1 rounded-xl bg-gray-100 px-4 py-3 text-sm font-bold text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200"
-              >
-                <Pencil size={14} /> {t('common.edit')}
-              </button>
-              <button
-                onClick={() => { removeCalendarEvent(selectedEvent.id); setSelectedEvent(null); }}
-                className="rounded-xl bg-rose-50 px-4 py-3 text-sm font-bold text-rose-600 dark:bg-rose-900/20"
-              >
-                {t('common.delete')}
-              </button>
-            </div>
-          </div>
-        )}
+          );
+        })()}
       </Modal>
 
       {/* AI Daily Planning Modal */}
