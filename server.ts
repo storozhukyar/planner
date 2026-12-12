@@ -16,11 +16,32 @@ try {
 const PORT = Number(process.env.PORT) || 3000;
 const PRIMARY_MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-4-hydrogen';
 const FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL?.trim() || 'gemini-3.5-flash-lite';
-const FIREBASE_PROJECT_ID = (
-  process.env.FIREBASE_PROJECT_ID?.trim() ||
-  process.env.VITE_FIREBASE_PROJECT_ID?.trim() ||
-  ''
-);
+function resolveFirebaseProjectId(): string {
+  const direct =
+    process.env.FIREBASE_PROJECT_ID?.trim() ||
+    process.env.VITE_FIREBASE_PROJECT_ID?.trim();
+  if (direct) return direct;
+  if (process.env.FIREBASE_CONFIG) {
+    try {
+      const parsed = JSON.parse(process.env.FIREBASE_CONFIG) as { projectId?: string };
+      if (parsed.projectId?.trim()) return parsed.projectId.trim();
+    } catch {
+      // ignore invalid FIREBASE_CONFIG JSON
+    }
+  }
+  try {
+    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as { projectId?: string };
+      if (raw.projectId?.trim()) return raw.projectId.trim();
+    }
+  } catch {
+    // ignore file read/parse issues
+  }
+  return '';
+}
+
+const FIREBASE_PROJECT_ID = resolveFirebaseProjectId();
 const FIREBASE_DATABASE_ID = process.env.FIREBASE_DATABASE_ID?.trim() || '(default)';
 const ALLOWED_EMAILS = (process.env.ALLOWED_EMAILS || '')
   .split(',')
@@ -56,6 +77,7 @@ function normalizeLang(lang?: unknown): LangCode {
 
 const SERVER_ERRORS: Record<LangCode, {
   missingKey: string;
+  missingFirebaseProject: string;
   emptyModel: string;
   invalidKey: string;
   quotaExceeded: string;
@@ -72,6 +94,7 @@ const SERVER_ERRORS: Record<LangCode, {
 }> = {
   uk: {
     missingKey: 'Не налаштовано ключ GEMINI_API_KEY. Додайте його в панелі Settings → Secrets (або у локальний .env).',
+    missingFirebaseProject: 'На сервері не задано FIREBASE_PROJECT_ID для перевірки входу Firebase. Додайте змінну FIREBASE_PROJECT_ID у Settings → Secrets (або налаштування середовища хостингу).',
     emptyModel: 'Модель повернула порожню відповідь.',
     invalidKey: 'Ключ GEMINI_API_KEY недійсний або не має доступу. Перевірте значення у Settings → Secrets.',
     quotaExceeded: 'Перевищено ліміт запитів Gemini API (429). Спробуйте трохи пізніше або перевірте квоту ключа.',
@@ -88,6 +111,7 @@ const SERVER_ERRORS: Record<LangCode, {
   },
   en: {
     missingKey: 'GEMINI_API_KEY is not configured. Please add it in Settings → Secrets (or local .env).',
+    missingFirebaseProject: 'FIREBASE_PROJECT_ID is not configured on the server to verify Firebase sign-in. Add FIREBASE_PROJECT_ID in Settings → Secrets (or server env vars).',
     emptyModel: 'The AI model returned an empty response.',
     invalidKey: 'GEMINI_API_KEY is invalid or lacks permissions. Check Settings → Secrets.',
     quotaExceeded: 'AI API rate limit exceeded (429). Try again shortly or check your key quota.',
@@ -104,6 +128,7 @@ const SERVER_ERRORS: Record<LangCode, {
   },
   pl: {
     missingKey: 'Klucz GEMINI_API_KEY nie jest skonfigurowany. Dodaj go w Settings → Secrets.',
+    missingFirebaseProject: 'Na serwerze nie skonfigurowano FIREBASE_PROJECT_ID do weryfikacji logowania Firebase. Dodaj FIREBASE_PROJECT_ID w Settings → Secrets.',
     emptyModel: 'Model AI zwrócił pustą odpowiedź.',
     invalidKey: 'Klucz GEMINI_API_KEY jest nieprawidłowy lub nie ma uprawnień.',
     quotaExceeded: 'Przekroczono limit zapytań API (429). Spróbuj ponownie za chwilę.',
@@ -120,6 +145,7 @@ const SERVER_ERRORS: Record<LangCode, {
   },
   de: {
     missingKey: 'GEMINI_API_KEY ist nicht konfiguriert. Bitte in Settings → Secrets hinzufügen.',
+    missingFirebaseProject: 'FIREBASE_PROJECT_ID ist auf dem Server nicht zur Prüfung der Firebase-Anmeldung konfiguriert. Bitte in Settings → Secrets hinzufügen.',
     emptyModel: 'Das KI-Modell hat eine leere Antwort zurückgegeben.',
     invalidKey: 'GEMINI_API_KEY ist ungültig oder hat keine Berechtigung.',
     quotaExceeded: 'API-Anfragelimit überschritten (429). Bitte später erneut versuchen.',
@@ -136,6 +162,7 @@ const SERVER_ERRORS: Record<LangCode, {
   },
   fr: {
     missingKey: 'La clé GEMINI_API_KEY n’est pas configurée. Ajoutez-la dans Settings → Secrets.',
+    missingFirebaseProject: 'FIREBASE_PROJECT_ID n’est pas configuré sur le serveur pour vérifier la connexion Firebase. Ajoutez FIREBASE_PROJECT_ID dans Settings → Secrets.',
     emptyModel: 'Le modèle IA a renvoyé une réponse vide.',
     invalidKey: 'La clé GEMINI_API_KEY est invalide ou n’a pas accès.',
     quotaExceeded: 'Limite de requêtes API dépassée (429). Réessayez plus tard.',
@@ -152,6 +179,7 @@ const SERVER_ERRORS: Record<LangCode, {
   },
   es: {
     missingKey: 'La clave GEMINI_API_KEY no está configurada. Agrégala en Settings → Secrets.',
+    missingFirebaseProject: 'FIREBASE_PROJECT_ID no está configurado en el servidor para verificar el inicio de sesión de Firebase. Agrégalo en Settings → Secrets.',
     emptyModel: 'El modelo de IA devolvió una respuesta vacía.',
     invalidKey: 'La clave GEMINI_API_KEY no es válida o no tiene acceso.',
     quotaExceeded: 'Límite de solicitudes de la API excedido (429). Inténtalo más tarde.',
@@ -168,6 +196,7 @@ const SERVER_ERRORS: Record<LangCode, {
   },
   ja: {
     missingKey: 'GEMINI_API_KEY が設定されていません。Settings → Secrets で追加してください。',
+    missingFirebaseProject: 'サーバーに Firebase 認証検証用の FIREBASE_PROJECT_ID が設定されていません。Settings → Secrets で設定してください。',
     emptyModel: 'AIモデルから空の応答が返されました。',
     invalidKey: 'GEMINI_API_KEY が無効または権限がありません。',
     quotaExceeded: 'APIリクエスト上限 (429) に達しました。しばらくしてから再試行してください。',
@@ -184,6 +213,7 @@ const SERVER_ERRORS: Record<LangCode, {
   },
   zh: {
     missingKey: '尚未配置 GEMINI_API_KEY。请在 Settings → Secrets 中添加。',
+    missingFirebaseProject: '服务器未配置用于验证 Firebase 登录的 FIREBASE_PROJECT_ID。请在 Settings → Secrets 或服务器环境变量中添加。',
     emptyModel: 'AI 模型返回了空响应。',
     invalidKey: 'GEMINI_API_KEY 无效或没有访问权限。',
     quotaExceeded: '已超出 API 请求频率限制 (429)，请稍后再试。',
@@ -361,7 +391,7 @@ async function requireAiAuth(req: AuthedRequest, res: Response, next: NextFuncti
       return next();
     }
     return res.status(503).json({
-      error: `${dict.invalidKey} (FIREBASE_PROJECT_ID not configured on server)`,
+      error: dict.missingFirebaseProject,
     });
   }
 
@@ -433,7 +463,15 @@ async function createApp() {
 
   const allowedOrigins = (process.env.ALLOWED_ORIGINS || '')
     .split(',')
-    .map(o => o.trim())
+    .map(o => {
+      const trimmed = o.trim().replace(/\/+$/, '');
+      if (!trimmed) return '';
+      try {
+        return new URL(trimmed).origin;
+      } catch {
+        return trimmed;
+      }
+    })
     .filter(Boolean);
 
   app.use('/api', (req: Request, res: Response, next) => {
