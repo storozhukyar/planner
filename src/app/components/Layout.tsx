@@ -27,7 +27,16 @@ import {
 import { useLanguage } from '../i18n/LanguageContext';
 import { translateBuiltInCategory } from '../i18n/helpers';
 import { EmojiPicker } from './EmojiPicker';
+import { WorkspaceModeSwitch } from './WorkspaceModeSwitch';
 import { toDateStr } from '../utils/date';
+import {
+  getAccountScope,
+  getTransactionScope,
+  matchesCategoryScope,
+  matchesGoalScope,
+  toUahAmount,
+  type WorkspaceMode,
+} from '../utils/fop';
 
 type CreateAction = 'task' | 'habit' | 'transaction' | 'goal' | null;
 type CommandTab = 'create' | 'control' | 'feedback';
@@ -49,6 +58,7 @@ export function Layout() {
     unreadCount,
     userProfile,
     uiPreferences,
+    workspaceMode,
     tasks,
     habits,
     transactions,
@@ -103,8 +113,18 @@ export function Layout() {
   // Quick create form state
   const [task, setTask] = useState({ title: '', priority: 'Medium' as 'High' | 'Medium' | 'Low', time: '09:00', deadline: toDateStr(), deadlineTime: '', desc: '', goalId: '' });
   const [habit, setHabit] = useState({ name: '', icon: '⭐' });
-  const [transaction, setTransaction] = useState({ title: '', amount: '', type: 'expense' as 'income' | 'expense', category: '', currency: 'UAH' as CurrencyCode, accountId: '', goalId: '', isFopIncome: Boolean(userProfile.fopConfig?.enabled) });
-  const [goal, setGoal] = useState({ title: '', deadline: '' });
+  const [transaction, setTransaction] = useState({
+    title: '',
+    amount: '',
+    type: 'expense' as 'income' | 'expense',
+    category: '',
+    currency: 'UAH' as CurrencyCode,
+    accountId: '',
+    goalId: '',
+    scope: workspaceMode as WorkspaceMode,
+    isFopIncome: workspaceMode === 'fop',
+  });
+  const [goal, setGoal] = useState({ title: '', deadline: '', scope: workspaceMode as WorkspaceMode });
   const [goalSteps, setGoalSteps] = useState<DraftStep[]>([{ title: '', deadline: '', comment: '' }]);
   const [goalTasks, setGoalTasks] = useState<DraftGoalTask[]>([{ title: '', deadline: toDateStr(), time: '09:00' }]);
 
@@ -115,25 +135,32 @@ export function Layout() {
   const [fastTxAccountId, setFastTxAccountId] = useState('');
   const [fastTxCurrency, setFastTxCurrency] = useState<CurrencyCode>('UAH');
 
-  // Feedback state
-  const [fbKind, setFbKind] = useState<FeedbackEntry['kind']>('suggestion');
-  const [fbArea, setFbArea] = useState<string>('Загальне');
+  // Feedback form & filter state
+  const [fbKind, setFbKind] = useState<'comment' | 'suggestion' | 'bug'>('comment');
+  const [fbArea, setFbArea] = useState('Головна');
   const [fbTitle, setFbTitle] = useState('');
   const [fbMessage, setFbMessage] = useState('');
   const [fbFilter, setFbFilter] = useState<'all' | 'open' | 'resolved'>('all');
-  const [fbCopied, setFbCopied] = useState(false);
   const [fbJustSaved, setFbJustSaved] = useState(false);
+  const [fbCopied, setFbCopied] = useState(false);
 
   const today = toDateStr();
   const todayTasks = useMemo(() => tasks.filter(item => !item.date || item.date === today), [tasks, today]);
   const pendingTasksCount = useMemo(() => todayTasks.filter(item => !item.completed).length, [todayTasks]);
 
+  const scopedQuickAccounts = useMemo(
+    () => financeAccounts.filter(a => getAccountScope(a) === workspaceMode),
+    [financeAccounts, workspaceMode]
+  );
+
   const operatingUahNet = useMemo(() => {
-    const uahTx = transactions.filter(tx => (tx.currency || 'UAH') === 'UAH' && !isInternalTransfer(tx));
-    const inc = uahTx.filter(tx => tx.type === 'income').reduce((s, tx) => s + tx.amount, 0);
-    const exp = uahTx.filter(tx => tx.type === 'expense').reduce((s, tx) => s + tx.amount, 0);
-    return inc - exp;
-  }, [transactions]);
+    const uahTx = transactions.filter(
+      tx => !isInternalTransfer(tx) && getTransactionScope(tx, financeAccounts) === workspaceMode
+    );
+    const inc = uahTx.filter(tx => tx.type === 'income').reduce((s, tx) => s + toUahAmount(tx.amount, tx.currency, userProfile.fopConfig?.fxRates), 0);
+    const exp = uahTx.filter(tx => tx.type === 'expense').reduce((s, tx) => s + toUahAmount(tx.amount, tx.currency, userProfile.fopConfig?.fxRates), 0);
+    return Math.round(inc - exp);
+  }, [transactions, financeAccounts, workspaceMode, userProfile.fopConfig?.fxRates]);
 
   const openFeedbackCount = useMemo(
     () => feedbackEntries.filter(entry => !entry.resolved).length,
@@ -152,6 +179,15 @@ export function Layout() {
   };
 
   const openQuickCreate = (action: CreateAction = null, tab: CommandTab = 'create') => {
+    setTransaction(current => ({
+      ...current,
+      scope: workspaceMode,
+      accountId: '',
+      category: '',
+      isFopIncome: workspaceMode === 'fop',
+    }));
+    setGoal(current => ({ ...current, scope: workspaceMode }));
+    setFastTxAccountId('');
     setCommandTab(tab);
     setCreateAction(action);
     setCreateOpen(true);
@@ -183,18 +219,20 @@ export function Layout() {
         title: transaction.title.trim(),
         amount: Number(transaction.amount),
         type: transaction.type,
-        category: transaction.category || (transaction.type === 'income' ? 'Інший дохід' : 'Без категорії'),
+        category: transaction.category || (transaction.type === 'income' ? (transaction.scope === 'fop' ? 'Дохід ФОП' : 'Інший дохід') : 'Без категорії'),
         date: todayDate,
         currency: transaction.currency || acc?.currency || 'UAH',
         accountId: acc?.id,
         goalId: transaction.goalId ? Number(transaction.goalId) : undefined,
-        isFopIncome: transaction.type === 'income' && userProfile.fopConfig?.enabled ? transaction.isFopIncome : undefined,
+        scope: transaction.scope,
+        isFopIncome: transaction.type === 'income' && transaction.scope === 'fop' ? transaction.isFopIncome : false,
       });
-      setTransaction({ title: '', amount: '', type: 'expense', category: '', currency: 'UAH', accountId: '', goalId: '', isFopIncome: Boolean(userProfile.fopConfig?.enabled) });
+      setTransaction({ title: '', amount: '', type: 'expense', category: '', currency: 'UAH', accountId: '', goalId: '', scope: workspaceMode, isFopIncome: workspaceMode === 'fop' });
     } else if (createAction === 'goal' && goal.title.trim()) {
       const created = addStrategicGoal({
         title: goal.title.trim(),
         deadline: goal.deadline,
+        scope: goal.scope,
         steps: goalSteps
           .filter(s => s.title.trim())
           .map(s => ({
@@ -221,7 +259,7 @@ export function Layout() {
             deadline: gt.deadline || todayDate,
           });
         });
-      setGoal({ title: '', deadline: '' });
+      setGoal({ title: '', deadline: '', scope: workspaceMode });
       setGoalSteps([{ title: '', deadline: '', comment: '' }]);
       setGoalTasks([{ title: '', deadline: todayDate, time: '09:00' }]);
     } else {
@@ -235,7 +273,10 @@ export function Layout() {
     const amount = Number(fastTxAmount);
     if (!fastTxTitle.trim() || !amount || amount <= 0) return;
     const acc = fastTxAccountId ? financeAccounts.find(a => String(a.id) === fastTxAccountId) : undefined;
-    const defaultCat = budgetCategories.find(c => (c.type || 'expense') === fastTxType)?.name || (fastTxType === 'income' ? 'Інший дохід' : 'Без категорії');
+    const txScope: WorkspaceMode = acc ? getAccountScope(acc) : workspaceMode;
+    const defaultCat =
+      budgetCategories.find(c => (c.type || 'expense') === fastTxType && matchesCategoryScope(c, txScope))?.name ||
+      (fastTxType === 'income' ? (txScope === 'fop' ? 'Дохід ФОП' : 'Інший дохід') : 'Без категорії');
     addTransaction({
       title: fastTxTitle.trim(),
       amount,
@@ -244,6 +285,8 @@ export function Layout() {
       date: today,
       currency: fastTxCurrency || acc?.currency || 'UAH',
       accountId: acc?.id,
+      scope: txScope,
+      isFopIncome: fastTxType === 'income' ? txScope === 'fop' : false,
     });
     setFastTxTitle('');
     setFastTxAmount('');
@@ -350,6 +393,9 @@ export function Layout() {
             tips={[t('layout.navHelpTip')]}
           />
         </div>
+
+        {/* Workspace Mode Switch (Personal vs FOP) */}
+        <WorkspaceModeSwitch fullWidth className="mb-3" />
 
         {/* Unified + Menu trigger */}
         <button
@@ -718,8 +764,10 @@ export function Layout() {
 
                 {/* Fast Inline Transaction */}
                 <div className="rounded-2xl border border-gray-100 bg-gray-50 p-3 dark:border-gray-800 dark:bg-gray-800/50">
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">{t('layout.fastOpTitle')}</span>
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                      {t('layout.fastOpTitle')} · {workspaceMode === 'fop' ? t('mode.fop') : t('mode.personal')}
+                    </span>
                     <span className="text-[11px] font-bold tabular-nums text-gray-700 dark:text-gray-300">
                       {t('layout.operUah')}: {formatMoney(operatingUahNet, 'UAH', language)}
                     </span>
@@ -740,20 +788,20 @@ export function Layout() {
                       <ArrowDownRight size={13} /> {t('quickCreate.income')}
                     </button>
                   </div>
-                  {financeAccounts.length > 0 && (
+                  {scopedQuickAccounts.length > 0 && (
                     <div className="mb-2 flex gap-2">
                       <select
                         value={fastTxAccountId}
                         onChange={e => {
                           const val = e.target.value;
                           setFastTxAccountId(val);
-                          const acc = financeAccounts.find(a => String(a.id) === val);
+                          const acc = scopedQuickAccounts.find(a => String(a.id) === val);
                           if (acc) setFastTxCurrency(acc.currency);
                         }}
                         className="min-w-0 flex-1 rounded-xl bg-white px-2.5 py-2 text-xs outline-none dark:bg-gray-900 dark:text-white"
                       >
                         <option value="">{t('layout.noAccount')}</option>
-                        {financeAccounts.map(a => (
+                        {scopedQuickAccounts.map(a => (
                           <option key={a.id} value={String(a.id)}>{a.icon || '💳'} {a.name} ({a.currency})</option>
                         ))}
                       </select>
@@ -1095,10 +1143,30 @@ export function Layout() {
             </>}
 
             {createAction === 'transaction' && <>
-              <div className="flex rounded-xl bg-gray-100 p-1 dark:bg-gray-700">
-                {([['expense', t('quickCreate.expense')], ['income', t('quickCreate.income')]] as const).map(([key, label]) => (
-                  <button key={key} onClick={() => setTransaction(current => ({ ...current, type: key }))} className={`flex-1 rounded-lg py-2 text-sm font-bold ${transaction.type === key ? 'bg-white shadow-sm dark:bg-gray-600' : 'text-gray-500'}`}>{label}</button>
-                ))}
+              <div className="grid grid-cols-2 gap-2">
+                <div className="flex rounded-xl bg-gray-100 p-1 dark:bg-gray-700">
+                  {([['expense', t('quickCreate.expense')], ['income', t('quickCreate.income')]] as const).map(([key, label]) => (
+                    <button key={key} type="button" onClick={() => setTransaction(current => ({ ...current, type: key }))} className={`flex-1 rounded-lg py-2 text-xs font-bold ${transaction.type === key ? 'bg-white shadow-sm dark:bg-gray-600' : 'text-gray-500'}`}>{label}</button>
+                  ))}
+                </div>
+                <div className="flex rounded-xl bg-gray-100 p-1 dark:bg-gray-700">
+                  {([['personal', t('mode.personal')], ['fop', t('mode.fop')]] as const).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setTransaction(current => ({ ...current, scope: key, accountId: '', category: '', isFopIncome: key === 'fop' }))}
+                      className={`flex-1 rounded-lg py-2 text-xs font-bold ${
+                        transaction.scope === key
+                          ? key === 'fop'
+                            ? 'bg-emerald-600 text-white shadow-sm'
+                            : 'bg-white text-gray-900 shadow-sm dark:bg-gray-600 dark:text-white'
+                          : 'text-gray-500'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
               <input autoFocus value={transaction.title} onChange={event => setTransaction(current => ({ ...current, title: event.target.value }))} placeholder={t('finance.title_label')} className="w-full rounded-xl bg-gray-50 p-3 outline-none focus:ring-2 focus:ring-blue-500/20 dark:bg-gray-800" />
               <div className="grid grid-cols-3 gap-2">
@@ -1109,7 +1177,7 @@ export function Layout() {
                   ))}
                 </select>
               </div>
-              {financeAccounts.length > 0 && (
+              {financeAccounts.some(a => getAccountScope(a) === transaction.scope) && (
                 <select
                   value={transaction.accountId}
                   onChange={event => {
@@ -1124,24 +1192,30 @@ export function Layout() {
                   className="w-full rounded-xl bg-gray-50 p-3 text-sm dark:bg-gray-800"
                 >
                   <option value="">{t('layout.accountBindingNone')}</option>
-                  {financeAccounts.map(a => (
-                    <option key={a.id} value={String(a.id)}>{a.icon || '💳'} {a.name} ({a.currency})</option>
-                  ))}
+                  {financeAccounts
+                    .filter(a => getAccountScope(a) === transaction.scope)
+                    .map(a => (
+                      <option key={a.id} value={String(a.id)}>{a.icon || '💳'} {a.name} ({a.currency})</option>
+                    ))}
                 </select>
               )}
               <select value={transaction.category} onChange={event => setTransaction(current => ({ ...current, category: event.target.value }))} className="w-full rounded-xl bg-gray-50 p-3 dark:bg-gray-800">
                 <option value="">{transaction.type === 'income' ? t('layout.otherIncome') : t('layout.noCategory')}</option>
-                {budgetCategories.filter(category => (category.type || 'expense') === transaction.type).map(category => <option key={category.id} value={category.name}>{category.emoji} {translateBuiltInCategory(category.name, t)}</option>)}
+                {budgetCategories
+                  .filter(category => (category.type || 'expense') === transaction.type && matchesCategoryScope(category, transaction.scope))
+                  .map(category => <option key={category.id} value={category.name}>{category.emoji} {translateBuiltInCategory(category.name, t)}</option>)}
               </select>
-              {strategicGoals.length > 0 && (
+              {strategicGoals.some(g => matchesGoalScope(g, transaction.scope)) && (
                 <select value={transaction.goalId} onChange={event => setTransaction(current => ({ ...current, goalId: event.target.value }))} className="w-full rounded-xl bg-gray-50 p-3 text-sm dark:bg-gray-800">
                   <option value="">{t('hub.noGoalOption')}</option>
-                  {strategicGoals.map(g => (
-                    <option key={g.id} value={String(g.id)}>🎯 {g.title}</option>
-                  ))}
+                  {strategicGoals
+                    .filter(g => matchesGoalScope(g, transaction.scope))
+                    .map(g => (
+                      <option key={g.id} value={String(g.id)}>🎯 {g.title}</option>
+                    ))}
                 </select>
               )}
-              {userProfile.fopConfig?.enabled && transaction.type === 'income' && (
+              {transaction.scope === 'fop' && transaction.type === 'income' && (
                 <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs font-semibold text-emerald-900 dark:border-emerald-900/40 dark:bg-emerald-900/15 dark:text-emerald-200">
                   <input
                     type="checkbox"
@@ -1155,6 +1229,24 @@ export function Layout() {
             </>}
 
             {createAction === 'goal' && <>
+              <div className="flex rounded-xl bg-gray-100 p-1 dark:bg-gray-700">
+                {([['personal', t('mode.personal')], ['fop', t('mode.fop')]] as const).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setGoal(current => ({ ...current, scope: key }))}
+                    className={`flex-1 rounded-lg py-2 text-xs font-bold ${
+                      goal.scope === key
+                        ? key === 'fop'
+                          ? 'bg-emerald-600 text-white shadow-sm'
+                          : 'bg-white text-gray-900 shadow-sm dark:bg-gray-600 dark:text-white'
+                        : 'text-gray-500'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               <input autoFocus value={goal.title} onChange={event => setGoal(current => ({ ...current, title: event.target.value }))} placeholder={t('quickCreate.goalPlaceholder')} className="w-full rounded-xl bg-gray-50 p-3 outline-none focus:ring-2 focus:ring-blue-500/20 dark:bg-gray-800" />
               <div>
                 <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-500">{t('layout.totalTerm')}</label>

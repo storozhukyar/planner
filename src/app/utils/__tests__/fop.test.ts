@@ -3,12 +3,21 @@ import {
   FOP_TAX_CATEGORY,
   buildGoalFlowMetrics,
   calculateFopSummary,
+  computeTotalCashUah,
   generateFopTaxDeadlines,
+  getAccountScope,
+  getBudgetCategoryScope,
   getDefaultFopConfig,
+  getSavingsGoalScope,
+  getTransactionScope,
+  isFopTaxableIncomeTx,
+  matchesCategoryScope,
+  matchesGoalScope,
   toUahAmount,
   type FopDeadlineLabels,
 } from '../fop';
 import type {
+  BudgetCategory,
   FinanceAccount,
   SavingsGoal,
   StrategicGoal,
@@ -55,7 +64,7 @@ describe('FOP tax calculator & Goal-Task-Money flow', () => {
   it('computes Group 3 FOP income, accrued taxes, tax payments, net spendable, and warning thresholds', () => {
     const refDate = new Date(2026, 2, 15, 12, 0, 0); // March 2026 -> Q1, 3 months elapsed
     const accounts: FinanceAccount[] = [
-      { id: 1, name: 'FOP UAH', kind: 'card', icon: '🏦', color: 'blue', currency: 'UAH', initialBalance: 50000 },
+      { id: 1, name: 'FOP UAH', kind: 'card', icon: '🏦', color: 'blue', currency: 'UAH', initialBalance: 50000, scope: 'fop' },
     ];
     const transactions: Transaction[] = [
       {
@@ -67,6 +76,7 @@ describe('FOP tax calculator & Goal-Task-Money flow', () => {
         category: 'Фріланс',
         date: '2026-03-05',
         accountId: 1,
+        scope: 'fop',
       },
       {
         id: 2,
@@ -78,6 +88,7 @@ describe('FOP tax calculator & Goal-Task-Money flow', () => {
         date: '2026-02-12',
         goalId: 10,
         accountId: 1,
+        scope: 'fop',
       },
       {
         id: 3,
@@ -254,4 +265,157 @@ describe('FOP tax calculator & Goal-Task-Money flow', () => {
     expect(m.reservedUah).toBe(4500);
     expect(m.effectiveHourlyRateUah).toBe(9500);
   });
+
+  it('accurately resolves Personal vs FOP scopes across accounts, transactions, reserves, categories, and goals', () => {
+    const fopAcc: FinanceAccount = { id: 1, name: 'FOP Monobank', kind: 'card', icon: '💼', color: 'indigo', currency: 'UAH', initialBalance: 0 };
+    const personalAcc: FinanceAccount = { id: 2, name: 'Чорна картка', kind: 'card', icon: '💳', color: 'gray', currency: 'UAH', initialBalance: 0 };
+    const explicitPersonalNamedFop: FinanceAccount = { id: 3, name: 'Business Personal Override', kind: 'card', icon: '💳', color: 'blue', currency: 'UAH', initialBalance: 0, scope: 'personal' };
+
+    expect(getAccountScope(fopAcc)).toBe('fop');
+    expect(getAccountScope(personalAcc)).toBe('personal');
+    expect(getAccountScope(explicitPersonalNamedFop)).toBe('personal');
+
+    const txFromFopAcc: Transaction = {
+      id: 10, title: 'Payment', amount: 5000, type: 'income', category: 'Дохід', date: '2026-06-01', accountId: 1,
+    };
+    const txFromPersonalAcc: Transaction = {
+      id: 11, title: 'Gift', amount: 2000, type: 'income', category: 'Подарунки', date: '2026-06-01', accountId: 2,
+    };
+    const txExplicitFop: Transaction = {
+      id: 12, title: 'Tax', amount: 1900, type: 'expense', category: FOP_TAX_CATEGORY, date: '2026-06-02', isTaxPayment: true,
+    };
+
+    expect(getTransactionScope(txFromFopAcc, [fopAcc, personalAcc])).toBe('fop');
+    expect(getTransactionScope(txFromPersonalAcc, [fopAcc, personalAcc])).toBe('personal');
+    expect(getTransactionScope(txExplicitFop, [fopAcc, personalAcc])).toBe('fop');
+
+    expect(getSavingsGoalScope({ title: 'Податковий резерв ЄП', scope: undefined })).toBe('fop');
+    expect(getSavingsGoalScope({ title: 'Відпустка', scope: undefined })).toBe('personal');
+    expect(getSavingsGoalScope({ title: 'Резерв ФОП', scope: 'personal' })).toBe('personal');
+
+    const fopCat: BudgetCategory = { id: 1, name: 'Реклама та сервіси', emoji: '📣', limit: 5000, type: 'expense' };
+    const sharedCat: BudgetCategory = { id: 2, name: 'Освіта', emoji: '📚', limit: 3000, type: 'expense' };
+    const personalCat: BudgetCategory = { id: 3, name: 'Продукти', emoji: '🛒', limit: 8000, type: 'expense' };
+
+    expect(getBudgetCategoryScope(fopCat)).toBe('fop');
+    expect(getBudgetCategoryScope(sharedCat)).toBe('both');
+    expect(getBudgetCategoryScope(personalCat)).toBe('personal');
+    expect(matchesCategoryScope(fopCat, 'fop')).toBe(true);
+    expect(matchesCategoryScope(fopCat, 'personal')).toBe(false);
+    expect(matchesCategoryScope(sharedCat, 'fop')).toBe(true);
+    expect(matchesCategoryScope(sharedCat, 'personal')).toBe(true);
+    expect(matchesCategoryScope(personalCat, 'fop')).toBe(false);
+
+    expect(matchesGoalScope({ scope: 'fop' }, 'fop')).toBe(true);
+    expect(matchesGoalScope({ scope: 'fop' }, 'personal')).toBe(false);
+    expect(matchesGoalScope({ scope: undefined }, 'fop')).toBe(true);
+    expect(matchesGoalScope({ scope: undefined }, 'personal')).toBe(true);
+  });
+
+  it('handles cross-contour transfers and strictly isolates personal balances & income from calculateFopSummary', () => {
+    const refDate = new Date(2026, 5, 15); // June 2026 -> 6 months elapsed
+    const accounts: FinanceAccount[] = [
+      { id: 1, name: 'Рахунок ФОП', kind: 'card', icon: '💼', color: 'indigo', currency: 'UAH', initialBalance: 100000, scope: 'fop' },
+      { id: 2, name: 'Особиста картка', kind: 'card', icon: '💳', color: 'emerald', currency: 'UAH', initialBalance: 15000, scope: 'personal' },
+    ];
+
+    const transactions: Transaction[] = [
+      // FOP business revenue
+      {
+        id: 1,
+        title: 'FOP Client Invoice',
+        amount: 60000,
+        currency: 'UAH',
+        type: 'income',
+        category: 'Дохід ФОП',
+        date: '2026-06-05',
+        accountId: 1,
+        scope: 'fop',
+      },
+      // Cross-contour withdrawal from FOP (1) -> Personal (2)
+      {
+        id: 2,
+        title: 'Вивід прибутку ФОП → Особиста',
+        amount: 50000,
+        currency: 'UAH',
+        type: 'expense',
+        category: 'Переказ між рахунками',
+        date: '2026-06-10',
+        accountId: 1,
+        scope: 'fop',
+        isTransfer: true,
+        externalId: 'pair-1-out',
+      },
+      {
+        id: 3,
+        title: 'Переказ з ФОП → Особиста',
+        amount: 50000,
+        currency: 'UAH',
+        type: 'income',
+        category: 'Переказ між рахунками',
+        date: '2026-06-10',
+        accountId: 2,
+        scope: 'personal',
+        isTransfer: true,
+        externalId: 'pair-1-in',
+      },
+      // Personal income even in Фріланс category & goalId on personal card should NOT count toward FOP taxable revenue
+      {
+        id: 4,
+        title: 'Sold personal bike',
+        amount: 25000,
+        currency: 'UAH',
+        type: 'income',
+        category: 'Фріланс',
+        date: '2026-06-11',
+        accountId: 2,
+        goalId: 99,
+        scope: 'personal',
+      },
+      // Explicit override isFopIncome: true should still be honored if user opted in
+      {
+        id: 5,
+        title: 'Opted-in FOP consulting',
+        amount: 10000,
+        currency: 'UAH',
+        type: 'income',
+        category: 'Консультації',
+        date: '2026-06-12',
+        accountId: 2,
+        scope: 'personal',
+        isFopIncome: true,
+      },
+    ];
+
+    // Check contour cash totals:
+    // FOP: 100,000 + 60,000 - 50,000 = 110,000
+    // Personal: 15,000 + 50,000 + 25,000 + 10,000 = 100,000
+    expect(computeTotalCashUah(transactions, accounts, undefined, 'fop')).toBe(110000);
+    expect(computeTotalCashUah(transactions, accounts, undefined, 'personal')).toBe(100000);
+    expect(computeTotalCashUah(transactions, accounts)).toBe(210000);
+
+    const cfg = {
+      ...getDefaultFopConfig(3),
+      singleTaxRatePct: 5,
+      militaryLevyPct: 1,
+      monthlyEsvUah: 1902,
+      includeAllNonTransferIncome: true,
+    };
+
+    // Personal non-FOP tx #4 must be excluded even with includeAllNonTransferIncome: true
+    expect(isFopTaxableIncomeTx(transactions[3], cfg, accounts)).toBe(false);
+    expect(isFopTaxableIncomeTx(transactions[2], cfg, accounts)).toBe(false); // transfer
+    expect(isFopTaxableIncomeTx(transactions[4], cfg, accounts)).toBe(true); // explicit override
+
+    const summary = calculateFopSummary(transactions, accounts, cfg, refDate);
+    // Taxable FOP income: 60,000 + 10,000 = 70,000 (cross-contour transfer #3 & personal tx #4 excluded)
+    expect(summary.ytdFopIncomeUah).toBe(70000);
+    expect(summary.monthFopIncomeUah).toBe(70000);
+    // Cash inside calculateFopSummary only counts FOP contour (110,000), not Personal (100,000)
+    expect(summary.totalCashUah).toBe(110000);
+    // Taxes: 70,000 * 6% = 4200 + 6 * 1902 (11412) = 15612
+    expect(summary.ytdTaxAccruedUah).toBe(15612);
+    expect(summary.netSpendableAfterTaxUah).toBe(110000 - 15612);
+  });
 });
+

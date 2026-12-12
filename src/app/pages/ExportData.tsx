@@ -37,6 +37,7 @@ export function ExportData() {
     dayNotes,
     pomodoroLogs,
     financeAccounts,
+    workspaceMode,
     exportFullBackup,
     importFullBackup,
   } = useAppContext();
@@ -61,6 +62,7 @@ export function ExportData() {
     dayNotes,
     pomodoroLogs,
     financeAccounts,
+    activeWorkspaceMode: workspaceMode,
     todayStr: toDateStr(),
   });
 

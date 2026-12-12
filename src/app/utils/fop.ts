@@ -1,4 +1,5 @@
 import type {
+  BudgetCategory,
   CalendarEvent,
   CurrencyCode,
   FinanceAccount,
@@ -11,6 +12,8 @@ import { isInternalTransfer } from './domainHelpers';
 import { deepWorkMinutes } from './stats';
 
 export type FopGroup = 1 | 2 | 3;
+export type WorkspaceMode = 'personal' | 'fop';
+export type CategoryScope = WorkspaceMode | 'both';
 
 export interface FopFxRates {
   USD: number;
@@ -207,6 +210,85 @@ export function toUahAmount(
   return safeAmt * rate;
 }
 
+export const FOP_ONLY_CATEGORY_NAMES = new Set([
+  FOP_TAX_CATEGORY,
+  'Бізнес',
+  'Дохід ФОП',
+  'Реклама та сервіси',
+  'Техніка та ПЗ',
+  'Банківські послуги',
+  'Комісії банку',
+]);
+
+export const BOTH_CONTOUR_CATEGORY_NAMES = new Set([
+  'Фриланс',
+  'Фріланс',
+  'Консультації',
+  'Проєкти',
+  'Освіта',
+  'Інше',
+  'Інший дохід',
+  'Інші витрати',
+  'Перенаправлення',
+  'Переказ між рахунками',
+]);
+
+export function getAccountScope(
+  acc: Pick<FinanceAccount, 'name' | 'scope'>
+): WorkspaceMode {
+  if (acc.scope === 'fop' || acc.scope === 'personal') return acc.scope;
+  if (/\b(фоп|fop|бізнес|business)\b/i.test(acc.name || '')) return 'fop';
+  return 'personal';
+}
+
+export function getTransactionScope(
+  tx: Pick<Transaction, 'scope' | 'accountId' | 'isTaxPayment' | 'category' | 'isFopIncome' | 'title'>,
+  accounts: Pick<FinanceAccount, 'id' | 'name' | 'scope'>[] = []
+): WorkspaceMode {
+  if (tx.scope === 'fop' || tx.scope === 'personal') return tx.scope;
+  if (tx.accountId !== undefined) {
+    const acc = accounts.find(a => a.id === tx.accountId);
+    if (acc) return getAccountScope(acc);
+  }
+  if (tx.isTaxPayment === true || tx.category === FOP_TAX_CATEGORY || tx.isFopIncome === true) {
+    return 'fop';
+  }
+  return 'personal';
+}
+
+export function getSavingsGoalScope(
+  goal: Pick<SavingsGoal, 'scope' | 'title'>
+): WorkspaceMode {
+  if (goal.scope === 'fop' || goal.scope === 'personal') return goal.scope;
+  if (/подат|фоп|fop|tax/i.test(goal.title || '')) return 'fop';
+  return 'personal';
+}
+
+export function getBudgetCategoryScope(
+  cat: Pick<BudgetCategory, 'scope' | 'name'>
+): CategoryScope {
+  if (cat.scope === 'fop' || cat.scope === 'personal' || cat.scope === 'both') return cat.scope;
+  if (FOP_ONLY_CATEGORY_NAMES.has(cat.name)) return 'fop';
+  if (BOTH_CONTOUR_CATEGORY_NAMES.has(cat.name)) return 'both';
+  return 'personal';
+}
+
+export function matchesCategoryScope(
+  cat: Pick<BudgetCategory, 'scope' | 'name'>,
+  mode: WorkspaceMode
+): boolean {
+  const scope = getBudgetCategoryScope(cat);
+  return scope === mode || scope === 'both';
+}
+
+export function matchesGoalScope(
+  goal: Pick<StrategicGoal, 'scope'>,
+  mode: WorkspaceMode
+): boolean {
+  if (goal.scope === 'fop' || goal.scope === 'personal') return goal.scope === mode;
+  return true;
+}
+
 export function isTaxPaymentTx(
   tx: Pick<Transaction, 'type' | 'category' | 'title' | 'isTaxPayment' | 'isTransfer'>
 ): boolean {
@@ -219,12 +301,18 @@ export function isTaxPaymentTx(
 }
 
 export function isFopTaxableIncomeTx(
-  tx: Pick<Transaction, 'type' | 'category' | 'isFopIncome' | 'isTransfer' | 'goalId'>,
-  fopConfig?: Partial<FopConfig> | null
+  tx: Pick<Transaction, 'type' | 'category' | 'isFopIncome' | 'isTransfer' | 'goalId' | 'scope' | 'accountId' | 'isTaxPayment' | 'title'>,
+  fopConfig?: Partial<FopConfig> | null,
+  accounts: Pick<FinanceAccount, 'id' | 'name' | 'scope'>[] = []
 ): boolean {
   if (tx.type !== 'income' || isInternalTransfer(tx)) return false;
   if (tx.isFopIncome === true) return true;
   if (tx.isFopIncome === false) return false;
+  const txScope = getTransactionScope(tx, accounts);
+  if (tx.scope === 'personal' || (tx.accountId !== undefined && txScope === 'personal')) {
+    return false;
+  }
+  if (txScope === 'fop') return true;
   if (fopConfig?.includeAllNonTransferIncome) return true;
   if (tx.goalId !== undefined) return true;
   return FOP_DEFAULT_INCOME_CATEGORIES.has(tx.category || '');
@@ -233,10 +321,16 @@ export function isFopTaxableIncomeTx(
 export function computeTotalCashUah(
   transactions: Transaction[],
   accounts: FinanceAccount[],
-  fxRates: Partial<FopFxRates> = DEFAULT_FOP_FX_RATES
+  fxRates: Partial<FopFxRates> = DEFAULT_FOP_FX_RATES,
+  scope?: WorkspaceMode
 ): number {
-  const accIds = new Set(accounts.map(a => a.id));
-  const accountsTotal = accounts.reduce((sum, acc) => {
+  const filteredAccounts = scope
+    ? accounts.filter(a => getAccountScope(a) === scope)
+    : accounts;
+  const allAccIds = new Set(accounts.map(a => a.id));
+
+  const accountsTotal = filteredAccounts.reduce((sum, acc) => {
+    // Include ALL transactions on this account (including cross-contour transfers!) so balance stays exact
     const delta = transactions
       .filter(t => t.accountId === acc.id)
       .reduce((s, t) => s + (t.type === 'income' ? t.amount : -t.amount), 0);
@@ -244,7 +338,10 @@ export function computeTotalCashUah(
   }, 0);
 
   const unlinkedTotal = transactions
-    .filter(t => (!t.accountId || !accIds.has(t.accountId)) && !isInternalTransfer(t))
+    .filter(t => {
+      if ((t.accountId && allAccIds.has(t.accountId)) || isInternalTransfer(t)) return false;
+      return scope ? getTransactionScope(t, accounts) === scope : true;
+    })
     .reduce(
       (sum, t) => sum + (t.type === 'income' ? 1 : -1) * toUahAmount(t.amount, t.currency, fxRates),
       0
@@ -280,7 +377,7 @@ export function calculateFopSummary(
     const txMonthIdx = Number(tx.date.slice(5, 7)) - 1;
     const amountUah = toUahAmount(tx.amount, tx.currency, cfg.fxRates);
 
-    if (isFopTaxableIncomeTx(tx, cfg)) {
+    if (isFopTaxableIncomeTx(tx, cfg, accounts)) {
       ytdFopIncomeUah += amountUah;
       if (tx.date.startsWith(monthKey)) {
         monthFopIncomeUah += amountUah;
@@ -336,7 +433,7 @@ export function calculateFopSummary(
   const limitStatus: 'safe' | 'warning' | 'danger' =
     limitUsedPct >= 95 ? 'danger' : limitUsedPct >= 80 ? 'warning' : 'safe';
 
-  const totalCashUah = computeTotalCashUah(transactions, accounts, cfg.fxRates);
+  const totalCashUah = computeTotalCashUah(transactions, accounts, cfg.fxRates, 'fop');
   const netSpendableAfterTaxUah = Math.round(totalCashUah - taxReserveRemainingUah);
   const effectiveTaxRatePct =
     ytdFopIncomeUah > 0 ? Math.round((ytdTaxAccruedUah / ytdFopIncomeUah) * 1000) / 10 : 0;

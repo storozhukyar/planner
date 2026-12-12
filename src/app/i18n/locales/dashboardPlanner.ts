@@ -1079,5 +1079,13 @@ export const dashboardPlannerDict: DictMap = {
     uk: 'Операцію прив’язано до цілі', en: 'Transaction linked to goal', pl: 'Operacja powiązana z celem', de: 'Buchung mit Ziel verknüpft',
     fr: 'Opération liée à l’objectif', es: 'Movimiento vinculado a la meta', ja: '収支を目標に紐づけました', zh: '收支已关联至目标',
   },
+  'dash.financePersonalTitle': {
+    uk: 'Особисті фінанси', en: 'Personal Finance', pl: 'Finanse osobiste', de: 'Privatfinanzen',
+    fr: 'Finances personnelles', es: 'Finanzas personales', ja: '個人の財務', zh: '个人财务',
+  },
+  'dash.financeFopTitle': {
+    uk: 'Фінанси ФОП', en: 'FOP Business Finance', pl: 'Finanse FOP', de: 'FOP-Finanzen',
+    fr: 'Finances FOP', es: 'Finanzas FOP', ja: 'FOP事業財務', zh: 'FOP 业务财务',
+  },
 };
 

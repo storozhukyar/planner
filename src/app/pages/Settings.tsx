@@ -41,6 +41,7 @@ import { Watermark } from '../components/Watermark';
 import { NexosLogo } from '../components/NexosLogo';
 import { HelpTip } from '../components/HelpTip';
 import { SystemGuideModal } from '../components/SystemGuideModal';
+import { WorkspaceModeSwitch } from '../components/WorkspaceModeSwitch';
 import {
   getWebNotificationPermission,
   requestWebNotificationPermission,
@@ -306,6 +307,15 @@ export function Settings() {
             <Trash2 size={15} />
           </button>
         )}
+      </div>
+
+      {/* Workspace Contour Mode (Personal vs FOP) */}
+      <div className="flex flex-col gap-3 rounded-[24px] border border-gray-100 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between dark:border-gray-700/50 dark:bg-gray-800">
+        <div className="min-w-0">
+          <p className="text-sm font-bold text-gray-900 dark:text-white">{t('mode.settingsTitle')}</p>
+          <p className="text-[11px] text-gray-400">{t('mode.settingsDesc')}</p>
+        </div>
+        <WorkspaceModeSwitch />
       </div>
 
       {/* Groups */}

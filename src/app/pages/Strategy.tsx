@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
   CheckCircle2, ChevronDown, Circle, Flag, Landmark, Lightbulb,
@@ -7,11 +7,18 @@ import {
 import { toast } from 'sonner';
 import { Modal } from '../components/Modal';
 import { HelpTip } from '../components/HelpTip';
+import { WorkspaceModeSwitch } from '../components/WorkspaceModeSwitch';
 import { Watermark } from '../components/Watermark';
 import { formatMoney, newId, useAppContext, type StrategicGoal, type StrategicStep } from '../context/AppContext';
 import { toDateStr } from '../utils/date';
 import { useLanguage } from '../i18n/LanguageContext';
-import { buildGoalFlowMetrics } from '../utils/fop';
+import {
+  buildGoalFlowMetrics,
+  getSavingsGoalScope,
+  getTransactionScope,
+  matchesGoalScope,
+  type WorkspaceMode,
+} from '../utils/fop';
 import {
   generateStrategyDecomposition,
   type StrategyApproach,
@@ -37,11 +44,17 @@ export function Strategy() {
     strategicGoals, addStrategicGoal, updateStrategicGoal, removeStrategicGoal,
     savingsGoals, addSavingsGoal,
     tasks, addTask, toggleTask,
-    transactions,
+    transactions, financeAccounts,
     habits, addHabit, toggleHabit,
     dayNotes,
     userProfile, updateUserProfile,
+    workspaceMode,
   } = useAppContext();
+
+  const [scopeFilter, setScopeFilter] = useState<'all' | WorkspaceMode>(workspaceMode);
+  useEffect(() => {
+    setScopeFilter(workspaceMode);
+  }, [workspaceMode]);
 
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [isAddOpen, setIsAddOpen] = useState(false);
@@ -59,6 +72,7 @@ export function Strategy() {
   const [aiTargetGoal, setAiTargetGoal] = useState<StrategicGoal | null>(null);
   const [aiNewTitle, setAiNewTitle] = useState('');
   const [aiNewDeadline, setAiNewDeadline] = useState('');
+  const [aiNewScope, setAiNewScope] = useState<WorkspaceMode>(workspaceMode);
   const [aiGoalLoading, setAiGoalLoading] = useState(false);
   const [aiGoalError, setAiGoalError] = useState('');
   const [aiGoalResult, setAiGoalResult] = useState<StrategyDecompositionResult | null>(null);
@@ -69,7 +83,11 @@ export function Strategy() {
 
   const vision = userProfile.vision || '';
 
-  const [newGoal, setNewGoal] = useState({ title: '', deadline: '' });
+  const [newGoal, setNewGoal] = useState<{ title: string; deadline: string; scope: WorkspaceMode }>({
+    title: '',
+    deadline: '',
+    scope: workspaceMode,
+  });
   const [steps, setSteps] = useState<DraftStep[]>([{ title: '', deadline: '', comment: '' }]);
 
   const linkedAmounts = useMemo(() => {
@@ -88,10 +106,24 @@ export function Strategy() {
     return result;
   }, [savingsGoals]);
 
+  const filteredGoals = useMemo(
+    () =>
+      scopeFilter === 'all'
+        ? strategicGoals
+        : strategicGoals.filter(g => matchesGoalScope(g, scopeFilter)),
+    [strategicGoals, scopeFilter]
+  );
+
   const goalFlowMap = useMemo(() => {
-    const items = buildGoalFlowMetrics(strategicGoals, tasks, transactions, savingsGoals, userProfile.fopConfig);
+    const txs = scopeFilter === 'all'
+      ? transactions
+      : transactions.filter(tx => getTransactionScope(tx, financeAccounts) === scopeFilter);
+    const sgs = scopeFilter === 'all'
+      ? savingsGoals
+      : savingsGoals.filter(g => getSavingsGoalScope(g) === scopeFilter);
+    const items = buildGoalFlowMetrics(filteredGoals, tasks, txs, sgs, userProfile.fopConfig);
     return new Map(items.map(it => [it.goal.id, it]));
-  }, [strategicGoals, tasks, transactions, savingsGoals, userProfile.fopConfig]);
+  }, [filteredGoals, tasks, transactions, financeAccounts, savingsGoals, scopeFilter, userProfile.fopConfig]);
 
   const addStepField = () => setSteps(current => [...current, { title: '', deadline: '', comment: '' }]);
 
@@ -100,6 +132,7 @@ export function Strategy() {
     addStrategicGoal({
       title: newGoal.title.trim(),
       deadline: newGoal.deadline,
+      scope: newGoal.scope,
       steps: steps
         .filter(step => step.title.trim())
         .map(step => ({
@@ -111,7 +144,7 @@ export function Strategy() {
           comment: step.comment.trim() || undefined,
         })),
     });
-    setNewGoal({ title: '', deadline: '' });
+    setNewGoal({ title: '', deadline: '', scope: workspaceMode });
     setSteps([{ title: '', deadline: '', comment: '' }]);
     setIsAddOpen(false);
   };
@@ -225,6 +258,7 @@ export function Strategy() {
     setAiTargetGoal(null);
     setAiNewTitle('');
     setAiNewDeadline('');
+    setAiNewScope(workspaceMode);
     setAiGoalError('');
     setAiGoalResult(null);
     setAiModalOpen(true);
@@ -280,6 +314,7 @@ export function Strategy() {
       finalGoal = addStrategicGoal({
         title: aiNewTitle.trim() || t('strategy.newGoalFallback'),
         deadline: aiNewDeadline,
+        scope: aiNewScope,
         approach: approachLabel,
         linkedHabitIds: linkedHabitId ? [linkedHabitId] : undefined,
         steps: createdSteps,
@@ -316,6 +351,7 @@ export function Strategy() {
         color: 'bg-blue-500',
         kind: activeApproach.suggestedFinanceGoal.kind || 'piggybank',
         strategicGoalId: finalGoal.id,
+        scope: finalGoal.scope || workspaceMode,
       });
       addedFinGoal = true;
     }
@@ -342,7 +378,8 @@ export function Strategy() {
           </div>
           <p className="text-sm text-gray-500 dark:text-gray-400">{t('strategy.subtitle')}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <WorkspaceModeSwitch compact />
           <button
             type="button"
             onClick={openAiNewStrategy}
@@ -351,7 +388,10 @@ export function Strategy() {
             <Sparkles size={14} /> {t('strategy.aiStrategyBtn')}
           </button>
           <button
-            onClick={() => setIsAddOpen(true)}
+            onClick={() => {
+              setNewGoal(g => ({ ...g, scope: workspaceMode }));
+              setIsAddOpen(true);
+            }}
             className="flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700"
           >
             <Plus size={15} /> {t('strategy.newGoalBtn')}
@@ -384,18 +424,40 @@ export function Strategy() {
       </section>
 
       <section>
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-base font-bold text-gray-900 dark:text-white">{t('strategy.goalsCountTitle', { count: strategicGoals.length })}</h2>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-bold text-gray-900 dark:text-white">{t('strategy.goalsCountTitle', { count: filteredGoals.length })}</h2>
+          <div className="inline-flex rounded-xl bg-gray-100 p-0.5 dark:bg-gray-800">
+            {([
+              ['all', t('common.all')],
+              ['personal', t('mode.personal')],
+              ['fop', t('mode.fop')],
+            ] as const).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setScopeFilter(key)}
+                className={`rounded-lg px-2.5 py-1 text-xs font-bold transition-colors ${
+                  scopeFilter === key
+                    ? key === 'fop'
+                      ? 'bg-emerald-600 text-white shadow-sm'
+                      : 'bg-white text-gray-900 shadow-sm dark:bg-gray-700 dark:text-white'
+                    : 'text-gray-500 hover:text-gray-800 dark:text-gray-400'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        {strategicGoals.length === 0 ? (
+        {filteredGoals.length === 0 ? (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <button onClick={openAiNewStrategy} className="rounded-[24px] border border-dashed border-indigo-300 bg-indigo-50/40 p-8 text-center dark:border-indigo-800 dark:bg-indigo-900/10">
               <Sparkles className="mx-auto mb-3 text-indigo-600" size={28} />
               <p className="font-bold text-gray-900 dark:text-white">{t('strategy.aiCreateCardTitle')}</p>
               <p className="mt-1 text-xs text-gray-500">{t('strategy.aiCreateCardDesc')}</p>
             </button>
-            <button onClick={() => setIsAddOpen(true)} className="rounded-[24px] border border-dashed border-gray-300 bg-white p-8 text-center dark:border-gray-700 dark:bg-gray-800">
+            <button onClick={() => { setNewGoal(g => ({ ...g, scope: workspaceMode })); setIsAddOpen(true); }} className="rounded-[24px] border border-dashed border-gray-300 bg-white p-8 text-center dark:border-gray-700 dark:bg-gray-800">
               <Target className="mx-auto mb-3 text-blue-600" size={28} />
               <p className="font-bold text-gray-900 dark:text-white">{t('strategy.manualCreateCardTitle')}</p>
               <p className="mt-1 text-xs text-gray-500">{t('strategy.manualCreateCardDesc')}</p>
@@ -403,7 +465,7 @@ export function Strategy() {
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-            {strategicGoals.map(goal => {
+            {filteredGoals.map(goal => {
               const done = goal.steps.filter(step => step.done).length;
               const progress = goal.steps.length ? Math.round(done / goal.steps.length * 100) : 0;
               const goalTasks = tasks.filter(taskItem => taskItem.goalId === goal.id);
@@ -428,7 +490,16 @@ export function Strategy() {
                             <Pencil size={13} />
                           </button>
                         </div>
-                        <div className="mt-1 flex flex-wrap gap-2.5 text-[11px] text-gray-400">
+                        <div className="mt-1 flex flex-wrap gap-2 text-[11px] text-gray-400">
+                          {goal.scope && (
+                            <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                              goal.scope === 'fop'
+                                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
+                                : 'bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
+                            }`}>
+                              {goal.scope === 'fop' ? t('mode.fop') : t('mode.personal')}
+                            </span>
+                          )}
                           {goal.deadline && <span className="flex items-center gap-1"><Flag size={11} />{goal.deadline}</span>}
                           <span className="flex items-center gap-1"><Landmark size={11} />{t('strategy.linkedMoney', { amount: `₴${(linkedAmounts[goal.id] || 0).toLocaleString(intlLocale)}` })}</span>
                           {goal.approach && (
@@ -662,6 +733,24 @@ export function Strategy() {
       {/* New Goal Modal */}
       <Modal isOpen={isAddOpen} onClose={() => setIsAddOpen(false)} title={t('strategy.newGoalModalTitle')}>
         <div className="space-y-4">
+          <div className="flex rounded-xl bg-gray-100 p-1 dark:bg-gray-700">
+            {([['personal', t('mode.personal')], ['fop', t('mode.fop')]] as const).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setNewGoal(current => ({ ...current, scope: key }))}
+                className={`flex-1 rounded-lg py-2 text-xs font-bold ${
+                  newGoal.scope === key
+                    ? key === 'fop'
+                      ? 'bg-emerald-600 text-white shadow-sm'
+                      : 'bg-white text-gray-900 shadow-sm dark:bg-gray-600 dark:text-white'
+                    : 'text-gray-500'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <input value={newGoal.title} onChange={event => setNewGoal(current => ({ ...current, title: event.target.value }))} placeholder={t('strategy.goalNamePh')} className="w-full rounded-xl border border-gray-100 bg-gray-50 p-3 text-gray-900 outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-white" />
           <div>
             <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-500">{t('strategy.termLabel')}</label>
@@ -675,6 +764,7 @@ export function Strategy() {
                 setAiTargetGoal(null);
                 setAiNewTitle(newGoal.title.trim());
                 setAiNewDeadline(newGoal.deadline);
+                setAiNewScope(newGoal.scope);
                 setAiModalOpen(true);
                 void runAiStrategy(newGoal.title.trim(), newGoal.deadline, []);
               }}
@@ -774,6 +864,24 @@ export function Strategy() {
       <Modal isOpen={!!editingGoal} onClose={() => setEditingGoal(null)} title={t('strategy.editGoalModalTitle')}>
         {editingGoal && (
           <div className="space-y-4">
+            <div className="flex rounded-xl bg-gray-100 p-1 dark:bg-gray-700">
+              {([['personal', t('mode.personal')], ['fop', t('mode.fop')]] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setEditingGoal(g => g ? { ...g, scope: key } : g)}
+                  className={`flex-1 rounded-lg py-2 text-xs font-bold ${
+                    (editingGoal.scope || workspaceMode) === key
+                      ? key === 'fop'
+                        ? 'bg-emerald-600 text-white shadow-sm'
+                        : 'bg-white text-gray-900 shadow-sm dark:bg-gray-600 dark:text-white'
+                      : 'text-gray-500'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <input
               value={editingGoal.title}
               onChange={e => setEditingGoal(g => g ? { ...g, title: e.target.value } : g)}
@@ -826,6 +934,24 @@ export function Strategy() {
         <div className="space-y-4">
           {!aiTargetGoal && !aiGoalLoading && (
             <div className="space-y-2.5 rounded-2xl border border-indigo-100 bg-indigo-50/40 p-3 dark:border-indigo-900/30 dark:bg-indigo-900/10">
+              <div className="flex rounded-xl bg-white/80 p-1 dark:bg-gray-800">
+                {([['personal', t('mode.personal')], ['fop', t('mode.fop')]] as const).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setAiNewScope(key)}
+                    className={`flex-1 rounded-lg py-1.5 text-xs font-bold ${
+                      aiNewScope === key
+                        ? key === 'fop'
+                          ? 'bg-emerald-600 text-white shadow-sm'
+                          : 'bg-blue-600 text-white shadow-sm'
+                        : 'text-gray-500'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               <input
                 value={aiNewTitle}
                 onChange={e => setAiNewTitle(e.target.value)}

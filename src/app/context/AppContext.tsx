@@ -18,7 +18,13 @@ import { getStoredLanguage, getTranslation, LANGUAGES, LANG_STORAGE_KEY, type La
 import {
   FOP_TAX_CATEGORY,
   generateFopTaxDeadlines,
+  getAccountScope,
+  getBudgetCategoryScope,
+  getDefaultFopConfig,
+  getTransactionScope,
+  type CategoryScope,
   type FopConfig,
+  type WorkspaceMode,
 } from '../utils/fop';
 import { buildFopDeadlineLabels } from '../i18n/helpers';
 
@@ -101,6 +107,7 @@ export interface Transaction {
   isTransfer?: boolean;
   externalId?: string;
   goalId?: number;
+  scope?: WorkspaceMode;
   isFopIncome?: boolean;
   isTaxPayment?: boolean;
 }
@@ -111,6 +118,7 @@ export interface FinanceAccount {
   kind: 'card' | 'cash' | 'savings';
   currency: CurrencyCode;
   initialBalance: number;
+  scope?: WorkspaceMode;
   color?: string;
   icon?: string;
 }
@@ -142,6 +150,7 @@ export interface SavingsGoal {
   icon: string;
   color: string;
   kind: 'piggybank' | 'reserve' | 'cushion';
+  scope?: WorkspaceMode;
   strategicGoalId?: number;
   strategicStepId?: number;
 }
@@ -161,6 +170,7 @@ export interface StrategicGoal {
   title: string;
   deadline: string;
   steps: StrategicStep[];
+  scope?: WorkspaceMode;
   approach?: string;
   linkedHabitIds?: number[];
 }
@@ -171,6 +181,7 @@ export interface BudgetCategory {
   emoji: string;
   limit: number;
   type: 'income' | 'expense';
+  scope?: CategoryScope;
 }
 
 export interface PomodoroSettings {
@@ -343,6 +354,7 @@ export interface UIPreferences {
   layoutFormat?: LayoutFormat;
   festiveMode?: boolean;
   aiStyle?: AIStyle;
+  workspaceMode?: WorkspaceMode;
 }
 
 export interface FeedbackEntry {
@@ -366,6 +378,9 @@ export interface UserProfile {
   monthlyIncome: number;
   monthlyExpenseLimit: number;
   monthlySavingsTarget: number;
+  fopMonthlyIncome?: number;
+  fopMonthlyExpenseLimit?: number;
+  fopMonthlySavingsTarget?: number;
   mainChallenge: string;
   /** Особисте бачення (сторінка «Стратегія») */
   vision?: string;
@@ -418,9 +433,11 @@ interface AppContextType {
   completeOnboarding: (profile: Partial<UserProfile>) => void;
   reopenOnboarding: () => void;
 
-  // UI Preferences
+  // UI Preferences & Workspace Mode
   uiPreferences: UIPreferences;
   updateUIPreferences: (updates: Partial<UIPreferences>) => void;
+  workspaceMode: WorkspaceMode;
+  setWorkspaceMode: (mode: WorkspaceMode) => void;
 
   // Analytics Config
   analyticsConfig: AnalyticsConfig;
@@ -466,14 +483,26 @@ interface AppContextType {
   addSavingsGoal: (goal: Omit<SavingsGoal, 'id'>) => SavingsGoal;
   updateSavingsGoal: (goal: SavingsGoal) => void;
   removeSavingsGoal: (id: number) => void;
-  transferSavingsFunds: (fromId: number | 'balance', toId: number | 'balance', amount: number, note?: string) => void;
+  transferSavingsFunds: (
+    fromId: number | 'balance',
+    toId: number | 'balance',
+    amount: number,
+    note?: string,
+    scope?: WorkspaceMode
+  ) => void;
   strategicGoals: StrategicGoal[];
   addStrategicGoal: (goal: Omit<StrategicGoal, 'id'>) => StrategicGoal;
   updateStrategicGoal: (goal: StrategicGoal) => void;
   removeStrategicGoal: (id: number) => void;
   budgetCategories: BudgetCategory[];
   addBudgetCategory: (category: Omit<BudgetCategory, 'id'>) => BudgetCategory;
-  ensureBudgetCategory: (name: string, type: 'income' | 'expense', emoji?: string, limit?: number) => BudgetCategory;
+  ensureBudgetCategory: (
+    name: string,
+    type: 'income' | 'expense',
+    emoji?: string,
+    limit?: number,
+    scope?: CategoryScope
+  ) => BudgetCategory;
   updateBudgetCategory: (category: BudgetCategory) => void;
   removeBudgetCategory: (id: number) => void;
   calendarEvents: CalendarEvent[];
@@ -553,16 +582,19 @@ export const DEFAULT_POMODORO: PomodoroSettings = {
 };
 
 const DEFAULT_BUDGET_CATEGORIES: BudgetCategory[] = [
-  { id: 101, name: 'Зарплата', emoji: '💼', limit: 0, type: 'income' },
-  { id: 102, name: 'Фриланс', emoji: '💻', limit: 0, type: 'income' },
-  { id: 103, name: 'Подарунки', emoji: '🎁', limit: 0, type: 'income' },
-  { id: 201, name: 'Їжа', emoji: '🍔', limit: 8000, type: 'expense' },
-  { id: 202, name: 'Транспорт', emoji: '🚗', limit: 3500, type: 'expense' },
-  { id: 203, name: 'Житло', emoji: '🏠', limit: 10000, type: 'expense' },
-  { id: 204, name: 'Здоров’я', emoji: '💊', limit: 2500, type: 'expense' },
-  { id: 205, name: 'Освіта', emoji: '🎓', limit: 2000, type: 'expense' },
-  { id: 206, name: 'Відпочинок', emoji: '🎮', limit: 2500, type: 'expense' },
-  { id: 207, name: FOP_TAX_CATEGORY, emoji: '🧾', limit: 0, type: 'expense' },
+  { id: 101, name: 'Зарплата', emoji: '💼', limit: 0, type: 'income', scope: 'personal' },
+  { id: 102, name: 'Фриланс', emoji: '💻', limit: 0, type: 'income', scope: 'both' },
+  { id: 103, name: 'Подарунки', emoji: '🎁', limit: 0, type: 'income', scope: 'personal' },
+  { id: 104, name: 'Дохід ФОП', emoji: '🏦', limit: 0, type: 'income', scope: 'fop' },
+  { id: 201, name: 'Їжа', emoji: '🍔', limit: 8000, type: 'expense', scope: 'personal' },
+  { id: 202, name: 'Транспорт', emoji: '🚗', limit: 3500, type: 'expense', scope: 'personal' },
+  { id: 203, name: 'Житло', emoji: '🏠', limit: 10000, type: 'expense', scope: 'personal' },
+  { id: 204, name: 'Здоров’я', emoji: '💊', limit: 2500, type: 'expense', scope: 'personal' },
+  { id: 205, name: 'Освіта', emoji: '🎓', limit: 2000, type: 'expense', scope: 'both' },
+  { id: 206, name: 'Відпочинок', emoji: '🎮', limit: 2500, type: 'expense', scope: 'personal' },
+  { id: 207, name: FOP_TAX_CATEGORY, emoji: '🧾', limit: 0, type: 'expense', scope: 'fop' },
+  { id: 208, name: 'Бізнес', emoji: '🏢', limit: 0, type: 'expense', scope: 'fop' },
+  { id: 209, name: 'Реклама та сервіси', emoji: '📣', limit: 0, type: 'expense', scope: 'fop' },
 ];
 
 const DEFAULT_UI: UIPreferences = {
@@ -576,6 +608,7 @@ const DEFAULT_UI: UIPreferences = {
   layoutFormat: 'standard',
   festiveMode: false,
   aiStyle: 'friendly',
+  workspaceMode: 'personal',
 };
 
 export const DEFAULT_ANALYTICS_CONFIG: AnalyticsConfig = {
@@ -921,6 +954,41 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
     });
   }, []);
 
+  const workspaceMode: WorkspaceMode = uiPreferences.workspaceMode === 'fop' ? 'fop' : 'personal';
+
+  const setWorkspaceMode = useCallback((mode: WorkspaceMode) => {
+    setUIPreferences(prev => (prev.workspaceMode === mode ? prev : { ...prev, workspaceMode: mode }));
+    if (mode === 'fop') {
+      setUserProfile(prev => {
+        if (prev.fopConfig?.enabled) return prev;
+        const nextCfg = prev.fopConfig
+          ? { ...prev.fopConfig, enabled: true }
+          : getDefaultFopConfig(3);
+        return { ...prev, fopConfig: nextCfg };
+      });
+      setBudgetCategories(prev => {
+        const names = new Set(prev.map(c => c.name.trim().toLowerCase()));
+        const additions: BudgetCategory[] = [];
+        if (!names.has(FOP_TAX_CATEGORY.toLowerCase())) {
+          additions.push({ id: 207, name: FOP_TAX_CATEGORY, emoji: '🧾', limit: 0, type: 'expense', scope: 'fop' });
+        }
+        if (!names.has('бізнес')) {
+          additions.push({ id: newId(), name: 'Бізнес', emoji: '🏢', limit: 0, type: 'expense', scope: 'fop' });
+        }
+        if (!names.has('реклама та сервіси')) {
+          additions.push({ id: newId(), name: 'Реклама та сервіси', emoji: '📣', limit: 0, type: 'expense', scope: 'fop' });
+        }
+        if (!names.has('дохід фоп')) {
+          additions.push({ id: newId(), name: 'Дохід ФОП', emoji: '🏦', limit: 0, type: 'income', scope: 'fop' });
+        }
+        if (additions.length === 0) return prev;
+        const next = [...prev, ...additions];
+        categoriesRef.current = next;
+        return next;
+      });
+    }
+  }, []);
+
   const updateUIPreferences = useCallback(
     (updates: Partial<UIPreferences>) => {
       if (updates.language && updates.language in LANGUAGES) {
@@ -1154,7 +1222,12 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
 
     const account = t.accountId ? accountsRef.current.find(a => a.id === t.accountId) : undefined;
     const currency: CurrencyCode = t.currency || account?.currency || 'UAH';
-    const newTx: Transaction = { ...t, currency, id: newId() };
+    const txScope: WorkspaceMode = t.scope ?? (
+      account
+        ? getAccountScope(account)
+        : (t.isTaxPayment || t.category === FOP_TAX_CATEGORY || t.isFopIncome ? 'fop' : 'personal')
+    );
+    const newTx: Transaction = { ...t, currency, scope: txScope, id: newId() };
     const next = [newTx, ...transactionsRef.current];
     transactionsRef.current = next;
     setTransactions(next);
@@ -1164,6 +1237,7 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
     if (currency === 'UAH' && t.type === 'expense' && !isInternalTransfer(newTx) && finPrefs.enabled && finPrefs.sub.budgetLimit) {
       const category = categoriesRef.current.find(c => c.name === t.category && (c.type || 'expense') === 'expense');
       if (category && category.limit > 0) {
+        const catScope = getBudgetCategoryScope(category);
         const catTotal = next
           .filter(
             tx =>
@@ -1171,7 +1245,8 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
               tx.type === 'expense' &&
               !isInternalTransfer(tx) &&
               tx.category === t.category &&
-              (tx.date || '').startsWith(monthPrefix)
+              (tx.date || '').startsWith(monthPrefix) &&
+              (catScope === 'both' || getTransactionScope(tx, accountsRef.current) === txScope)
           )
           .reduce((sum, tx) => sum + tx.amount, 0);
         if (catTotal > category.limit) {
@@ -1271,6 +1346,7 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
         date: dateStr,
         currency: fromAcc.currency,
         accountId: fromAcc.id,
+        scope: getAccountScope(fromAcc),
         note: tr('sysLog.transferToNote', { name: toAcc.name }),
         isTransfer: true,
       });
@@ -1282,6 +1358,7 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
         date: dateStr,
         currency: toAcc.currency,
         accountId: toAcc.id,
+        scope: getAccountScope(toAcc),
         note: tr('sysLog.transferFromNote', { name: fromAcc.name }),
         isTransfer: true,
       });
@@ -1346,18 +1423,31 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
     });
   }, [logActivity]);
 
-  const transferSavingsFunds = useCallback((fromId: number | 'balance', toId: number | 'balance', amount: number, note?: string) => {
+  const transferSavingsFunds = useCallback((
+    fromId: number | 'balance',
+    toId: number | 'balance',
+    amount: number,
+    note?: string,
+    scope?: WorkspaceMode
+  ) => {
     if (amount <= 0 || fromId === toId) return;
     const lang = languageRef.current;
     const tr = (key: string, vars?: Record<string, string | number>) => getTranslation(lang, key, vars);
     let fromLabel = tr('sysLog.freeBalance');
     let toLabel = tr('sysLog.freeBalance');
+    let inferredScope: WorkspaceMode = scope || 'personal';
 
     setSavingsGoals(prev => {
       const fromGoal = fromId === 'balance' ? null : prev.find(g => g.id === fromId);
       const toGoal = toId === 'balance' ? null : prev.find(g => g.id === toId);
-      if (fromGoal) fromLabel = fromGoal.title;
-      if (toGoal) toLabel = toGoal.title;
+      if (fromGoal) {
+        fromLabel = fromGoal.title;
+        if (!scope && fromGoal.scope) inferredScope = fromGoal.scope;
+      }
+      if (toGoal) {
+        toLabel = toGoal.title;
+        if (!scope && toGoal.scope) inferredScope = toGoal.scope;
+      }
 
       return prev.map(g => {
         if (g.id === fromId) return { ...g, current: Math.max(0, g.current - amount) };
@@ -1373,6 +1463,7 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
         type: 'expense',
         category: 'Перенаправлення',
         date: toDateStr(),
+        scope: inferredScope,
         isTransfer: true,
       });
     } else if (toId === 'balance' && fromId !== 'balance') {
@@ -1382,6 +1473,7 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
         type: 'income',
         category: 'Перенаправлення',
         date: toDateStr(),
+        scope: inferredScope,
         isTransfer: true,
       });
     }
@@ -1428,7 +1520,7 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
   }, []);
 
   const ensureBudgetCategory = useCallback(
-    (name: string, type: 'income' | 'expense', emoji?: string, limit = 0): BudgetCategory => {
+    (name: string, type: 'income' | 'expense', emoji?: string, limit = 0, scope?: CategoryScope): BudgetCategory => {
       const cleanName = name.trim();
       const existing = categoriesRef.current.find(
         c => (c.type || 'expense') === type && c.name.trim().toLowerCase() === cleanName.toLowerCase()
@@ -1439,6 +1531,7 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
         type,
         emoji: emoji || (type === 'income' ? '💰' : '📦'),
         limit: Math.max(0, Number(limit) || 0),
+        scope: scope || 'both',
       });
       const lang = languageRef.current;
       const tr = (key: string, vars?: Record<string, string | number>) => getTranslation(lang, key, vars);
@@ -1874,7 +1967,7 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
     <AppContext.Provider value={{
       isDarkMode, toggleDarkMode,
       userProfile, updateUserProfile, toggleFopDeadline, completeOnboarding, reopenOnboarding,
-      uiPreferences, updateUIPreferences,
+      uiPreferences, updateUIPreferences, workspaceMode, setWorkspaceMode,
       analyticsConfig, updateAnalyticsConfig,
       notificationPreferences, updateNotificationPreferences,
       tasks, toggleTask, completeTaskWithTime, addTask, updateTask, removeTask,

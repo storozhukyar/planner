@@ -32,6 +32,7 @@ import { StatementImportModal } from '../components/StatementImportModal';
 import { EmojiPicker } from '../components/EmojiPicker';
 import { Watermark } from '../components/Watermark';
 import { HelpTip } from '../components/HelpTip';
+import { WorkspaceModeSwitch } from '../components/WorkspaceModeSwitch';
 import {
   CURRENCY_META,
   formatMoney,
@@ -52,12 +53,20 @@ import {
   calculateFopSummary,
   FOP_TAX_CATEGORY,
   generateFopTaxDeadlines,
+  getAccountScope,
+  getBudgetCategoryScope,
   getDefaultFopConfig,
+  getSavingsGoalScope,
+  getTransactionScope,
   isFopTaxableIncomeTx,
   isTaxPaymentTx,
+  matchesCategoryScope,
+  matchesGoalScope,
   normalizeFopConfig,
+  type CategoryScope,
   type FopConfig,
   type FopGroup,
+  type WorkspaceMode,
 } from '../utils/fop';
 
 const COLORS = ['bg-blue-500', 'bg-emerald-500', 'bg-violet-500', 'bg-amber-500', 'bg-rose-500'];
@@ -68,6 +77,8 @@ export function Finance() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const {
+    workspaceMode,
+    setWorkspaceMode,
     transactions,
     addTransaction,
     updateTransaction,
@@ -122,6 +133,7 @@ export function Finance() {
     currency: 'UAH' as CurrencyCode,
     initialBalance: '0',
     icon: '💳',
+    scope: workspaceMode as WorkspaceMode,
   });
   const [accTransferOpen, setAccTransferOpen] = useState(false);
   const [accTransferForm, setAccTransferForm] = useState({
@@ -166,7 +178,8 @@ export function Finance() {
     date: toDateStr(),
     note: '',
     goalId: '',
-    isFopIncome: false,
+    scope: workspaceMode as WorkspaceMode,
+    isFopIncome: workspaceMode === 'fop',
     isTaxPayment: false,
   });
   const [newTxItems, setNewTxItems] = useState<TransactionItem[]>([]);
@@ -176,12 +189,13 @@ export function Finance() {
     emoji: '📦',
     limit: '',
     type: 'expense' as 'income' | 'expense',
+    scope: workspaceMode as CategoryScope,
   });
 
   const [metrics, setMetrics] = useState({
-    income: String(userProfile.monthlyIncome || ''),
-    expenseLimit: String(userProfile.monthlyExpenseLimit || ''),
-    savingsTarget: String(userProfile.monthlySavingsTarget || ''),
+    income: String((workspaceMode === 'fop' ? userProfile.fopMonthlyIncome : userProfile.monthlyIncome) || ''),
+    expenseLimit: String((workspaceMode === 'fop' ? userProfile.fopMonthlyExpenseLimit : userProfile.monthlyExpenseLimit) || ''),
+    savingsTarget: String((workspaceMode === 'fop' ? userProfile.fopMonthlySavingsTarget : userProfile.monthlySavingsTarget) || ''),
   });
 
   const [newGoal, setNewGoal] = useState({
@@ -190,15 +204,34 @@ export function Finance() {
     current: '0',
     icon: '🐷',
     kind: 'piggybank' as SavingsGoal['kind'],
+    scope: workspaceMode as WorkspaceMode,
     strategicLink: '',
   });
 
   const currentMonthPrefix = toDateStr().slice(0, 7);
 
+  // Contour-isolated views for Personal vs FOP
+  const scopedAccounts = useMemo(
+    () => financeAccounts.filter(acc => getAccountScope(acc) === workspaceMode),
+    [financeAccounts, workspaceMode]
+  );
+  const scopedTransactions = useMemo(
+    () => transactions.filter(tx => getTransactionScope(tx, financeAccounts) === workspaceMode),
+    [transactions, financeAccounts, workspaceMode]
+  );
+  const scopedSavingsGoals = useMemo(
+    () => savingsGoals.filter(g => getSavingsGoalScope(g) === workspaceMode),
+    [savingsGoals, workspaceMode]
+  );
+  const scopedStrategicGoals = useMemo(
+    () => strategicGoals.filter(g => matchesGoalScope(g, workspaceMode)),
+    [strategicGoals, workspaceMode]
+  );
+
   // Operating UAH stats exclude internal account transfers & reserve redirects
   const uahTransactions = useMemo(
-    () => transactions.filter(item => (item.currency || 'UAH') === 'UAH'),
-    [transactions]
+    () => scopedTransactions.filter(item => (item.currency || 'UAH') === 'UAH'),
+    [scopedTransactions]
   );
   const operatingUahTransactions = useMemo(
     () => uahTransactions.filter(item => !isInternalTransfer(item)),
@@ -207,67 +240,79 @@ export function Finance() {
   const income = operatingUahTransactions.filter(item => item.type === 'income').reduce((sum, item) => sum + item.amount, 0);
   const expenses = operatingUahTransactions.filter(item => item.type === 'expense').reduce((sum, item) => sum + item.amount, 0);
   const operatingNet = income - expenses;
-  const totalReserves = savingsGoals.reduce((sum, g) => sum + g.current, 0);
-  const totalTargetReserves = savingsGoals.reduce((sum, g) => sum + g.target, 0);
+  const totalReserves = scopedSavingsGoals.reduce((sum, g) => sum + g.current, 0);
+  const totalTargetReserves = scopedSavingsGoals.reduce((sum, g) => sum + g.target, 0);
   const savingsRate = income > 0 ? Math.round((operatingNet / income) * 100) : 0;
+
+  const planIncomeTarget = workspaceMode === 'fop' ? (userProfile.fopMonthlyIncome || 0) : (userProfile.monthlyIncome || 0);
+  const planExpenseLimit = workspaceMode === 'fop' ? (userProfile.fopMonthlyExpenseLimit || 0) : (userProfile.monthlyExpenseLimit || 0);
+  const planSavingsTarget = workspaceMode === 'fop' ? (userProfile.fopMonthlySavingsTarget || 0) : (userProfile.monthlySavingsTarget || 0);
 
   const currencyBalances = useMemo(() => {
     const map: Record<CurrencyCode, number> = { UAH: 0, USD: 0, EUR: 0, PLN: 0, GBP: 0 };
-    financeAccounts.forEach(acc => {
+    scopedAccounts.forEach(acc => {
       map[acc.currency] = (map[acc.currency] || 0) + getAccountBalance(acc.id);
     });
-    transactions.forEach(tx => {
+    scopedTransactions.forEach(tx => {
       if (tx.accountId && financeAccounts.some(a => a.id === tx.accountId)) return;
       const cur: CurrencyCode = tx.currency || 'UAH';
       map[cur] = (map[cur] || 0) + (tx.type === 'income' ? tx.amount : -tx.amount);
     });
     return map;
-  }, [financeAccounts, transactions, getAccountBalance]);
+  }, [scopedAccounts, scopedTransactions, financeAccounts, getAccountBalance]);
 
   const fopConfig = userProfile.fopConfig;
   const fopEnabled = Boolean(fopConfig?.enabled);
+  const isFopView = workspaceMode === 'fop';
   const fopSummary = useMemo(
-    () => (fopEnabled ? calculateFopSummary(transactions, financeAccounts, fopConfig) : null),
-    [fopEnabled, transactions, financeAccounts, fopConfig]
+    () => (isFopView ? calculateFopSummary(transactions, financeAccounts, fopConfig) : null),
+    [isFopView, transactions, financeAccounts, fopConfig]
   );
   const nextFopDeadline = useMemo(() => {
-    if (!fopEnabled) return null;
+    if (!isFopView) return null;
     const todayStr = toDateStr();
     const labels = buildFopDeadlineLabels(t, dateLocale);
     const list = generateFopTaxDeadlines(
-      fopConfig,
+      normalizeFopConfig({ ...fopConfig, enabled: true }),
       new Date().getFullYear(),
       labels,
       userProfile.completedFopDeadlines || []
     );
     return list.find(d => !d.completed && d.date >= todayStr) || null;
-  }, [fopEnabled, fopConfig, userProfile.completedFopDeadlines, t, dateLocale]);
+  }, [isFopView, fopConfig, userProfile.completedFopDeadlines, t, dateLocale]);
   const goalTitleMap = useMemo(
     () => new Map(strategicGoals.map(g => [g.id, g.title])),
     [strategicGoals]
   );
 
   useEffect(() => {
+    setTxAccountFilter('all');
+    setTxCatFilter('all');
+    setShowAllTx(false);
+  }, [workspaceMode]);
+
+  useEffect(() => {
     if (searchParams.get('fop') === '1') {
-      setFopDraft(normalizeFopConfig(userProfile.fopConfig));
+      setWorkspaceMode('fop');
+      setFopDraft(normalizeFopConfig({ ...userProfile.fopConfig, enabled: true }));
       setFopModalOpen(true);
       searchParams.delete('fop');
       setSearchParams(searchParams, { replace: true });
     }
-  }, [searchParams, setSearchParams, userProfile.fopConfig]);
+  }, [searchParams, setSearchParams, userProfile.fopConfig, setWorkspaceMode]);
 
   const groups = useMemo(
     () => ({
-      reserve: savingsGoals.filter(goal => goal.kind === 'reserve'),
-      piggybank: savingsGoals.filter(goal => !goal.kind || goal.kind === 'piggybank'),
-      cushion: savingsGoals.filter(goal => goal.kind === 'cushion'),
+      reserve: scopedSavingsGoals.filter(goal => goal.kind === 'reserve'),
+      piggybank: scopedSavingsGoals.filter(goal => !goal.kind || goal.kind === 'piggybank'),
+      cushion: scopedSavingsGoals.filter(goal => goal.kind === 'cushion'),
     }),
-    [savingsGoals]
+    [scopedSavingsGoals]
   );
 
   const filteredTransactions = useMemo(() => {
     const q = txSearch.trim().toLowerCase();
-    return transactions.filter(tx => {
+    return scopedTransactions.filter(tx => {
       if (txTypeFilter !== 'all' && tx.type !== txTypeFilter) return false;
       if (txCatFilter !== 'all' && tx.category !== txCatFilter) return false;
       if (txAccountFilter !== 'all') {
@@ -290,7 +335,7 @@ export function Finance() {
       }
       return true;
     });
-  }, [transactions, txTypeFilter, txCatFilter, txAccountFilter, txCurrencyFilter, txSearch, t]);
+  }, [scopedTransactions, txTypeFilter, txCatFilter, txAccountFilter, txCurrencyFilter, txSearch, t]);
 
   const splitStats = useMemo(() => {
     const cur = txCurrencyFilter === 'all' ? 'UAH' : txCurrencyFilter;
@@ -320,22 +365,26 @@ export function Finance() {
       )
       .reduce((sum, item) => sum + item.amount, 0);
 
-  const categoriesForType = (type: 'income' | 'expense') =>
-    budgetCategories.filter(category => (category.type || 'expense') === type);
+  const categoriesForType = (type: 'income' | 'expense', mode: WorkspaceMode = workspaceMode) =>
+    budgetCategories.filter(
+      category => (category.type || 'expense') === type && matchesCategoryScope(category, mode)
+    );
 
   const openCreateTx = () => {
     setEditingTx(null);
+    const defaultAcc = scopedAccounts[0];
     setNewTx({
       title: '',
       amount: '',
       type: 'expense',
       category: '',
-      currency: 'UAH',
-      accountId: '',
+      currency: defaultAcc?.currency || 'UAH',
+      accountId: defaultAcc ? String(defaultAcc.id) : '',
       date: toDateStr(),
       note: '',
       goalId: '',
-      isFopIncome: fopEnabled,
+      scope: workspaceMode,
+      isFopIncome: workspaceMode === 'fop',
       isTaxPayment: false,
     });
     setNewTxItems([]);
@@ -343,25 +392,30 @@ export function Finance() {
   };
 
   const openPayFopTaxTx = () => {
-    ensureBudgetCategory(FOP_TAX_CATEGORY, 'expense', '🧾');
+    ensureBudgetCategory(FOP_TAX_CATEGORY, 'expense', '🧾', 0, 'fop');
     const suggestedAmt =
       fopSummary && fopSummary.taxReserveRemainingUah > 0
         ? Math.round(fopSummary.taxReserveRemainingUah * 100) / 100
         : fopSummary
           ? Math.round(fopSummary.monthTotalTaxUah * 100) / 100
           : 0;
-    const uahAcc = financeAccounts.find(a => a.currency === 'UAH') || financeAccounts[0];
+    const fopUahAcc =
+      scopedAccounts.find(a => a.currency === 'UAH') ||
+      scopedAccounts[0] ||
+      financeAccounts.find(a => a.currency === 'UAH') ||
+      financeAccounts[0];
     setEditingTx(null);
     setNewTx({
       title: nextFopDeadline?.title || t('fop.taxPaymentDefaultTitle'),
       amount: suggestedAmt > 0 ? String(suggestedAmt) : '',
       type: 'expense',
       category: FOP_TAX_CATEGORY,
-      currency: uahAcc?.currency || 'UAH',
-      accountId: uahAcc ? String(uahAcc.id) : '',
+      currency: fopUahAcc?.currency || 'UAH',
+      accountId: fopUahAcc ? String(fopUahAcc.id) : '',
       date: toDateStr(),
       note: fopSummary ? t('fop.groupBadge', { group: fopSummary.group }) : '',
       goalId: '',
+      scope: 'fop',
       isFopIncome: false,
       isTaxPayment: true,
     });
@@ -376,7 +430,7 @@ export function Finance() {
 
   const saveFopSettings = () => {
     if (fopDraft.enabled) {
-      ensureBudgetCategory(FOP_TAX_CATEGORY, 'expense', '🧾');
+      ensureBudgetCategory(FOP_TAX_CATEGORY, 'expense', '🧾', 0, 'fop');
     }
     updateUserProfile({ fopConfig: normalizeFopConfig(fopDraft) });
     setFopModalOpen(false);
@@ -384,6 +438,7 @@ export function Finance() {
   };
 
   const openEditTx = (tx: Transaction) => {
+    const txScope = getTransactionScope(tx, financeAccounts);
     setEditingTx(tx);
     setNewTx({
       title: tx.title,
@@ -395,7 +450,8 @@ export function Finance() {
       date: tx.date || toDateStr(),
       note: tx.note || '',
       goalId: tx.goalId ? String(tx.goalId) : '',
-      isFopIncome: tx.type === 'income' ? isFopTaxableIncomeTx(tx, fopConfig) : false,
+      scope: txScope,
+      isFopIncome: tx.type === 'income' ? isFopTaxableIncomeTx(tx, fopConfig, financeAccounts) : false,
       isTaxPayment: tx.type === 'expense' ? isTaxPaymentTx(tx) : false,
     });
     setNewTxItems(tx.items ? [...tx.items] : []);
@@ -414,10 +470,10 @@ export function Finance() {
       (newTx.isTaxPayment
         ? FOP_TAX_CATEGORY
         : newTx.type === 'income'
-          ? 'Інший дохід'
+          ? (newTx.scope === 'fop' ? 'Дохід ФОП' : 'Інший дохід')
           : 'Без категорії');
     if (newTx.isTaxPayment || resolvedCat === FOP_TAX_CATEGORY) {
-      ensureBudgetCategory(FOP_TAX_CATEGORY, 'expense', '🧾');
+      ensureBudgetCategory(FOP_TAX_CATEGORY, 'expense', '🧾', 0, 'fop');
     }
     const payload = {
       title: newTx.title.trim(),
@@ -430,8 +486,9 @@ export function Finance() {
       items: cleanItems.length > 0 ? cleanItems : undefined,
       note: newTx.note.trim() || undefined,
       goalId: newTx.goalId ? Number(newTx.goalId) : undefined,
-      isFopIncome: newTx.type === 'income' ? newTx.isFopIncome : undefined,
-      isTaxPayment: newTx.type === 'expense' ? newTx.isTaxPayment : undefined,
+      scope: newTx.scope,
+      isFopIncome: newTx.type === 'income' && newTx.scope === 'fop' ? newTx.isFopIncome : false,
+      isTaxPayment: newTx.type === 'expense' && newTx.scope === 'fop' ? newTx.isTaxPayment : false,
     };
     if (editingTx) {
       updateTransaction({ ...editingTx, ...payload });
@@ -451,7 +508,8 @@ export function Finance() {
       date: toDateStr(),
       note: '',
       goalId: '',
-      isFopIncome: false,
+      scope: workspaceMode,
+      isFopIncome: workspaceMode === 'fop',
       isTaxPayment: false,
     });
     setNewTxItems([]);
@@ -461,7 +519,14 @@ export function Finance() {
   // Account CRUD handlers
   const openCreateAccount = () => {
     setEditingAccount(null);
-    setAccountForm({ name: '', kind: 'card', currency: 'UAH', initialBalance: '0', icon: '💳' });
+    setAccountForm({
+      name: '',
+      kind: 'card',
+      currency: 'UAH',
+      initialBalance: '0',
+      icon: workspaceMode === 'fop' ? '🏦' : '💳',
+      scope: workspaceMode,
+    });
     setAccountModalOpen(true);
   };
 
@@ -473,6 +538,7 @@ export function Finance() {
       currency: acc.currency,
       initialBalance: String(acc.initialBalance),
       icon: acc.icon || (acc.kind === 'cash' ? '💵' : acc.kind === 'savings' ? '🏦' : '💳'),
+      scope: getAccountScope(acc),
     });
     setAccountModalOpen(true);
   };
@@ -488,6 +554,7 @@ export function Finance() {
         currency: accountForm.currency,
         initialBalance: initBal,
         icon: accountForm.icon,
+        scope: accountForm.scope,
       });
       toast.success(t('finance.accUpdatedToast'));
     } else {
@@ -497,6 +564,7 @@ export function Finance() {
         currency: accountForm.currency,
         initialBalance: initBal,
         icon: accountForm.icon,
+        scope: accountForm.scope,
       });
       toast.success(t('finance.accCreatedToast'));
     }
@@ -504,8 +572,13 @@ export function Finance() {
   };
 
   const openAccountTransfer = (presetFromId?: number) => {
-    const first = presetFromId ? String(presetFromId) : String(financeAccounts[0]?.id || '');
-    const second = String(financeAccounts.find(a => String(a.id) !== first)?.id || '');
+    const first = presetFromId
+      ? String(presetFromId)
+      : String(scopedAccounts[0]?.id || financeAccounts[0]?.id || '');
+    const opposite = financeAccounts.find(
+      a => String(a.id) !== first && getAccountScope(a) !== (financeAccounts.find(x => String(x.id) === first) ? getAccountScope(financeAccounts.find(x => String(x.id) === first)!) : workspaceMode)
+    );
+    const second = String(opposite?.id || financeAccounts.find(a => String(a.id) !== first)?.id || '');
     setAccTransferForm({ fromId: first, toId: second, amount: '', targetAmount: '', note: '' });
     setAccTransferOpen(true);
   };
@@ -534,7 +607,15 @@ export function Finance() {
 
   const openCreateSavingsGoal = () => {
     setEditingSavingsGoal(null);
-    setNewGoal({ title: '', target: '', current: '0', icon: '🐷', kind: 'piggybank', strategicLink: '' });
+    setNewGoal({
+      title: '',
+      target: '',
+      current: '0',
+      icon: workspaceMode === 'fop' ? '🛡️' : '🐷',
+      kind: workspaceMode === 'fop' ? 'reserve' : 'piggybank',
+      scope: workspaceMode,
+      strategicLink: '',
+    });
     setGoalOpen(true);
   };
 
@@ -551,6 +632,7 @@ export function Finance() {
       current: String(goal.current),
       icon: goal.icon,
       kind: goal.kind || 'piggybank',
+      scope: getSavingsGoalScope(goal),
       strategicLink: link,
     });
     setGoalOpen(true);
@@ -568,6 +650,7 @@ export function Finance() {
         current: Math.max(0, Number(newGoal.current) || 0),
         icon: newGoal.icon || '🐷',
         kind: newGoal.kind,
+        scope: newGoal.scope,
         strategicGoalId,
         strategicStepId,
       });
@@ -579,18 +662,19 @@ export function Finance() {
         icon: newGoal.icon || '🐷',
         color: COLORS[savingsGoals.length % COLORS.length],
         kind: newGoal.kind,
+        scope: newGoal.scope,
         strategicGoalId,
         strategicStepId,
       });
     }
     setEditingSavingsGoal(null);
-    setNewGoal({ title: '', target: '', current: '0', icon: '🐷', kind: 'piggybank', strategicLink: '' });
+    setNewGoal({ title: '', target: '', current: '0', icon: '🐷', kind: 'piggybank', scope: workspaceMode, strategicLink: '' });
     setGoalOpen(false);
   };
 
   const openCategoryCreate = (type: 'income' | 'expense') => {
     setEditingCategory(null);
-    setNewCategory({ name: '', emoji: type === 'income' ? '💰' : '📦', limit: '', type });
+    setNewCategory({ name: '', emoji: type === 'income' ? '💰' : '📦', limit: '', type, scope: workspaceMode });
     setCategoryOpen(true);
   };
 
@@ -601,6 +685,7 @@ export function Finance() {
       emoji: category.emoji,
       limit: String(category.limit || ''),
       type: category.type || 'expense',
+      scope: getBudgetCategoryScope(category),
     });
     setCategoryOpen(true);
   };
@@ -612,11 +697,12 @@ export function Finance() {
       emoji: newCategory.emoji,
       limit: Math.max(0, Number(newCategory.limit) || 0),
       type: newCategory.type,
+      scope: newCategory.scope,
     };
     if (editingCategory) updateBudgetCategory({ ...data, id: editingCategory.id });
     else addBudgetCategory(data);
     setEditingCategory(null);
-    setNewCategory({ name: '', emoji: '📦', limit: '', type: 'expense' });
+    setNewCategory({ name: '', emoji: '📦', limit: '', type: 'expense', scope: workspaceMode });
     setCategoryOpen(false);
   };
 
@@ -629,7 +715,7 @@ export function Finance() {
   };
 
   const openTransferModal = (presetFrom?: string, presetTo?: string) => {
-    const firstGoalId = savingsGoals[0]?.id ? String(savingsGoals[0].id) : 'balance';
+    const firstGoalId = scopedSavingsGoals[0]?.id ? String(scopedSavingsGoals[0].id) : 'balance';
     setTransferForm({
       fromId: presetFrom ?? 'balance',
       toId: presetTo ?? (presetFrom === firstGoalId ? 'balance' : firstGoalId),
@@ -644,25 +730,36 @@ export function Finance() {
     if (!amount || amount <= 0 || !transferForm.toId || transferForm.fromId === transferForm.toId) return;
     const fromVal = transferForm.fromId === 'balance' ? 'balance' : Number(transferForm.fromId);
     const toVal = transferForm.toId === 'balance' ? 'balance' : Number(transferForm.toId);
-    transferSavingsFunds(fromVal, toVal, amount, transferForm.note);
+    transferSavingsFunds(fromVal, toVal, amount, transferForm.note, workspaceMode);
     setTransferOpen(false);
   };
 
   const openMetricsModal = () => {
     setMetrics({
-      income: String(userProfile.monthlyIncome || ''),
-      expenseLimit: String(userProfile.monthlyExpenseLimit || ''),
-      savingsTarget: String(userProfile.monthlySavingsTarget || ''),
+      income: String(planIncomeTarget || ''),
+      expenseLimit: String(planExpenseLimit || ''),
+      savingsTarget: String(planSavingsTarget || ''),
     });
     setMetricsOpen(true);
   };
 
   const saveMetrics = () => {
-    updateUserProfile({
-      monthlyIncome: Math.max(0, Number(metrics.income) || 0),
-      monthlyExpenseLimit: Math.max(0, Number(metrics.expenseLimit) || 0),
-      monthlySavingsTarget: Math.max(0, Number(metrics.savingsTarget) || 0),
-    });
+    const incVal = Math.max(0, Number(metrics.income) || 0);
+    const expVal = Math.max(0, Number(metrics.expenseLimit) || 0);
+    const savVal = Math.max(0, Number(metrics.savingsTarget) || 0);
+    if (workspaceMode === 'fop') {
+      updateUserProfile({
+        fopMonthlyIncome: incVal,
+        fopMonthlyExpenseLimit: expVal,
+        fopMonthlySavingsTarget: savVal,
+      });
+    } else {
+      updateUserProfile({
+        monthlyIncome: incVal,
+        monthlyExpenseLimit: expVal,
+        monthlySavingsTarget: savVal,
+      });
+    }
     setMetricsOpen(false);
   };
 
@@ -671,22 +768,27 @@ export function Finance() {
   const isCrossCurrency = Boolean(fromAccObj && toAccObj && fromAccObj.currency !== toAccObj.currency);
 
   const visibleTx = showAllTx ? filteredTransactions : filteredTransactions.slice(0, 15);
-  const allCategoryNames = Array.from(new Set(transactions.map(txItem => txItem.category))).filter(Boolean);
+  const allCategoryNames = Array.from(new Set(scopedTransactions.map(txItem => txItem.category))).filter(Boolean);
 
   return (
     <div className="min-h-full pb-6 md:pb-10">
       <div className="mx-auto max-w-6xl p-4 sm:p-5 lg:p-8">
         <header className="mb-5 mt-2 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight text-gray-900 dark:text-white lg:text-3xl">{t('finance.title')}</h1>
-              <p className="text-sm text-gray-500">{t('finance.subtitle')}</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2">
+              <div>
+                <h1 className="text-2xl font-bold tracking-tight text-gray-900 dark:text-white lg:text-3xl">{t('finance.title')}</h1>
+                <p className="text-sm text-gray-500">
+                  {isFopView ? t('finance.subtitleFop') : t('finance.subtitlePersonal')}
+                </p>
+              </div>
+              <HelpTip
+                title={t('finance.pageHelpTitle')}
+                description={t('finance.pageHelpDesc')}
+                tips={[t('finance.helpTip1'), t('finance.helpTip2')]}
+              />
             </div>
-            <HelpTip
-              title={t('finance.pageHelpTitle')}
-              description={t('finance.pageHelpDesc')}
-              tips={[t('finance.helpTip1'), t('finance.helpTip2')]}
-            />
+            <WorkspaceModeSwitch />
           </div>
           <div className="flex flex-wrap gap-2">
             <button
@@ -725,7 +827,7 @@ export function Finance() {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Left column: Balance + Accounts + Financial Indicators */}
           <div className="space-y-6 lg:col-span-6">
-            <section className="relative overflow-hidden rounded-[28px] bg-gray-900 p-5 text-white shadow-xl dark:bg-gray-800">
+            <section className={`relative overflow-hidden rounded-[28px] bg-gray-900 p-5 text-white shadow-xl dark:bg-gray-800 ${isFopView ? 'ring-1 ring-emerald-500/35' : ''}`}>
               <button
                 onClick={openMetricsModal}
                 className="absolute right-4 top-4 flex items-center gap-1.5 rounded-xl bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-white/90 hover:bg-white/20"
@@ -733,10 +835,12 @@ export function Finance() {
               >
                 <Pencil size={13} /> {t('finance.plansBtn')}
               </button>
-              <p className="mb-1 text-[11px] font-bold uppercase tracking-wider text-gray-400">{t('finance.availBalanceUah')}</p>
+              <p className="mb-1 text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                {isFopView ? t('finance.availBalanceFopUah') : t('finance.availBalancePersonalUah')}
+              </p>
               <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-                <h2 className="text-3xl font-bold sm:text-4xl">{formatMoney(currencyBalances.UAH, 'UAH', language)}</h2>
-                <span className="rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-bold text-blue-300">
+                <h2 className="text-3xl font-bold tabular-nums sm:text-4xl">{formatMoney(currencyBalances.UAH, 'UAH', language)}</h2>
+                <span className="rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-bold tabular-nums text-blue-300">
                   {t('finance.inReserves', { amount: formatMoney(totalReserves, 'UAH', language) })}
                 </span>
               </div>
@@ -746,7 +850,7 @@ export function Finance() {
                 <div className="mb-3 flex flex-wrap gap-1.5">
                   {(['USD', 'EUR', 'PLN', 'GBP'] as CurrencyCode[]).map(cur =>
                     currencyBalances[cur] !== 0 ? (
-                      <span key={cur} className="rounded-lg bg-white/10 px-2.5 py-1 text-xs font-bold text-emerald-300">
+                      <span key={cur} className="rounded-lg bg-white/10 px-2.5 py-1 text-xs font-bold tabular-nums text-emerald-300">
                         {cur}: {formatMoney(currencyBalances[cur], cur, language)}
                       </span>
                     ) : null
@@ -762,21 +866,21 @@ export function Finance() {
               <div className="mt-4 grid grid-cols-3 gap-2 border-t border-gray-700/50 pt-4 text-[10px]">
                 <div>
                   <p className="text-gray-400">{t('finance.incomePlan')}</p>
-                  <p className="mt-1 font-bold">{formatMoney(userProfile.monthlyIncome || 0, 'UAH', language)}</p>
+                  <p className="mt-1 font-bold tabular-nums">{formatMoney(planIncomeTarget, 'UAH', language)}</p>
                 </div>
                 <div>
                   <p className="text-gray-400">{t('finance.expenseLimit')}</p>
-                  <p className="mt-1 font-bold">{formatMoney(userProfile.monthlyExpenseLimit || 0, 'UAH', language)}</p>
+                  <p className="mt-1 font-bold tabular-nums">{formatMoney(planExpenseLimit, 'UAH', language)}</p>
                 </div>
                 <div>
                   <p className="text-gray-400">{t('finance.savingsDesired')}</p>
-                  <p className="mt-1 font-bold">{formatMoney(userProfile.monthlySavingsTarget || 0, 'UAH', language)}</p>
+                  <p className="mt-1 font-bold tabular-nums">{formatMoney(planSavingsTarget, 'UAH', language)}</p>
                 </div>
               </div>
             </section>
 
-            {/* FOP Tax Shield */}
-            {fopEnabled && fopSummary ? (
+            {/* FOP Tax Shield — strictly visible in FOP mode */}
+            {isFopView && fopSummary && (
               <section className="rounded-[24px] border border-gray-200 bg-white p-4 shadow-xs dark:border-gray-700/70 dark:bg-gray-800">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
@@ -786,8 +890,8 @@ export function Finance() {
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <h3 className="text-sm font-bold text-gray-900 dark:text-white">{t('fop.shieldTitle')}</h3>
-                        <span className="rounded-lg bg-blue-50 px-2 py-0.5 text-[11px] font-bold text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">
-                          {t('fop.groupBadge', { group: fopSummary.group })}
+                        <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                          · {t('fop.groupBadge', { group: fopSummary.group })}
                         </span>
                       </div>
                       <p className="truncate text-[11px] text-gray-500 dark:text-gray-400">
@@ -900,45 +1004,15 @@ export function Finance() {
                   <ShieldCheck size={15} /> {t('fop.payTaxBtn')}
                 </button>
               </section>
-            ) : (
-              <section className="flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-gray-200 bg-white px-4 py-3 dark:border-gray-700 dark:bg-gray-800">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400">
-                    <ShieldCheck size={17} />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-gray-900 dark:text-white">{t('fop.enablePromptTitle')}</p>
-                    <p className="truncate text-[11px] text-gray-500 dark:text-gray-400">{t('fop.enablePromptDesc')}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      ensureBudgetCategory(FOP_TAX_CATEGORY, 'expense', '🧾');
-                      updateUserProfile({ fopConfig: getDefaultFopConfig(3) });
-                      toast.success(t('fop.enabledToast'));
-                    }}
-                    className="min-h-[36px] rounded-xl bg-blue-600 px-3 text-xs font-bold text-white hover:bg-blue-700"
-                  >
-                    {t('fop.enableQuickBtn')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={openFopModal}
-                    className="min-h-[36px] rounded-xl border border-gray-200 px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-700/50"
-                  >
-                    {t('fop.setupBtn')}
-                  </button>
-                </div>
-              </section>
             )}
 
             {/* Accounts: cards, cash, currencies */}
             <section>
               <div className="mb-3 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-bold text-gray-900 dark:text-white">{t('finance.accountsHeading')}</h3>
+                  <h3 className="text-sm font-bold text-gray-900 dark:text-white">
+                    {isFopView ? t('finance.accountsHeadingFop') : t('finance.accountsHeadingPersonal')}
+                  </h3>
                   <HelpTip
                     title={t('finance.accountsHelpTitle')}
                     description={t('finance.accountsHelpDesc')}
@@ -960,7 +1034,7 @@ export function Finance() {
                 </div>
               </div>
 
-              {financeAccounts.length === 0 ? (
+              {scopedAccounts.length === 0 ? (
                 <button
                   onClick={openCreateAccount}
                   className="w-full rounded-[22px] border border-dashed border-gray-300 bg-white p-5 text-center dark:border-gray-700 dark:bg-gray-800"
@@ -968,12 +1042,16 @@ export function Finance() {
                   <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-900/20">
                     <CreditCard size={20} />
                   </div>
-                  <p className="text-sm font-bold text-gray-900 dark:text-white">{t('finance.addAccountsCardTitle')}</p>
-                  <p className="mt-1 text-xs text-gray-400">{t('finance.addAccountsCardDesc')}</p>
+                  <p className="text-sm font-bold text-gray-900 dark:text-white">
+                    {isFopView ? t('finance.addAccountsCardTitleFop') : t('finance.addAccountsCardTitle')}
+                  </p>
+                  <p className="mt-1 text-xs text-gray-400">
+                    {isFopView ? t('finance.addAccountsCardDescFop') : t('finance.addAccountsCardDesc')}
+                  </p>
                 </button>
               ) : (
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                  {financeAccounts.map(acc => {
+                  {scopedAccounts.map(acc => {
                     const accBal = getAccountBalance(acc.id);
                     return (
                       <div key={acc.id} className="rounded-[18px] border border-gray-100 bg-white p-3.5 shadow-sm dark:border-gray-700/50 dark:bg-gray-800">
@@ -1009,7 +1087,7 @@ export function Finance() {
                             </button>
                           </div>
                         </div>
-                        <p className={`mt-2.5 text-lg font-black ${accBal < 0 ? 'text-rose-600' : 'text-gray-900 dark:text-white'}`}>
+                        <p className={`mt-2.5 text-lg font-black tabular-nums ${accBal < 0 ? 'text-rose-600' : 'text-gray-900 dark:text-white'}`}>
                           {formatMoney(accBal, acc.currency, language)}
                         </p>
                       </div>
@@ -1113,21 +1191,23 @@ export function Finance() {
                       setAiFinError('');
                       setAiFinResult(null);
                       try {
-                        const cats = budgetCategories.map(c => ({
-                          id: c.id,
-                          name: c.name,
-                          type: (c.type || 'expense') as 'income' | 'expense',
-                          limit: c.limit,
-                          spent: spentFor(c.name, c.type || 'expense'),
-                        }));
+                        const cats = categoriesForType('expense')
+                          .concat(categoriesForType('income'))
+                          .map(c => ({
+                            id: c.id,
+                            name: c.name,
+                            type: (c.type || 'expense') as 'income' | 'expense',
+                            limit: c.limit,
+                            spent: spentFor(c.name, c.type || 'expense'),
+                          }));
                         const res = await generateFinanceOptimization({
                           income,
                           expenses,
-                          monthlyIncomeTarget: userProfile.monthlyIncome,
-                          monthlyExpenseLimit: userProfile.monthlyExpenseLimit,
+                          monthlyIncomeTarget: planIncomeTarget,
+                          monthlyExpenseLimit: planExpenseLimit,
                           categories: cats,
-                          savingsGoals,
-                          accounts: financeAccounts.map(a => ({
+                          savingsGoals: scopedSavingsGoals,
+                          accounts: scopedAccounts.map(a => ({
                             name: a.name,
                             kind: a.kind,
                             currency: a.currency,
@@ -1368,7 +1448,7 @@ export function Finance() {
                   >
                     <option value="all">{t('finance.allAccounts')}</option>
                     <option value="none">{t('finance.noAccount')}</option>
-                    {financeAccounts.map(a => (
+                    {scopedAccounts.map(a => (
                       <option key={a.id} value={String(a.id)}>{a.name}</option>
                     ))}
                   </select>
@@ -1412,12 +1492,12 @@ export function Finance() {
                                 {t('finance.txTransferBadge')}
                               </span>
                             )}
-                            {item.type === 'income' && fopEnabled && isFopTaxableIncomeTx(item, fopConfig) && (
+                            {isFopView && item.type === 'income' && isFopTaxableIncomeTx(item, fopConfig, financeAccounts) && (
                               <span className="shrink-0 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">
                                 {t('fop.txIncomeBadge')}
                               </span>
                             )}
-                            {item.type === 'expense' && isTaxPaymentTx(item) && (
+                            {isFopView && item.type === 'expense' && isTaxPaymentTx(item) && (
                               <span className="shrink-0 rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
                                 {t('fop.txTaxBadge')}
                               </span>
@@ -1475,12 +1555,12 @@ export function Finance() {
                   }`}>
                     {selectedTx.type === 'income' ? t('finance.txIncomeOp') : t('finance.txExpenseOp')}
                   </span>
-                  {selectedTx.type === 'income' && fopEnabled && isFopTaxableIncomeTx(selectedTx, fopConfig) && (
+                  {isFopView && selectedTx.type === 'income' && isFopTaxableIncomeTx(selectedTx, fopConfig, financeAccounts) && (
                     <span className="rounded-lg bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">
                       {t('fop.txIncomeBadge')}
                     </span>
                   )}
-                  {selectedTx.type === 'expense' && isTaxPaymentTx(selectedTx) && (
+                  {isFopView && selectedTx.type === 'expense' && isTaxPaymentTx(selectedTx) && (
                     <span className="rounded-lg bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
                       {t('fop.txTaxBadge')}
                     </span>
@@ -1570,17 +1650,46 @@ export function Finance() {
         title={editingTx ? t('finance.editOpTitle') : t('finance.newOpTitle')}
       >
         <div className="space-y-4">
-          <div className="flex rounded-xl bg-gray-100 p-1 dark:bg-gray-700">
-            {([['expense', t('finance.txExpenseWord')], ['income', t('finance.txIncomeWord')]] as const).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setNewTx(current => ({ ...current, type: key, category: '' }))}
-                className={`flex-1 rounded-lg py-2 text-sm font-bold ${newTx.type === key ? 'bg-white shadow-sm dark:bg-gray-600' : 'text-gray-500'}`}
-              >
-                {label}
-              </button>
-            ))}
+          <div className="grid grid-cols-2 gap-2">
+            <div className="flex rounded-xl bg-gray-100 p-1 dark:bg-gray-700">
+              {([['expense', t('finance.txExpenseWord')], ['income', t('finance.txIncomeWord')]] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setNewTx(current => ({ ...current, type: key, category: '' }))}
+                  className={`flex-1 rounded-lg py-2 text-xs font-bold ${newTx.type === key ? 'bg-white shadow-sm dark:bg-gray-600' : 'text-gray-500'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="flex rounded-xl bg-gray-100 p-1 dark:bg-gray-700">
+              {([['personal', t('mode.personal')], ['fop', t('mode.fop')]] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() =>
+                    setNewTx(current => ({
+                      ...current,
+                      scope: key,
+                      accountId: '',
+                      category: '',
+                      isFopIncome: key === 'fop',
+                      isTaxPayment: key === 'fop' ? current.isTaxPayment : false,
+                    }))
+                  }
+                  className={`flex-1 rounded-lg py-2 text-xs font-bold ${
+                    newTx.scope === key
+                      ? key === 'fop'
+                        ? 'bg-emerald-600 text-white shadow-sm'
+                        : 'bg-white text-gray-900 shadow-sm dark:bg-gray-600 dark:text-white'
+                      : 'text-gray-500'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
           <input
             value={newTx.title}
@@ -1617,7 +1726,7 @@ export function Finance() {
             className="w-full rounded-xl bg-gray-50 p-3 text-sm text-gray-900 dark:bg-gray-800 dark:text-white"
           />
 
-          {financeAccounts.length > 0 && (
+          {financeAccounts.some(a => getAccountScope(a) === newTx.scope) && (
             <select
               value={newTx.accountId}
               onChange={event => {
@@ -1632,11 +1741,13 @@ export function Finance() {
               className="w-full rounded-xl bg-gray-50 p-3 text-sm text-gray-900 dark:bg-gray-800 dark:text-white"
             >
               <option value="">{t('finance.noAccBinding')}</option>
-              {financeAccounts.map(a => (
-                <option key={a.id} value={String(a.id)}>
-                  {a.icon || '💳'} {a.name} ({a.currency} · {formatMoney(getAccountBalance(a.id), a.currency, language)})
-                </option>
-              ))}
+              {financeAccounts
+                .filter(a => getAccountScope(a) === newTx.scope)
+                .map(a => (
+                  <option key={a.id} value={String(a.id)}>
+                    {a.icon || '💳'} {a.name} ({a.currency} · {formatMoney(getAccountBalance(a.id), a.currency, language)})
+                  </option>
+                ))}
             </select>
           )}
 
@@ -1653,14 +1764,14 @@ export function Finance() {
             className="w-full rounded-xl bg-gray-50 p-3 text-gray-900 dark:bg-gray-800 dark:text-white"
           >
             <option value="">{newTx.type === 'income' ? t('cat.Інший дохід') : t('cat.Без категорії')}</option>
-            {categoriesForType(newTx.type).map(category => (
+            {categoriesForType(newTx.type, newTx.scope).map(category => (
               <option key={category.id} value={category.name}>
                 {category.emoji} {translateBuiltInCategory(category.name, t)}
               </option>
             ))}
           </select>
 
-          {strategicGoals.length > 0 && (
+          {strategicGoals.some(g => matchesGoalScope(g, newTx.scope)) && (
             <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500">
               {t('hub.goalLinkLabel')}
               <select
@@ -1669,16 +1780,18 @@ export function Finance() {
                 className="mt-1 w-full rounded-xl bg-gray-50 p-3 text-sm font-normal text-gray-900 dark:bg-gray-800 dark:text-white"
               >
                 <option value="">{t('hub.noGoalOption')}</option>
-                {strategicGoals.map(g => (
-                  <option key={g.id} value={String(g.id)}>
-                    🎯 {g.title}
-                  </option>
-                ))}
+                {strategicGoals
+                  .filter(g => matchesGoalScope(g, newTx.scope))
+                  .map(g => (
+                    <option key={g.id} value={String(g.id)}>
+                      🎯 {g.title}
+                    </option>
+                  ))}
               </select>
             </label>
           )}
 
-          {fopEnabled && newTx.type === 'income' && (
+          {newTx.scope === 'fop' && newTx.type === 'income' && (
             <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2.5 text-xs font-semibold text-emerald-900 dark:border-emerald-900/40 dark:bg-emerald-900/15 dark:text-emerald-200">
               <input
                 type="checkbox"
@@ -1690,7 +1803,7 @@ export function Finance() {
             </label>
           )}
 
-          {fopEnabled && newTx.type === 'expense' && (
+          {newTx.scope === 'fop' && newTx.type === 'expense' && (
             <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2.5 text-xs font-semibold text-amber-900 dark:border-amber-900/40 dark:bg-amber-900/15 dark:text-amber-200">
               <input
                 type="checkbox"
@@ -1778,6 +1891,25 @@ export function Finance() {
         title={editingAccount ? t('finance.editAccTitle') : t('finance.newAccTitle')}
       >
         <div className="space-y-4">
+          <div className="flex rounded-xl bg-gray-100 p-1 dark:bg-gray-700">
+            {([['personal', t('mode.personal')], ['fop', t('mode.fop')]] as const).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setAccountForm(f => ({ ...f, scope: key }))}
+                className={`flex-1 rounded-lg py-2 text-xs font-bold ${
+                  accountForm.scope === key
+                    ? key === 'fop'
+                      ? 'bg-emerald-600 text-white shadow-sm'
+                      : 'bg-white text-gray-900 shadow-sm dark:bg-gray-600 dark:text-white'
+                    : 'text-gray-500'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
           <div className="grid grid-cols-3 gap-2">
             {([
               ['card', `💳 ${t('finance.accountTypeCard')}`],
@@ -1808,7 +1940,7 @@ export function Finance() {
           <input
             value={accountForm.name}
             onChange={e => setAccountForm(f => ({ ...f, name: e.target.value }))}
-            placeholder={t('finance.accNamePh')}
+            placeholder={accountForm.scope === 'fop' ? t('finance.accNamePhFop') : t('finance.accNamePh')}
             className="w-full rounded-xl bg-gray-50 p-3 text-sm text-gray-900 dark:bg-gray-800 dark:text-white"
           />
 
@@ -1860,6 +1992,9 @@ export function Finance() {
       {/* Transfer Between Accounts Modal */}
       <Modal isOpen={accTransferOpen} onClose={() => setAccTransferOpen(false)} title={t('finance.accTransferTitle')}>
         <div className="space-y-4">
+          <p className="rounded-xl bg-emerald-50 p-3 text-xs text-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-300">
+            {t('finance.crossContourTransferHint')}
+          </p>
           <label className="block text-xs font-bold uppercase tracking-wider text-gray-500">
             {t('finance.fromAccount')}
             <select
@@ -1869,7 +2004,7 @@ export function Finance() {
             >
               {financeAccounts.map(a => (
                 <option key={a.id} value={String(a.id)}>
-                  {a.icon || '💳'} {a.name} ({formatMoney(getAccountBalance(a.id), a.currency, language)})
+                  {a.icon || '💳'} [{getAccountScope(a) === 'fop' ? t('mode.fop') : t('mode.personal')}] {a.name} ({formatMoney(getAccountBalance(a.id), a.currency, language)})
                 </option>
               ))}
             </select>
@@ -1884,7 +2019,7 @@ export function Finance() {
             >
               {financeAccounts.map(a => (
                 <option key={a.id} value={String(a.id)}>
-                  {a.icon || '💳'} {a.name} ({formatMoney(getAccountBalance(a.id), a.currency, language)})
+                  {a.icon || '💳'} [{getAccountScope(a) === 'fop' ? t('mode.fop') : t('mode.personal')}] {a.name} ({formatMoney(getAccountBalance(a.id), a.currency, language)})
                 </option>
               ))}
             </select>
@@ -1944,6 +2079,24 @@ export function Finance() {
         title={editingSavingsGoal ? t('finance.editIndicatorTitle') : t('finance.newIndicatorTitle')}
       >
         <div className="space-y-4">
+          <div className="flex rounded-xl bg-gray-100 p-1 dark:bg-gray-700">
+            {([['personal', t('mode.personal')], ['fop', t('mode.fop')]] as const).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setNewGoal(current => ({ ...current, scope: key }))}
+                className={`flex-1 rounded-lg py-2 text-xs font-bold ${
+                  newGoal.scope === key
+                    ? key === 'fop'
+                      ? 'bg-emerald-600 text-white shadow-sm'
+                      : 'bg-white text-gray-900 shadow-sm dark:bg-gray-600 dark:text-white'
+                    : 'text-gray-500'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <input
             value={newGoal.title}
             onChange={event => setNewGoal(current => ({ ...current, title: event.target.value }))}
@@ -1987,7 +2140,7 @@ export function Finance() {
             className="w-full rounded-xl bg-gray-50 p-3 text-gray-900 dark:bg-gray-800 dark:text-white"
           >
             <option value="">{t('finance.noStratGoal')}</option>
-            {strategicGoals.map(goal => [
+            {scopedStrategicGoals.map(goal => [
               <option key={goal.id} value={goal.id}>
                 {t('finance.goalPrefix', { title: goal.title })}
               </option>,
@@ -2033,6 +2186,24 @@ export function Finance() {
                 key={type}
                 onClick={() => setNewCategory(current => ({ ...current, type }))}
                 className={`flex-1 rounded-lg py-2 text-sm font-bold ${newCategory.type === type ? 'bg-white shadow-sm dark:bg-gray-600' : 'text-gray-500'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="flex rounded-xl bg-gray-100 p-1 dark:bg-gray-700">
+            {([['personal', t('mode.personal')], ['fop', t('mode.fop')], ['both', t('mode.both')]] as const).map(([sc, label]) => (
+              <button
+                key={sc}
+                type="button"
+                onClick={() => setNewCategory(current => ({ ...current, scope: sc }))}
+                className={`flex-1 rounded-lg py-1.5 text-xs font-bold ${
+                  newCategory.scope === sc
+                    ? sc === 'fop'
+                      ? 'bg-emerald-600 text-white shadow-sm'
+                      : 'bg-white text-gray-900 shadow-sm dark:bg-gray-600 dark:text-white'
+                    : 'text-gray-500'
+                }`}
               >
                 {label}
               </button>
@@ -2162,7 +2333,7 @@ export function Finance() {
               className="mt-1.5 w-full rounded-xl bg-gray-50 p-3 text-sm font-normal text-gray-900 dark:bg-gray-800 dark:text-white"
             >
               <option value="balance">{t('finance.freeBalanceOpt', { amount: formatMoney(currencyBalances.UAH, 'UAH', language) })}</option>
-              {savingsGoals.map(g => (
+              {scopedSavingsGoals.map(g => (
                 <option key={g.id} value={g.id}>
                   {g.icon} {g.title} ({formatMoney(g.current, 'UAH', language)})
                 </option>
@@ -2178,7 +2349,7 @@ export function Finance() {
               className="mt-1.5 w-full rounded-xl bg-gray-50 p-3 text-sm font-normal text-gray-900 dark:bg-gray-800 dark:text-white"
             >
               <option value="balance">{t('finance.freeBalanceOpt', { amount: formatMoney(currencyBalances.UAH, 'UAH', language) })}</option>
-              {savingsGoals.map(g => (
+              {scopedSavingsGoals.map(g => (
                 <option key={g.id} value={g.id}>
                   {g.icon} {g.title} ({formatMoney(g.current, 'UAH', language)} / {formatMoney(g.target, 'UAH', language)})
                 </option>

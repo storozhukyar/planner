@@ -1040,6 +1040,14 @@ export const commonLayoutDict: DictMap = {
     uk: 'Податки ФОП', en: 'FOP Taxes', pl: 'Podatki FOP', de: 'FOP-Steuern',
     fr: 'Impôts FOP', es: 'Impuestos FOP', ja: 'FOP税金', zh: 'FOP 税费',
   },
+  'cat.Дохід ФОП': {
+    uk: 'Дохід ФОП', en: 'FOP Income', pl: 'Przychód FOP', de: 'FOP-Einnahmen',
+    fr: 'Revenu FOP', es: 'Ingresos FOP', ja: 'FOP売上', zh: 'FOP 营业收入',
+  },
+  'cat.Реклама та сервіси': {
+    uk: 'Реклама та сервіси', en: 'Ads & Services', pl: 'Reklama i usługi', de: 'Werbung & Dienste',
+    fr: 'Publicité & Services', es: 'Publicidad y servicios', ja: '広告・ツール', zh: '推广与服务',
+  },
 
   // Risk score indicators & levels
   'risk.ind.workload.label': {
@@ -2313,5 +2321,49 @@ export const commonLayoutDict: DictMap = {
   'notif.browserUnsupported': {
     uk: 'Не підтримується', en: 'Not supported', pl: 'Nieobsługiwane', de: 'Nicht unterstützt',
     fr: 'Non pris en charge', es: 'No compatible', ja: '非対応', zh: '当前不支持',
+  },
+
+  // Workspace Contour / Mode Switcher
+  'mode.personal': {
+    uk: 'Особистий', en: 'Personal', pl: 'Osobisty', de: 'Privat',
+    fr: 'Personnel', es: 'Personal', ja: '個人', zh: '个人',
+  },
+  'mode.fop': {
+    uk: 'ФОП', en: 'FOP', pl: 'FOP', de: 'FOP',
+    fr: 'FOP', es: 'FOP', ja: 'FOP', zh: 'FOP',
+  },
+  'mode.both': {
+    uk: 'Обидва', en: 'Both', pl: 'Oba', de: 'Beide',
+    fr: 'Les deux', es: 'Ambos', ja: '両方', zh: '双模式',
+  },
+  'mode.switcherAria': {
+    uk: 'Перемикач режиму простору: Особистий або ФОП',
+    en: 'Workspace mode switcher: Personal or FOP',
+    pl: 'Przełącznik trybu przestrzeni: Osobisty lub FOP',
+    de: 'Bereichswechsel: Privat oder FOP',
+    fr: 'Sélecteur d’espace : Personnel ou FOP',
+    es: 'Selector de espacio: Personal o FOP',
+    ja: 'ワークスペース切替：個人 または FOP',
+    zh: '工作区模式切换：个人或 FOP',
+  },
+  'mode.settingsTitle': {
+    uk: 'Робочий простір (Особистий / ФОП)',
+    en: 'Workspace Mode (Personal / FOP)',
+    pl: 'Tryb przestrzeni (Osobisty / FOP)',
+    de: 'Arbeitsbereich (Privat / FOP)',
+    fr: 'Espace de travail (Personnel / FOP)',
+    es: 'Espacio de trabajo (Personal / FOP)',
+    ja: 'ワークスペースモード（個人 / FOP）',
+    zh: '工作区模式（个人 / FOP）',
+  },
+  'mode.settingsDesc': {
+    uk: 'Фінанси, рахунки, бюджет, задачі та аналітика ведуться окремо для особистого життя і бізнесу ФОП',
+    en: 'Accounts, budgets, transactions, goals, and analytics are separated between Personal and FOP business contours',
+    pl: 'Konta, budżety, transakcje, cele i analityka są rozdzielone między tryb Osobisty i FOP',
+    de: 'Konten, Budgets, Buchungen, Ziele und Analysen werden getrennt für Privat und FOP geführt',
+    fr: 'Comptes, budgets, opérations, objectifs et analyses sont séparés entre Personnel et FOP',
+    es: 'Cuentas, presupuestos, operaciones, metas y analítica se separan entre Personal y FOP',
+    ja: '口座・予算・取引・目標・分析を個人とFOP事業で分離して管理します',
+    zh: '个人与 FOP 业务轮廓下的账户、预算、流水、目标与分析相互隔离',
   },
 };

@@ -11,6 +11,7 @@ import { toast } from 'sonner';
 import { Modal } from '../components/Modal';
 import { EmojiPicker } from '../components/EmojiPicker';
 import { HelpTip } from '../components/HelpTip';
+import { WorkspaceModeSwitch } from '../components/WorkspaceModeSwitch';
 import {
   DEFAULT_POMODORO,
   formatMoney,
@@ -32,8 +33,14 @@ import { generateDaySummaryNote } from '../ai/nexosAi';
 import {
   buildGoalFlowMetrics,
   calculateFopSummary,
+  computeTotalCashUah,
   generateFopTaxDeadlines,
+  getAccountScope,
   getDefaultFopConfig,
+  getSavingsGoalScope,
+  getTransactionScope,
+  matchesCategoryScope,
+  matchesGoalScope,
 } from '../utils/fop';
 
 // ── Pomodoro Timer ────────────────────────────────────────────────────────────
@@ -378,7 +385,7 @@ export function Dashboard() {
     userProfile, updateUserProfile, unreadCount,
     recommendations, riskScore,
     transactions, addTransaction, financeAccounts, budgetCategories, savingsGoals, calendarEvents, strategicGoals,
-    pomodoroLogs, dayNotes, addDayNote, removeDayNote, upsertDailySummaryNote,
+    pomodoroLogs, dayNotes, addDayNote, removeDayNote, upsertDailySummaryNote, workspaceMode,
   } = useAppContext();
 
   const { t, dateLocale, language } = useLanguage();
@@ -435,13 +442,14 @@ export function Dashboard() {
   const maxStreak = Math.max(0, ...habits.map(h => h.streak));
   const deepWorkToday = Math.round(todayTasks.reduce((sum, t) => sum + deepWorkMinutes(t), 0) / 6) / 10;
 
+  const isFopMode = workspaceMode === 'fop';
   const fopConfig = userProfile.fopConfig;
   const fopEnabled = Boolean(fopConfig?.enabled);
-  const fopSummary = fopEnabled
+  const fopSummary = isFopMode && fopEnabled
     ? calculateFopSummary(transactions, financeAccounts, fopConfig)
     : null;
   const nextFopDeadline = (() => {
-    if (!fopEnabled) return null;
+    if (!isFopMode || !fopEnabled) return null;
     const labels = buildFopDeadlineLabels(t, dateLocale);
     const deadlines = generateFopTaxDeadlines(
       fopConfig,
@@ -452,19 +460,26 @@ export function Dashboard() {
     return deadlines.find(d => !d.completed && d.date >= todayStr) || null;
   })();
 
+  const scopedStrategicGoals = strategicGoals.filter(g => matchesGoalScope(g, workspaceMode));
+  const scopedAccounts = financeAccounts.filter(a => getAccountScope(a) === workspaceMode);
+  const scopedTransactions = transactions.filter(tx => getTransactionScope(tx, financeAccounts) === workspaceMode);
+  const scopedSavingsGoals = savingsGoals.filter(g => getSavingsGoalScope(g) === workspaceMode);
+  const scopedBudgetCategories = budgetCategories.filter(c => matchesCategoryScope(c, workspaceMode));
+
   const goalFlowList = buildGoalFlowMetrics(
-    strategicGoals,
+    scopedStrategicGoals,
     tasks,
-    transactions,
-    savingsGoals,
+    scopedTransactions,
+    scopedSavingsGoals,
     fopConfig
   );
   const goalTitleMap = new Map(strategicGoals.map(g => [g.id, g.title]));
 
-  const uahTransactions = transactions.filter(t => (t.currency || 'UAH') === 'UAH' && !isInternalTransfer(t));
+  const uahTransactions = scopedTransactions.filter(t => (t.currency || 'UAH') === 'UAH' && !isInternalTransfer(t));
   const totalIncome   = uahTransactions.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
   const totalExpenses = uahTransactions.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
-  const cushionGoal   = savingsGoals.find(g => g.kind === 'cushion' || g.title.toLowerCase().includes('подушка'));
+  const operatingCashUah = computeTotalCashUah(transactions, financeAccounts, fopConfig?.fxRates, workspaceMode);
+  const cushionGoal   = scopedSavingsGoals.find(g => g.kind === 'cushion' || g.title.toLowerCase().includes('подушка'));
   const cushionMonths = totalExpenses > 0 && cushionGoal
     ? (cushionGoal.current / totalExpenses).toFixed(1)
     : '0';
@@ -574,15 +589,15 @@ export function Dashboard() {
   };
 
   const openGoalTxModal = (goalId: number, goalTitle: string) => {
-    const defaultCat = budgetCategories.find(c => c.type === 'income')?.name || 'Фриланс';
+    const defaultCat = scopedBudgetCategories.find(c => c.type === 'income')?.name || (isFopMode ? 'Дохід ФОП' : 'Фриланс');
     setGoalTxDraft({
       title: '',
       amount: '',
       type: 'income',
       category: defaultCat,
-      accountId: financeAccounts[0] ? String(financeAccounts[0].id) : '',
-      currency: financeAccounts[0]?.currency || 'UAH',
-      isFopIncome: fopEnabled,
+      accountId: scopedAccounts[0] ? String(scopedAccounts[0].id) : '',
+      currency: scopedAccounts[0]?.currency || 'UAH',
+      isFopIncome: isFopMode,
     });
     setGoalTxModal({ open: true, goalId, goalTitle });
   };
@@ -600,7 +615,8 @@ export function Dashboard() {
       accountId: acc?.id,
       currency: acc?.currency || goalTxDraft.currency || 'UAH',
       goalId: goalTxModal.goalId,
-      isFopIncome: goalTxDraft.type === 'income' ? goalTxDraft.isFopIncome : undefined,
+      scope: acc ? getAccountScope(acc) : workspaceMode,
+      isFopIncome: goalTxDraft.type === 'income' ? (isFopMode && goalTxDraft.isFopIncome) : undefined,
     });
     setGoalTxModal({ open: false, goalTitle: '' });
     toast.success(t('hub.txLinkedToast'));
@@ -650,7 +666,7 @@ export function Dashboard() {
     <div className="flex flex-col gap-5 p-4 sm:p-6 pb-6 md:pb-8 min-h-full">
 
       {/* Header */}
-      <header className="flex justify-between items-center gap-3 mt-1">
+      <header className="flex flex-wrap justify-between items-center gap-3 mt-1">
         <div className="min-w-0">
           <p className="text-sm font-medium text-gray-500 dark:text-gray-400 capitalize mb-0.5">{today}</p>
           <div className="flex items-center gap-2">
@@ -667,37 +683,40 @@ export function Dashboard() {
             />
           </div>
         </div>
-        <div className="hidden md:flex gap-2.5 items-center shrink-0">
-          <button
-            onClick={() => navigate('/notifications')}
-            className="w-10 h-10 rounded-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 flex items-center justify-center text-gray-600 dark:text-gray-300 relative shadow-sm hover:scale-105 transition-transform"
-            aria-label={t('notif.title')}
-          >
-            <Bell size={19} />
-            {unreadCount > 0 && (
-              <span className="absolute -top-1 -right-1 w-5 h-5 bg-rose-500 rounded-full border-2 border-white dark:border-gray-800 text-[9px] text-white font-bold flex items-center justify-center">
-                {unreadCount > 9 ? '9+' : unreadCount}
-              </span>
-            )}
-          </button>
-          <button
-            onClick={() => navigate('/settings')}
-            className="w-10 h-10 rounded-full overflow-hidden border-2 border-blue-200 dark:border-blue-900 shadow-sm hover:ring-2 hover:ring-blue-500 transition-all"
-            aria-label={`${t('settings.profile')} & ${t('settings.title')}`}
-          >
-            {userProfile.avatar ? (
-              <img src={userProfile.avatar} alt={t('settings.avatar')} className="w-full h-full object-cover" />
-            ) : (
-              <div className="w-full h-full bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white font-bold text-sm">
-                {userProfile.firstName.charAt(0)}
-              </div>
-            )}
-          </button>
+        <div className="flex items-center gap-2.5 shrink-0">
+          <WorkspaceModeSwitch compact />
+          <div className="hidden md:flex gap-2.5 items-center">
+            <button
+              onClick={() => navigate('/notifications')}
+              className="w-10 h-10 rounded-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 flex items-center justify-center text-gray-600 dark:text-gray-300 relative shadow-sm hover:scale-105 transition-transform"
+              aria-label={t('notif.title')}
+            >
+              <Bell size={19} />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -right-1 w-5 h-5 bg-rose-500 rounded-full border-2 border-white dark:border-gray-800 text-[9px] text-white font-bold flex items-center justify-center">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
+            </button>
+            <button
+              onClick={() => navigate('/settings')}
+              className="w-10 h-10 rounded-full overflow-hidden border-2 border-blue-200 dark:border-blue-900 shadow-sm hover:ring-2 hover:ring-blue-500 transition-all"
+              aria-label={`${t('settings.profile')} & ${t('settings.title')}`}
+            >
+              {userProfile.avatar ? (
+                <img src={userProfile.avatar} alt={t('settings.avatar')} className="w-full h-full object-cover" />
+              ) : (
+                <div className="w-full h-full bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white font-bold text-sm">
+                  {userProfile.firstName.charAt(0)}
+                </div>
+              )}
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* FOP Tax Shield Strip */}
-      {fopEnabled && fopSummary ? (
+      {/* FOP Tax Shield Strip — only visible inside FOP contour */}
+      {isFopMode && (fopEnabled && fopSummary ? (
         <section className="rounded-[24px] border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div className="flex items-center gap-2 min-w-0">
@@ -812,7 +831,7 @@ export function Dashboard() {
             </button>
           </div>
         </section>
-      )}
+      ))}
 
       {/* Goal -> Tasks -> Money Central Hub */}
       <section className="rounded-[24px] border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4">
@@ -1246,9 +1265,18 @@ export function Dashboard() {
 
           {/* Finance Snapshot */}
           <section>
-            <div className="flex justify-between items-center mb-3">
+            <div className="flex flex-wrap justify-between items-center gap-2 mb-3">
               <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold text-gray-900 dark:text-white">{t('dashboard.finance')}</h2>
+                <h2 className="text-base font-bold text-gray-900 dark:text-white">
+                  {isFopMode ? t('dash.financeFopTitle') : t('dash.financePersonalTitle')}
+                </h2>
+                <span className={`rounded-lg px-2 py-0.5 text-[11px] font-bold tabular-nums ${
+                  isFopMode
+                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
+                    : 'bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
+                }`}>
+                  {formatMoney(operatingCashUah, 'UAH', language)}
+                </span>
                 <HelpTip
                   title={t('dash.finHelpTitle')}
                   description={t('dash.finHelpDesc')}
@@ -1417,7 +1445,7 @@ export function Dashboard() {
                 className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-2.5 text-sm outline-none text-gray-900 dark:text-white"
               >
                 <option value="">{t('hub.noGoalOption')}</option>
-                {strategicGoals.map(g => (
+                {scopedStrategicGoals.map(g => (
                   <option key={g.id} value={g.id}>🎯 {g.title}</option>
                 ))}
               </select>
@@ -1498,7 +1526,7 @@ export function Dashboard() {
               className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-3 outline-none text-gray-900 dark:text-white"
             >
               <option value="">{t('hub.noGoalOption')}</option>
-              {strategicGoals.map(g => (
+              {scopedStrategicGoals.map(g => (
                 <option key={g.id} value={g.id}>🎯 {g.title}</option>
               ))}
             </select>
@@ -1522,7 +1550,7 @@ export function Dashboard() {
             <button
               type="button"
               onClick={() => {
-                const cat = budgetCategories.find(c => c.type === 'income')?.name || 'Фриланс';
+                const cat = scopedBudgetCategories.find(c => c.type === 'income')?.name || (isFopMode ? 'Дохід ФОП' : 'Фриланс');
                 setGoalTxDraft(d => ({ ...d, type: 'income', category: cat }));
               }}
               className={`min-h-[40px] rounded-xl text-xs font-bold border transition-colors ${
@@ -1536,7 +1564,7 @@ export function Dashboard() {
             <button
               type="button"
               onClick={() => {
-                const cat = budgetCategories.find(c => c.type === 'expense')?.name || 'Освіта';
+                const cat = scopedBudgetCategories.find(c => c.type === 'expense')?.name || 'Освіта';
                 setGoalTxDraft(d => ({ ...d, type: 'expense', category: cat }));
               }}
               className={`min-h-[40px] rounded-xl text-xs font-bold border transition-colors ${
@@ -1569,7 +1597,7 @@ export function Dashboard() {
               onChange={e => setGoalTxDraft(d => ({ ...d, category: e.target.value }))}
               className="w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 p-3 text-sm outline-none text-gray-900 dark:text-white"
             >
-              {budgetCategories
+              {scopedBudgetCategories
                 .filter(c => c.type === goalTxDraft.type)
                 .map(c => (
                   <option key={c.id} value={c.name}>
@@ -1578,11 +1606,11 @@ export function Dashboard() {
                 ))}
             </select>
           </div>
-          {financeAccounts.length > 0 && (
+          {scopedAccounts.length > 0 && (
             <select
               value={goalTxDraft.accountId}
               onChange={e => {
-                const acc = financeAccounts.find(a => a.id === Number(e.target.value));
+                const acc = scopedAccounts.find(a => a.id === Number(e.target.value));
                 setGoalTxDraft(d => ({
                   ...d,
                   accountId: e.target.value,
@@ -1591,14 +1619,14 @@ export function Dashboard() {
               }}
               className="w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 p-3 text-sm outline-none text-gray-900 dark:text-white"
             >
-              {financeAccounts.map(a => (
+              {scopedAccounts.map(a => (
                 <option key={a.id} value={a.id}>
                   {a.icon || '💳'} {a.name} ({a.currency})
                 </option>
               ))}
             </select>
           )}
-          {fopEnabled && goalTxDraft.type === 'income' && (
+          {isFopMode && goalTxDraft.type === 'income' && (
             <label className="flex items-center justify-between rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 px-3 py-2.5 text-xs font-semibold text-gray-700 dark:text-gray-200 cursor-pointer">
               <span>{t('fop.includeInFopIncome')}</span>
               <input

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Area,
   AreaChart,
@@ -37,6 +37,7 @@ import { toast } from 'sonner';
 import { Modal } from '../components/Modal';
 import { Watermark } from '../components/Watermark';
 import { HelpTip } from '../components/HelpTip';
+import { WorkspaceModeSwitch } from '../components/WorkspaceModeSwitch';
 import {
   AI_STYLES,
   DEFAULT_ANALYTICS_CONFIG,
@@ -56,6 +57,12 @@ import {
   weeklyStats,
 } from '../utils/stats';
 import { toDateStr } from '../utils/date';
+import {
+  calculateFopSummary,
+  getSavingsGoalScope,
+  getTransactionScope,
+  matchesGoalScope,
+} from '../utils/fop';
 import { generateSystemAnalyticsAudit, type AIAnalyticsAudit } from '../ai/nexosAi';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
@@ -107,6 +114,7 @@ export function Analytics() {
     dayNotes,
     pomodoroLogs,
     financeAccounts,
+    workspaceMode,
   } = useAppContext();
   const { t, dateLocale, intlLocale, language } = useLanguage();
   const navigate = useNavigate();
@@ -123,16 +131,39 @@ export function Analytics() {
   const [aiAuditError, setAiAuditError] = useState('');
   const [docxExporting, setDocxExporting] = useState(false);
 
-  // Сценарне моделювання — працюючий фінансовий симулятор (лише операційні UAH без внутрішніх переказів)
+  const isFopMode = workspaceMode === 'fop';
+  const scopedTransactions = useMemo(
+    () => transactions.filter(tx => getTransactionScope(tx, financeAccounts) === workspaceMode),
+    [transactions, financeAccounts, workspaceMode]
+  );
+  const scopedSavingsGoals = useMemo(
+    () => savingsGoals.filter(g => getSavingsGoalScope(g) === workspaceMode),
+    [savingsGoals, workspaceMode]
+  );
+  const scopedStrategicGoals = useMemo(
+    () => strategicGoals.filter(g => matchesGoalScope(g, workspaceMode)),
+    [strategicGoals, workspaceMode]
+  );
+  const fopSummary = useMemo(
+    () =>
+      isFopMode && userProfile.fopConfig?.enabled
+        ? calculateFopSummary(transactions, financeAccounts, userProfile.fopConfig)
+        : null,
+    [isFopMode, userProfile.fopConfig, transactions, financeAccounts]
+  );
+
+  // Сценарне моделювання — працюючий фінансовий симулятор (лише операційні UAH поточного контуру без внутрішніх переказів)
   const operatingUah = useMemo(
-    () => transactions.filter(txItem => (txItem.currency || 'UAH') === 'UAH' && !isInternalTransfer(txItem)),
-    [transactions]
+    () => scopedTransactions.filter(txItem => (txItem.currency || 'UAH') === 'UAH' && !isInternalTransfer(txItem)),
+    [scopedTransactions]
   );
   const incomeTotal = operatingUah.filter(txItem => txItem.type === 'income').reduce((s, txItem) => s + txItem.amount, 0);
   const expenseTotal = operatingUah.filter(txItem => txItem.type === 'expense').reduce((s, txItem) => s + txItem.amount, 0);
-  const totalReserves = savingsGoals.reduce((s, g) => s + g.current, 0);
-  const defaultBaseIncome = userProfile.monthlyIncome > 0 ? userProfile.monthlyIncome : Math.max(incomeTotal, 25000);
-  const defaultBaseExpense = userProfile.monthlyExpenseLimit > 0 ? userProfile.monthlyExpenseLimit : Math.max(expenseTotal, 15000);
+  const totalReserves = scopedSavingsGoals.reduce((s, g) => s + g.current, 0);
+  const planMonthlyIncome = isFopMode ? (userProfile.fopMonthlyIncome ?? 0) : userProfile.monthlyIncome;
+  const planMonthlyExpenseLimit = isFopMode ? (userProfile.fopMonthlyExpenseLimit ?? 0) : userProfile.monthlyExpenseLimit;
+  const defaultBaseIncome = planMonthlyIncome > 0 ? planMonthlyIncome : Math.max(incomeTotal, 25000);
+  const defaultBaseExpense = planMonthlyExpenseLimit > 0 ? planMonthlyExpenseLimit : Math.max(expenseTotal, 15000);
 
   const [baseIncomeInput, setBaseIncomeInput] = useState<number>(defaultBaseIncome);
   const [baseExpenseInput, setBaseExpenseInput] = useState<number>(defaultBaseExpense);
@@ -140,6 +171,11 @@ export function Analytics() {
   const [expenseMultiplier, setExpenseMultiplier] = useState(100);
   const [extraMonthlySave, setExtraMonthlySave] = useState(2000);
   const [horizonMonths, setHorizonMonths] = useState<3 | 6 | 12 | 24>(6);
+
+  useEffect(() => {
+    setBaseIncomeInput(defaultBaseIncome);
+    setBaseExpenseInput(defaultBaseExpense);
+  }, [workspaceMode, defaultBaseIncome, defaultBaseExpense]);
 
   const netResultTotal = incomeTotal - expenseTotal;
   const savingsRate = incomeTotal > 0 ? Math.round((netResultTotal / incomeTotal) * 100) : 0;
@@ -169,8 +205,8 @@ export function Analytics() {
 
   // Фінансовий графік: доходи, витрати, резерви, фін. результат
   const financeSeries = useMemo(
-    () => financialChartData(transactions, savingsGoals, undefined, dateLocale),
-    [transactions, savingsGoals, dateLocale]
+    () => financialChartData(scopedTransactions, scopedSavingsGoals, undefined, dateLocale),
+    [scopedTransactions, scopedSavingsGoals, dateLocale]
   );
 
   // Розрахунок сценарного моделювання
@@ -204,14 +240,14 @@ export function Analytics() {
     };
   }, [baseIncomeInput, baseExpenseInput, incomeMultiplier, expenseMultiplier, extraMonthlySave, horizonMonths, totalReserves, nowLabel, t]);
 
-  // Стратегічний прогрес
+  // Стратегічний прогрес (поточного контуру)
   const strategySummary = useMemo(() => {
-    const totalGoals = strategicGoals.length;
-    const totalSteps = strategicGoals.reduce((sum, g) => sum + g.steps.length, 0);
-    const doneSteps = strategicGoals.reduce((sum, g) => sum + g.steps.filter(s => s.done).length, 0);
+    const totalGoals = scopedStrategicGoals.length;
+    const totalSteps = scopedStrategicGoals.reduce((sum, g) => sum + g.steps.length, 0);
+    const doneSteps = scopedStrategicGoals.reduce((sum, g) => sum + g.steps.filter(s => s.done).length, 0);
     const avgProgress = totalGoals
       ? Math.round(
-          strategicGoals.reduce((sum, g) => {
+          scopedStrategicGoals.reduce((sum, g) => {
             const pct = g.steps.length
               ? g.steps.reduce((acc, s) => acc + (s.done ? 100 : s.progress), 0) / g.steps.length
               : 0;
@@ -220,7 +256,7 @@ export function Analytics() {
         )
       : 0;
     return { totalGoals, totalSteps, doneSteps, avgProgress };
-  }, [strategicGoals]);
+  }, [scopedStrategicGoals]);
 
   // Тижневий огляд (Weekly Review): Цілі → Задачі → Фокус → Звички → Гроші (останні 7 днів)
   const weeklyReview = useMemo(() => {
@@ -600,8 +636,15 @@ export function Analytics() {
       case 'financeChart':
         return (
           <section key={id} className="min-w-0 lg:col-span-12">
-            <div className="mb-3 flex items-center gap-2">
+            <div className="mb-3 flex flex-wrap items-center gap-2">
               <h2 className="text-base font-bold text-gray-900 dark:text-white">{t('analytics.financeStateHeading')}</h2>
+              <span className={`rounded-lg px-2 py-0.5 text-[11px] font-bold ${
+                isFopMode
+                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
+                  : 'bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
+              }`}>
+                {isFopMode ? t('mode.fop') : t('mode.personal')}
+              </span>
               <HelpTip
                 title={t('analytics.financeChartTipTitle')}
                 description={t('analytics.financeChartTipDesc')}
@@ -630,6 +673,29 @@ export function Analytics() {
                   <p className="text-[10px] text-gray-400">{t('analytics.savingsRatePct', { rate: savingsRate })}</p>
                 </div>
               </div>
+
+              {isFopMode && fopSummary && (
+                <div className="mb-4 grid grid-cols-1 gap-2 rounded-2xl border border-emerald-200/70 bg-emerald-50/50 p-3 dark:border-emerald-900/40 dark:bg-emerald-900/10 sm:grid-cols-3">
+                  <div>
+                    <p className="text-[10px] font-bold uppercase text-emerald-800 dark:text-emerald-300">{t('fop.ytdLimitLabel')}</p>
+                    <p className="text-sm font-bold tabular-nums text-gray-900 dark:text-white">
+                      {formatMoney(fopSummary.ytdFopIncomeUah, 'UAH', language)} ({fopSummary.limitUsedPct}%)
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-bold uppercase text-amber-700 dark:text-amber-300">{t('fop.taxReserveDue')}</p>
+                    <p className="text-sm font-bold tabular-nums text-amber-600 dark:text-amber-400">
+                      {formatMoney(fopSummary.taxReserveRemainingUah, 'UAH', language)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-bold uppercase text-emerald-800 dark:text-emerald-300">{t('fop.netAfterTax')}</p>
+                    <p className="text-sm font-bold tabular-nums text-emerald-700 dark:text-emerald-300">
+                      {formatMoney(fopSummary.netSpendableAfterTaxUah, 'UAH', language)}
+                    </p>
+                  </div>
+                </div>
+              )}
 
               <div className="h-[240px]">
                 <ResponsiveContainer width="100%" height="100%">
@@ -676,8 +742,8 @@ export function Analytics() {
                 </button>
                 <button
                   onClick={() => {
-                    setBaseIncomeInput(userProfile.monthlyIncome || defaultBaseIncome);
-                    setBaseExpenseInput(userProfile.monthlyExpenseLimit || defaultBaseExpense);
+                    setBaseIncomeInput(planMonthlyIncome || defaultBaseIncome);
+                    setBaseExpenseInput(planMonthlyExpenseLimit || defaultBaseExpense);
                   }}
                   className="rounded-lg bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-600 hover:bg-blue-100 dark:bg-blue-900/25 dark:text-blue-300"
                 >
@@ -854,7 +920,7 @@ export function Analytics() {
                 </div>
               </div>
 
-              {strategicGoals.length === 0 ? (
+              {scopedStrategicGoals.length === 0 ? (
                 <button
                   onClick={() => navigate('/strategy')}
                   className="w-full rounded-xl border border-dashed border-gray-200 py-4 text-xs font-bold text-blue-600 dark:border-gray-700"
@@ -863,7 +929,7 @@ export function Analytics() {
                 </button>
               ) : (
                 <div className="space-y-2.5">
-                  {strategicGoals.slice(0, 4).map(g => {
+                  {scopedStrategicGoals.slice(0, 4).map(g => {
                     const pct = g.steps.length
                       ? Math.round(g.steps.reduce((acc, s) => acc + (s.done ? 100 : s.progress), 0) / g.steps.length)
                       : 0;
@@ -951,6 +1017,7 @@ export function Analytics() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <WorkspaceModeSwitch compact />
             <select
               aria-label={t('analytics.aiStyleAria')}
               value={uiPreferences.aiStyle || 'friendly'}
@@ -984,6 +1051,7 @@ export function Analytics() {
                     dayNotes,
                     pomodoroLogs,
                     financeAccounts,
+                    activeWorkspaceMode: workspaceMode,
                   });
                   setAiAudit(res);
                   toast.success(t('analytics.aiAuditDoneToast'));
@@ -1021,6 +1089,7 @@ export function Analytics() {
                       dayNotes,
                       pomodoroLogs,
                       financeAccounts,
+                      activeWorkspaceMode: workspaceMode,
                       todayStr,
                     },
                     aiAudit

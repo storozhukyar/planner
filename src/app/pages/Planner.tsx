@@ -9,6 +9,7 @@ import {
 import { toast } from "sonner";
 import { Modal } from "../components/Modal";
 import { HelpTip } from "../components/HelpTip";
+import { WorkspaceModeSwitch } from "../components/WorkspaceModeSwitch";
 import {
   useAppContext, eventMatchesDate, isEventCompletedOnDate, type Task, type CalendarEvent, type EventRecurrence
 } from "../context/AppContext";
@@ -17,7 +18,7 @@ import { buildFopDeadlineLabels, getLocalizedDateUnits } from "../i18n/helpers";
 import { Watermark } from "../components/Watermark";
 import { toDateStr } from '../utils/date';
 import { generateDaySummaryNote, generatePlannerOptimization, type PlannerOptimizationResult } from '../ai/nexosAi';
-import { generateFopTaxDeadlines, type FopTaxDeadline } from '../utils/fop';
+import { generateFopTaxDeadlines, matchesGoalScope, type FopTaxDeadline } from '../utils/fop';
 
 type ViewMode = 'day' | 'week' | 'month' | 'year';
 
@@ -101,7 +102,7 @@ export function Planner() {
     calendarEvents, addCalendarEvent, updateCalendarEvent, toggleCalendarEvent, removeCalendarEvent,
     strategicGoals, transactions, pomodoroLogs,
     dayNotes, addDayNote, removeDayNote, upsertDailySummaryNote,
-    userProfile, toggleFopDeadline,
+    userProfile, toggleFopDeadline, workspaceMode,
   } = useAppContext();
   const { t, dateLocale } = useLanguage();
   const navigate = useNavigate();
@@ -271,12 +272,12 @@ export function Planner() {
 
   const fopDeadlines = useMemo(() => {
     const cfg = userProfile.fopConfig;
-    if (!cfg?.enabled || cfg.showTaxDeadlines === false) return [] as FopTaxDeadline[];
+    if (workspaceMode !== 'fop' || !cfg?.enabled || cfg.showTaxDeadlines === false) return [] as FopTaxDeadline[];
     const labels = buildFopDeadlineLabels(t, dateLocale);
     const years = Array.from(new Set([new Date().getFullYear(), activeDate.getFullYear(), currentMonth.getFullYear()]));
     const completedKeys = userProfile.completedFopDeadlines || [];
     return years.flatMap(y => generateFopTaxDeadlines(cfg, y, labels, completedKeys));
-  }, [userProfile.fopConfig, userProfile.completedFopDeadlines, activeDate, currentMonth, t, dateLocale]);
+  }, [workspaceMode, userProfile.fopConfig, userProfile.completedFopDeadlines, activeDate, currentMonth, t, dateLocale]);
 
   const allEvents = useMemo(
     () => [...calendarEvents, ...fopDeadlines],
@@ -329,7 +330,8 @@ export function Planner() {
               ]}
             />
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <WorkspaceModeSwitch compact />
             <button
               onClick={async () => {
                 setAiPlanOpen(true);
@@ -901,7 +903,7 @@ export function Planner() {
                 className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-3 outline-none text-sm text-gray-900 dark:text-white"
               >
                 <option value="">{t('hub.noGoalOption')}</option>
-                {strategicGoals.map(g => (
+                {strategicGoals.filter(g => matchesGoalScope(g, workspaceMode)).map(g => (
                   <option key={g.id} value={g.id}>🎯 {g.title}</option>
                 ))}
               </select>

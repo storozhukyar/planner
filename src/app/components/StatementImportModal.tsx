@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -21,7 +21,14 @@ import {
 import { useLanguage, type TranslateFn } from '../i18n/LanguageContext';
 import { translateBuiltInCategory } from '../i18n/helpers';
 import { toDateStr } from '../utils/date';
-import { FOP_TAX_CATEGORY, isFopTaxableIncomeTx, isTaxPaymentTx } from '../utils/fop';
+import {
+  FOP_TAX_CATEGORY,
+  getAccountScope,
+  isFopTaxableIncomeTx,
+  isTaxPaymentTx,
+  matchesGoalScope,
+  type WorkspaceMode,
+} from '../utils/fop';
 
 interface StatementImportModalProps {
   isOpen: boolean;
@@ -350,6 +357,7 @@ function txDuplicateKey(date: string, type: 'income' | 'expense', amount: number
 
 export function StatementImportModal({ isOpen, onClose }: StatementImportModalProps) {
   const {
+    workspaceMode,
     transactions,
     addTransaction,
     ensureBudgetCategory,
@@ -361,8 +369,8 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
   } = useAppContext();
   const { language, t } = useLanguage();
   const fopConfig = userProfile.fopConfig;
-  const fopEnabled = Boolean(fopConfig?.enabled);
 
+  const [importScope, setImportScope] = useState<WorkspaceMode>(workspaceMode);
   const [fileName, setFileName] = useState('');
   const [parseError, setParseError] = useState('');
   const [workbook, setWorkbook] = useState<ParsedWorkbook | null>(null);
@@ -379,19 +387,23 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
     externalIdCol: -1,
   });
 
-  const [targetAccountId, setTargetAccountId] = useState<string>(() =>
-    financeAccounts[0] ? String(financeAccounts[0].id) : ''
-  );
+  const [targetAccountId, setTargetAccountId] = useState<string>('');
   const [targetGoalId, setTargetGoalId] = useState<string>('');
-  const [fallbackCurrency, setFallbackCurrency] = useState<CurrencyCode>(() =>
-    financeAccounts[0]?.currency || 'UAH'
-  );
+  const [fallbackCurrency, setFallbackCurrency] = useState<CurrencyCode>('UAH');
   const [skipDuplicates, setSkipDuplicates] = useState(true);
   const [autoCreateCategories, setAutoCreateCategories] = useState(true);
   const [closingBalanceInput, setClosingBalanceInput] = useState('');
   const [rowOverrides, setRowOverrides] = useState<
     Record<number, { selected?: boolean; type?: 'income' | 'expense'; category?: string; isFopIncome?: boolean; isTaxPayment?: boolean }>
   >({});
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setImportScope(workspaceMode);
+    const matched = financeAccounts.find(a => getAccountScope(a) === workspaceMode);
+    setTargetAccountId(matched ? String(matched.id) : '');
+    setFallbackCurrency(matched?.currency || 'UAH');
+  }, [isOpen, workspaceMode, financeAccounts]);
 
   const resetState = () => {
     setFileName('');
@@ -570,14 +582,15 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
       const category = override?.category ?? guessCategory(title, rawCat, finalType);
       const parsedGoalId = targetGoalId ? Number(targetGoalId) : undefined;
       const autoTaxPayment =
+        importScope === 'fop' &&
         finalType === 'expense' &&
         isTaxPaymentTx({ type: finalType, category, title });
-      const isTaxPayment = override?.isTaxPayment ?? autoTaxPayment;
+      const isTaxPayment = importScope === 'fop' ? (override?.isTaxPayment ?? autoTaxPayment) : false;
       const autoFopIncome =
-        fopEnabled &&
+        importScope === 'fop' &&
         finalType === 'income' &&
-        isFopTaxableIncomeTx({ type: finalType, category, goalId: parsedGoalId }, fopConfig);
-      const isFopIncome = override?.isFopIncome ?? autoFopIncome;
+        isFopTaxableIncomeTx({ title, type: finalType, category, goalId: parsedGoalId, scope: 'fop' }, fopConfig, financeAccounts);
+      const isFopIncome = importScope === 'fop' ? (override?.isFopIncome ?? autoFopIncome) : false;
 
       const isDupByExt = Boolean(externalId && existingDuplicateKeys.extIds.has(externalId));
       const isDupByKey = existingDuplicateKeys.keys.has(txDuplicateKey(date, finalType, amount, title));
@@ -604,7 +617,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
     });
 
     return out;
-  }, [sheetData, mapping, targetAccount, fallbackCurrency, rowOverrides, existingDuplicateKeys, skipDuplicates, targetGoalId, fopEnabled, fopConfig, t]);
+  }, [sheetData, mapping, targetAccount, fallbackCurrency, rowOverrides, existingDuplicateKeys, skipDuplicates, targetGoalId, importScope, fopConfig, financeAccounts, t]);
 
   const selectedRows = useMemo(() => parsedRows.filter(r => r.selected), [parsedRows]);
   const duplicateCount = useMemo(() => parsedRows.filter(r => r.isDuplicate).length, [parsedRows]);
@@ -658,7 +671,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
         const key = `${r.type}:${r.category.toLowerCase()}`;
         if (!seen.has(key)) {
           seen.add(key);
-          ensureBudgetCategory(r.category, r.type);
+          ensureBudgetCategory(r.category, r.type, undefined, 0, importScope);
         }
       });
     }
@@ -678,8 +691,9 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
         note: r.note ? `${r.note} (${importTag})` : importTag,
         externalId: r.externalId,
         goalId: parsedGoalId,
-        isFopIncome: r.type === 'income' ? r.isFopIncome : undefined,
-        isTaxPayment: r.type === 'expense' ? r.isTaxPayment : undefined,
+        scope: importScope,
+        isFopIncome: importScope === 'fop' && r.type === 'income' ? r.isFopIncome : false,
+        isTaxPayment: importScope === 'fop' && r.type === 'expense' ? r.isTaxPayment : false,
       });
     });
 
@@ -749,8 +763,38 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
               </label>
             )}
 
+            {/* Import contour switcher: Personal vs FOP */}
+            <div className="flex items-center justify-between gap-2 rounded-2xl border border-gray-100 bg-gray-50/70 p-2.5 dark:border-gray-700 dark:bg-gray-800/60">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                {t('stmt.contourLabel')}
+              </span>
+              <div className="inline-flex rounded-xl bg-gray-200/70 p-0.5 dark:bg-gray-900">
+                {([['personal', t('mode.personal')], ['fop', t('mode.fop')]] as const).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => {
+                      setImportScope(key);
+                      const matched = financeAccounts.find(a => getAccountScope(a) === key);
+                      setTargetAccountId(matched ? String(matched.id) : '');
+                      if (matched) setFallbackCurrency(matched.currency);
+                    }}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                      importScope === key
+                        ? key === 'fop'
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'bg-white text-gray-900 shadow-xs dark:bg-gray-700 dark:text-white'
+                        : 'text-gray-500 dark:text-gray-400'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {/* Target account, default currency, and optional project link */}
-            <div className={`grid grid-cols-1 gap-2.5 ${strategicGoals.length > 0 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
+            <div className={`grid grid-cols-1 gap-2.5 ${strategicGoals.some(g => matchesGoalScope(g, importScope)) ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
               <label className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
                 {t('stmt.targetAccount')}
                 <select
@@ -759,14 +803,17 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                     const val = e.target.value;
                     setTargetAccountId(val);
                     const acc = financeAccounts.find(a => String(a.id) === val);
-                    if (acc) setFallbackCurrency(acc.currency);
+                    if (acc) {
+                      setFallbackCurrency(acc.currency);
+                      setImportScope(getAccountScope(acc));
+                    }
                   }}
                   className="mt-1 w-full rounded-xl bg-gray-50 p-2.5 text-xs font-semibold text-gray-900 dark:bg-gray-800 dark:text-white"
                 >
                   <option value="">{t('stmt.noAccountBinding')}</option>
                   {financeAccounts.map(acc => (
                     <option key={acc.id} value={String(acc.id)}>
-                      {acc.icon || '💳'} {acc.name} ({acc.currency})
+                      {acc.icon || '💳'} [{getAccountScope(acc) === 'fop' ? t('mode.fop') : t('mode.personal')}] {acc.name} ({acc.currency})
                     </option>
                   ))}
                 </select>
@@ -786,7 +833,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                 </select>
               </label>
 
-              {strategicGoals.length > 0 && (
+              {strategicGoals.some(g => matchesGoalScope(g, importScope)) && (
                 <label className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
                   {t('hub.goalLinkLabel')}
                   <select
@@ -795,11 +842,13 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                     className="mt-1 w-full rounded-xl bg-gray-50 p-2.5 text-xs font-semibold text-gray-900 dark:bg-gray-800 dark:text-white"
                   >
                     <option value="">{t('hub.noGoalOption')}</option>
-                    {strategicGoals.map(g => (
-                      <option key={g.id} value={String(g.id)}>
-                        🎯 {g.title}
-                      </option>
-                    ))}
+                    {strategicGoals
+                      .filter(g => matchesGoalScope(g, importScope))
+                      .map(g => (
+                        <option key={g.id} value={String(g.id)}>
+                          🎯 {g.title}
+                        </option>
+                      ))}
                   </select>
                 </label>
               )}
@@ -965,7 +1014,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                         </p>
                       </div>
 
-                      {fopEnabled && r.type === 'income' && (
+                      {importScope === 'fop' && r.type === 'income' && (
                         <button
                           type="button"
                           onClick={() =>
@@ -985,7 +1034,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                         </button>
                       )}
 
-                      {fopEnabled && r.type === 'expense' && (
+                      {importScope === 'fop' && r.type === 'expense' && (
                         <button
                           type="button"
                           onClick={() =>

@@ -19,7 +19,15 @@ import {
 import { auth } from '../firebase';
 import { getStoredLanguage, getTranslation } from '../i18n/translations';
 import { habitAnalytics, weeklyStats, monthlyStats } from '../utils/stats';
-import { buildGoalFlowMetrics, calculateFopSummary } from '../utils/fop';
+import {
+  buildGoalFlowMetrics,
+  calculateFopSummary,
+  computeTotalCashUah,
+  getAccountScope,
+  getSavingsGoalScope,
+  getTransactionScope,
+  type WorkspaceMode,
+} from '../utils/fop';
 
 export class AIConfigError extends Error {
   constructor(message: string) {
@@ -310,13 +318,14 @@ export interface SystemSnapshotInput {
   dayNotes?: DayNote[];
   pomodoroLogs?: PomodoroSessionLog[];
   financeAccounts?: FinanceAccount[];
+  activeWorkspaceMode?: WorkspaceMode;
 }
 
 export function buildCompactSystemSummary(input: SystemSnapshotInput) {
   const {
     userProfile, tasks, habits, transactions, budgetCategories,
     savingsGoals, strategicGoals, calendarEvents, riskScore, todayStr,
-    dayNotes = [], pomodoroLogs = [], financeAccounts = [],
+    dayNotes = [], pomodoroLogs = [], financeAccounts = [], activeWorkspaceMode = 'personal',
   } = input;
 
   const currentMonthPrefix = todayStr.slice(0, 7);
@@ -393,9 +402,16 @@ export function buildCompactSystemSummary(input: SystemSnapshotInput) {
   const fopSummary = userProfile.fopConfig?.enabled
     ? calculateFopSummary(transactions, financeAccounts, userProfile.fopConfig, new Date(`${todayStr}T12:00:00`))
     : null;
+  const personalUahOps = uahOperating.filter(t => getTransactionScope(t, financeAccounts) === 'personal');
+  const fopUahOps = uahOperating.filter(t => getTransactionScope(t, financeAccounts) === 'fop');
+  const personalMonthTx = personalUahOps.filter(t => t.date?.startsWith(currentMonthPrefix));
+  const fopMonthTx = fopUahOps.filter(t => t.date?.startsWith(currentMonthPrefix));
+  const personalCashUah = computeTotalCashUah(transactions, financeAccounts, userProfile.fopConfig?.fxRates, 'personal');
+  const fopCashUah = computeTotalCashUah(transactions, financeAccounts, userProfile.fopConfig?.fxRates, 'fop');
 
   return {
     todayStr,
+    activeWorkspaceMode,
     profile: {
       name: `${userProfile.firstName} ${userProfile.lastName}`.trim(),
       primaryFocus: userProfile.primaryFocus,
@@ -403,6 +419,9 @@ export function buildCompactSystemSummary(input: SystemSnapshotInput) {
       monthlyIncomeTarget: userProfile.monthlyIncome,
       monthlyExpenseLimit: userProfile.monthlyExpenseLimit,
       monthlySavingsTarget: userProfile.monthlySavingsTarget,
+      fopMonthlyIncomeTarget: userProfile.fopMonthlyIncome ?? 0,
+      fopMonthlyExpenseLimit: userProfile.fopMonthlyExpenseLimit ?? 0,
+      fopMonthlySavingsTarget: userProfile.fopMonthlySavingsTarget ?? 0,
       vision: userProfile.vision || '',
     },
     historicalComparison: {
@@ -444,12 +463,23 @@ export function buildCompactSystemSummary(input: SystemSnapshotInput) {
       balance: totalIncome - totalExpenses,
       monthIncome,
       monthExpenses,
+      personalContour: {
+        cashUah: personalCashUah,
+        monthIncomeUah: personalMonthTx.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0),
+        monthExpenseUah: personalMonthTx.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0),
+      },
+      fopContour: {
+        cashUah: fopCashUah,
+        monthIncomeUah: fopMonthTx.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0),
+        monthExpenseUah: fopMonthTx.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0),
+      },
       foreignCurrencies,
-      accounts: financeAccounts.map(a => ({ name: a.name, kind: a.kind, currency: a.currency })),
+      accounts: financeAccounts.map(a => ({ name: a.name, kind: a.kind, currency: a.currency, scope: getAccountScope(a) })),
       categories: categoryBreakdown,
       savingsGoals: savingsGoals.map(g => ({
         title: g.title,
         kind: g.kind,
+        scope: getSavingsGoalScope(g),
         current: g.current,
         target: g.target,
       })),
@@ -457,6 +487,7 @@ export function buildCompactSystemSummary(input: SystemSnapshotInput) {
     strategy: strategicGoals.map(g => ({
       title: g.title,
       deadline: g.deadline,
+      scope: g.scope || 'shared',
       approach: g.approach || '',
       stepsTotal: g.steps.length,
       stepsDone: g.steps.filter(s => s.done).length,
