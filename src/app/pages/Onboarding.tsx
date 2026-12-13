@@ -1,628 +1,470 @@
 import { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 import {
-  ArrowRight, ArrowLeft, Wallet, Brain, Heart, Zap, Check, Plus, X,
-  LayoutDashboard, CalendarDays, Crosshair, LineChart, Sparkles
+  ArrowLeft,
+  ArrowRight,
+  CalendarDays,
+  Check,
+  Compass,
+  FileText,
+  Inbox,
+  LayoutDashboard,
 } from 'lucide-react';
 import { useAppContext } from '../context/AppContext';
 import { useLanguage } from '../i18n/LanguageContext';
 import { LANGUAGES, type Language } from '../i18n/translations';
 import { NexosLogo } from '../components/NexosLogo';
-import { Watermark } from '../components/Watermark';
 import { toDateStr } from '../utils/date';
+import { EVOLUTION_STAGE_ORDER, STAGE_DEFINITIONS } from '../utils/evolution';
 
 type Step = 1 | 2 | 3 | 4 | 5;
 
 export function Onboarding() {
   const navigate = useNavigate();
-  const { completeOnboarding, addTask, addStrategicGoal, userProfile, updateUIPreferences } = useAppContext();
+  const {
+    completeOnboarding,
+    addTask,
+    addNote,
+    userProfile,
+    updateUIPreferences,
+  } = useAppContext();
   const { language, setLanguage, t } = useLanguage();
+  const isUk = language === 'uk';
+
   const [step, setStep] = useState<Step>(1);
-  const [activeTourId, setActiveTourId] = useState<string>('dashboard');
-
-  const SYSTEM_TOUR_ITEMS = [
-    {
-      id: 'dashboard',
-      icon: LayoutDashboard,
-      title: t('guide.mod0.title'),
-      summary: t('guide.mod0.subtitle'),
-      tip: t('guide.mod0.tip'),
-      color: 'text-blue-300 bg-blue-500/20',
-    },
-    {
-      id: 'planner',
-      icon: CalendarDays,
-      title: t('guide.mod1.title'),
-      summary: t('guide.mod1.subtitle'),
-      tip: t('guide.mod1.tip'),
-      color: 'text-purple-300 bg-purple-500/20',
-    },
-    {
-      id: 'finance',
-      icon: Wallet,
-      title: t('guide.mod2.title'),
-      summary: t('guide.mod2.subtitle'),
-      tip: t('guide.mod2.tip'),
-      color: 'text-emerald-300 bg-emerald-500/20',
-    },
-    {
-      id: 'strategy',
-      icon: Crosshair,
-      title: t('guide.mod3.title'),
-      summary: t('guide.mod3.subtitle'),
-      tip: t('guide.mod3.tip'),
-      color: 'text-indigo-300 bg-indigo-500/20',
-    },
-    {
-      id: 'analytics',
-      icon: LineChart,
-      title: t('guide.mod4.title'),
-      summary: t('guide.mod4.subtitle'),
-      tip: t('guide.mod4.tip'),
-      color: 'text-rose-300 bg-rose-500/20',
-    },
-    {
-      id: 'widget',
-      icon: Plus,
-      title: t('guide.mod5.title'),
-      summary: t('guide.mod5.subtitle'),
-      tip: t('guide.mod5.tip'),
-      color: 'text-amber-300 bg-amber-500/20',
-    },
-  ];
-
   const [firstName, setFirstName] = useState(
     userProfile.firstName === 'Друже' || userProfile.firstName === 'Friend' ? '' : userProfile.firstName
   );
   const [lastName, setLastName] = useState(userProfile.lastName || '');
 
-  const [selectedFocuses, setSelectedFocuses] = useState<string[]>(userProfile.primaryFocus ? [userProfile.primaryFocus] : []);
-  const [showCustomFocus, setShowCustomFocus] = useState(false);
-  const [customFocusName, setCustomFocusName] = useState('');
-  const [customFocusDesc, setCustomFocusDesc] = useState('');
-  const [customFocuses, setCustomFocuses] = useState<{ key: string; label: string; desc: string }[]>([]);
+  // Step 2: First task
+  const [firstTaskTitle, setFirstTaskTitle] = useState('');
+  const [firstTaskPlacement, setFirstTaskPlacement] = useState<'today' | 'inbox'>('today');
+  const [secondTaskTitle, setSecondTaskTitle] = useState('');
 
-  const [selectedGoals, setSelectedGoals] = useState<string[]>(userProfile.goals || []);
-  const [showCustomGoal, setShowCustomGoal] = useState(false);
-  const [customGoalText, setCustomGoalText] = useState('');
+  // Step 3: First knowledge note
+  const [noteTitle, setNoteTitle] = useState('');
+  const [noteContent, setNoteContent] = useState('');
 
-  const [monthlyIncome, setMonthlyIncome] = useState(userProfile.monthlyIncome ? String(userProfile.monthlyIncome) : '');
-  const [monthlyExpenseLimit, setMonthlyExpenseLimit] = useState(userProfile.monthlyExpenseLimit ? String(userProfile.monthlyExpenseLimit) : '');
-  const [monthlySavingsTarget, setMonthlySavingsTarget] = useState(userProfile.monthlySavingsTarget ? String(userProfile.monthlySavingsTarget) : '');
+  // Step 5: Weekly focus capacity (non-financial)
   const [weeklyHours, setWeeklyHours] = useState(String(userProfile.weeklyWorkHours || 40));
-  const [mainChallenge, setMainChallenge] = useState(userProfile.mainChallenge || '');
-  const [dailyPriorities, setDailyPriorities] = useState(['', '', '']);
-  const [firstStrategicGoal, setFirstStrategicGoal] = useState('');
-  const [strategicDeadline, setStrategicDeadline] = useState('');
-
-  const FOCUS_OPTIONS = [
-    { key: 'productivity', icon: <Brain size={22} />, labelKey: t('onb.focus.productivity'), descKey: t('onb.focus.productivityDesc') },
-    { key: 'finance', icon: <Wallet size={22} />, labelKey: t('onb.focus.finance'), descKey: t('onb.focus.financeDesc') },
-    { key: 'health', icon: <Heart size={22} />, labelKey: t('onb.focus.health'), descKey: t('onb.focus.healthDesc') },
-    { key: 'balanced', icon: <Zap size={22} />, labelKey: t('onb.focus.balanced'), descKey: t('onb.focus.balancedDesc') },
-  ];
-
-  const GOALS_OPTIONS = [
-    t('onb.goal.1'),
-    t('onb.goal.2'),
-    t('onb.goal.3'),
-    t('onb.goal.4'),
-    t('onb.goal.5'),
-    t('onb.goal.6'),
-  ];
-
-  const CHALLENGES = [
-    { key: 'productivity', label: t('onb.challenge.procrastination') },
-    { key: 'finance', label: t('onb.challenge.finance') },
-    { key: 'habits', label: t('onb.challenge.burnout') },
-    { key: 'goals', label: t('onb.challengeGoals') },
-    { key: 'time', label: t('onb.challenge.time') },
-  ];
-
-  const toggleFocus = (key: string) => {
-    setSelectedFocuses(prev =>
-      prev.includes(key) ? prev.filter(f => f !== key) : [...prev, key]
-    );
-  };
-
-  const addCustomFocus = () => {
-    if (!customFocusName.trim() || !customFocusDesc.trim()) return;
-    const newFocus = { key: `custom_${Date.now()}`, label: customFocusName, desc: customFocusDesc };
-    setCustomFocuses(prev => [...prev, newFocus]);
-    setSelectedFocuses(prev => [...prev, newFocus.key]);
-    setCustomFocusName('');
-    setCustomFocusDesc('');
-    setShowCustomFocus(false);
-  };
-
-  const toggleGoal = (goal: string) => {
-    setSelectedGoals(p => p.includes(goal) ? p.filter(g => g !== goal) : p.length < 5 ? [...p, goal] : p);
-  };
-
-  const addCustomGoal = () => {
-    if (!customGoalText.trim()) return;
-    const goal = customGoalText.startsWith('🎯') ? customGoalText : `🎯 ${customGoalText}`;
-    if (!selectedGoals.includes(goal) && selectedGoals.length < 5) {
-      setSelectedGoals(prev => [...prev, goal]);
-    }
-    setCustomGoalText('');
-    setShowCustomGoal(false);
-  };
-
-  const handleFinish = () => {
-    completeOnboarding({
-      firstName: firstName.trim() || 'User',
-      lastName: lastName.trim(),
-      primaryFocus: (selectedFocuses[0] as UserProfileFocus) || 'balanced',
-      goals: selectedGoals,
-      monthlyIncome: parseFloat(monthlyIncome) || 0,
-      monthlyExpenseLimit: parseFloat(monthlyExpenseLimit) || 0,
-      monthlySavingsTarget: parseFloat(monthlySavingsTarget) || 0,
-      weeklyWorkHours: parseInt(weeklyHours) || 40,
-      mainChallenge,
-    });
-    const today = toDateStr();
-    dailyPriorities.filter(item => item.trim()).forEach((title, index) => {
-      addTask({
-        title: title.trim(),
-        completed: false,
-        progress: 0,
-        desc: t('onb.createdInSetup'),
-        priority: index === 0 ? 'High' : 'Medium',
-        time: `${String(9 + index * 2).padStart(2, '0')}:00`,
-        date: today,
-        deadline: today,
-      });
-    });
-    const goalTitle = firstStrategicGoal.trim() || selectedGoals[0]?.replace(/^\S+\s/, '') || '';
-    if (goalTitle) addStrategicGoal({ title: goalTitle, deadline: strategicDeadline, steps: [] });
-    navigate('/');
-  };
-
-  const canNext = () => {
-    if (step === 1) return firstName.trim().length > 0;
-    if (step === 2) return selectedFocuses.length > 0;
-    return true;
-  };
-
-  const stepProgress = ((step - 1) / 4) * 100;
-  const learningTips = [
-    '',
-    t('onb.tip1'),
-    t('onb.tip2'),
-    t('onb.tip3'),
-    t('onb.tip4'),
-    t('onb.tip5'),
-  ];
 
   if (userProfile.onboardingCompleted) return <Navigate to="/" replace />;
 
-  const activeTour = SYSTEM_TOUR_ITEMS.find(item => item.id === activeTourId) || SYSTEM_TOUR_ITEMS[0];
+  const canNext = () => {
+    if (step === 1) return firstName.trim().length > 0;
+    return true;
+  };
+
+  const handleFinish = () => {
+    const today = toDateStr();
+    completeOnboarding({
+      firstName: firstName.trim() || (isUk ? 'Користувач' : 'User'),
+      lastName: lastName.trim(),
+      primaryFocus: 'balanced',
+      weeklyWorkHours: Math.max(10, Math.min(80, parseInt(weeklyHours, 10) || 40)),
+    });
+
+    if (firstTaskTitle.trim()) {
+      addTask({
+        title: firstTaskTitle.trim(),
+        completed: false,
+        progress: 0,
+        desc: '',
+        priority: 'High',
+        date: firstTaskPlacement === 'today' ? today : '',
+        deadline: firstTaskPlacement === 'today' ? today : undefined,
+      });
+    }
+
+    if (secondTaskTitle.trim()) {
+      addTask({
+        title: secondTaskTitle.trim(),
+        completed: false,
+        progress: 0,
+        desc: '',
+        priority: 'Medium',
+        date: '',
+      });
+    }
+
+    if (noteTitle.trim() || noteContent.trim()) {
+      addNote({
+        title: noteTitle.trim() || (isUk ? 'Перша нотатка' : 'First note'),
+        content: noteContent.trim(),
+        category: 'quick',
+        tags: [],
+      });
+    }
+
+    navigate('/');
+  };
+
+  const stepPct = Math.round(((step - 1) / 4) * 100);
 
   return (
-    <div className="min-h-dvh bg-gradient-to-br from-[#0f172a] via-[#1e3a5f] to-[#0f172a] flex flex-col items-center">
-      <div className="w-full max-w-3xl flex flex-col min-h-dvh">
-        {/* Header */}
-        <div className="flex items-center justify-between p-5 pt-safe">
+    <div className="min-h-dvh bg-[#F8F9FB] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex flex-col items-center justify-between px-4 py-6 sm:px-6">
+      <div className="w-full max-w-2xl flex-1 flex flex-col">
+        {/* Clean Header */}
+        <header className="flex items-center justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-3">
-            <NexosLogo size={36} />
+            <NexosLogo size={34} />
             <div>
-              <p className="text-sm font-black tracking-widest text-white">NEXOS</p>
-              <p className="text-[11px] text-blue-300">{t('onb.headerSub')}</p>
+              <p className="text-sm font-bold tracking-wider text-slate-900 dark:text-slate-100 leading-none">
+                NEXOS
+              </p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                {isUk ? 'Персональна система організації життя' : 'Personal life organization system'}
+              </p>
             </div>
           </div>
-          <span className="rounded-full bg-white/10 px-3 py-1 text-xs text-blue-200 font-bold">
+          <span className="font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
             {t('guide.stepOf', { current: step, total: 5 })}
           </span>
+        </header>
+
+        {/* Hairline progress */}
+        <div className="mt-4 h-1 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+          <div
+            className="h-full bg-blue-600 transition-all duration-300"
+            style={{ width: `${Math.max(12, stepPct)}%` }}
+          />
         </div>
 
-        {/* Progress Bar */}
-        <div className="px-5 mb-2">
-          <div className="h-1.5 bg-white/10 rounded-full overflow-hidden">
-            <div className="h-full bg-gradient-to-r from-blue-400 to-indigo-400 rounded-full transition-all duration-500"
-              style={{ width: `${stepProgress}%` }} />
-          </div>
-        </div>
-
-        {/* Content */}
-        <div className="flex-1 overflow-y-auto px-5 py-4">
-          <div className="mb-5 flex items-start gap-2.5 rounded-2xl border border-blue-300/20 bg-blue-400/10 p-3.5 text-xs leading-relaxed text-blue-100">
-            <Sparkles size={16} className="mt-0.5 shrink-0 text-amber-300" />
-            <div><b className="text-white">{t('onb.guideLabel')}</b> {learningTips[step]}</div>
-          </div>
-
-          {/* ── STEP 1: Name + Welcome Tour Overview */}
+        {/* Step Content */}
+        <div className="flex-1 py-7 space-y-6">
           {step === 1 && (
             <div className="space-y-6">
               <div>
-                <h2 className="text-2xl font-black text-white mb-1">{t('onboarding.welcome')}</h2>
-                <p className="text-blue-300 text-sm">{t('onboarding.welcome_sub')}</p>
+                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                  {isUk
+                    ? 'Почни з організації свого дня'
+                    : 'Start by organizing your day'}
+                </h1>
+                <p className="mt-2 text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-xl">
+                  {isUk
+                    ? 'Поступово побудуй систему управління власним життям. Без перевантаження на старті — спочатку фокус, вхідні та нотатки.'
+                    : 'Gradually build a system to run your life. Simple at start — begin with daily focus, Inbox capture, and notes.'}
+                </p>
               </div>
 
-              <div className="grid gap-3 md:grid-cols-2">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-4">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                    {t('onboarding.first_name')} *
+                    <input
+                      autoFocus
+                      value={firstName}
+                      onChange={e => setFirstName(e.target.value)}
+                      placeholder={t('onb.namePlaceholder')}
+                      className="mt-1.5 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 outline-none focus:border-blue-500"
+                    />
+                  </label>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                    {t('onboarding.last_name')}
+                    <input
+                      value={lastName}
+                      onChange={e => setLastName(e.target.value)}
+                      placeholder={t('onb.lastNameOptional')}
+                      className="mt-1.5 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 outline-none focus:border-blue-500"
+                    />
+                  </label>
+                </div>
+
                 <div>
-                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-blue-200">{t('onboarding.first_name')} *</label>
-                  <input
-                    value={firstName}
-                    onChange={e => setFirstName(e.target.value)}
-                    placeholder={t('onb.namePlaceholder')}
-                    className="w-full px-4 py-3.5 bg-white/10 text-white placeholder:text-white/40 border border-white/20 rounded-2xl outline-none focus:ring-2 focus:ring-blue-500/50 focus:bg-white/15 font-medium"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-blue-200">{t('onboarding.last_name')}</label>
-                  <input
-                    value={lastName}
-                    onChange={e => setLastName(e.target.value)}
-                    placeholder={t('onb.lastNameOptional')}
-                    className="w-full px-4 py-3.5 bg-white/10 text-white placeholder:text-white/40 border border-white/20 rounded-2xl outline-none focus:ring-2 focus:ring-blue-500/50 focus:bg-white/15 font-medium"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-blue-200">{t('onboarding.language')}</label>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {(Object.keys(LANGUAGES) as Language[]).map(langCode => {
-                    const item = LANGUAGES[langCode];
-                    const active = language === langCode;
-                    return (
-                      <button
-                        key={langCode}
-                        type="button"
-                        onClick={() => {
-                          setLanguage(langCode);
-                          updateUIPreferences({ language: langCode });
-                        }}
-                        className={`flex min-h-[40px] items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs font-bold transition-all ${
-                          active
-                            ? 'border-blue-400 bg-blue-600/40 text-white'
-                            : 'border-white/15 bg-white/8 text-white/80 hover:bg-white/15'
-                        }`}
-                      >
-                        <span>{item.flag}</span>
-                        <span className="truncate">{item.nativeName}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="rounded-[24px] border border-white/15 bg-white/8 p-4 space-y-3">
-                <p className="text-xs font-bold uppercase tracking-wider text-blue-200">{t('onb.whatYouGet')}</p>
-                <div className="grid gap-2.5 sm:grid-cols-2">
-                  {[
-                    t('onb.benefit1'),
-                    t('onb.benefit2'),
-                    t('onb.benefit3'),
-                    t('onb.benefit4'),
-                  ].map((item, i) => (
-                    <div key={i} className="rounded-xl bg-white/8 p-3 text-xs text-white/90 leading-relaxed">
-                      {item}
-                    </div>
-                  ))}
+                  <p className="mb-2 text-xs font-medium text-slate-600 dark:text-slate-400">
+                    {t('onboarding.language')}
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {(Object.keys(LANGUAGES) as Language[]).map(langCode => {
+                      const item = LANGUAGES[langCode];
+                      const active = language === langCode;
+                      return (
+                        <button
+                          key={langCode}
+                          type="button"
+                          onClick={() => {
+                            setLanguage(langCode);
+                            updateUIPreferences({ language: langCode });
+                          }}
+                          className={`flex min-h-[38px] items-center gap-2 rounded-xl border px-3 py-1.5 text-left text-xs font-medium transition-colors ${
+                            active
+                              ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
+                              : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          <span>{item.flag}</span>
+                          <span className="truncate">{item.nativeName}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             </div>
           )}
 
-          {/* ── STEP 2: Interactive System Guide + Focus */}
           {step === 2 && (
             <div className="space-y-5">
               <div>
-                <h2 className="text-2xl font-black text-white mb-1">{t('onb.guideTitle')}</h2>
-                <p className="text-blue-300 text-sm">{t('onb.guideSub')}</p>
+                <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                  {isUk ? 'Перша задача або думка у Вхідні' : 'First task or Inbox capture'}
+                </h2>
+                <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
+                  {isUk
+                    ? 'Розділяйте те, що точно робите сьогодні, та ідеї без дати у Вхідних (Inbox).'
+                    : 'Separate tasks committed for today from undated thoughts saved in your Inbox.'}
+                </p>
               </div>
 
-              {/* Interactive Tour Grid */}
-              <div className="rounded-[24px] border border-white/15 bg-white/8 p-4 space-y-3">
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {SYSTEM_TOUR_ITEMS.map(item => {
-                    const Icon = item.icon;
-                    const active = activeTourId === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setActiveTourId(item.id)}
-                        className={`flex items-center gap-2 rounded-xl border p-2.5 text-left transition-all ${
-                          active ? 'border-blue-400 bg-blue-600/35 text-white' : 'border-white/10 bg-white/5 text-white/75 hover:bg-white/10'
-                        }`}
-                      >
-                        <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${item.color}`}>
-                          <Icon size={16} />
-                        </div>
-                        <span className="text-xs font-bold leading-tight">{item.title}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="rounded-2xl bg-black/25 p-4 text-white">
-                  <p className="text-sm font-bold mb-1">{activeTour.title}</p>
-                  <p className="text-xs text-blue-100/90 leading-relaxed mb-2">{activeTour.summary}</p>
-                  <p className="text-[11px] text-amber-300 font-medium">💡 {activeTour.tip}</p>
-                </div>
-              </div>
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-4">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  {isUk ? 'Головна справа на старт' : 'Primary task to begin'}
+                  <input
+                    autoFocus
+                    value={firstTaskTitle}
+                    onChange={e => setFirstTaskTitle(e.target.value)}
+                    placeholder={isUk ? 'Наприклад: Навести лад у пріоритетах тижня' : 'e.g. Outline weekly priorities'}
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 outline-none focus:border-blue-500"
+                  />
+                </label>
 
-              {/* Focus selection */}
-              <div>
-                <h3 className="text-sm font-bold uppercase tracking-wider text-blue-200 mb-2.5">{t('onb.priorityFocus')}</h3>
-                <div className="grid gap-2.5 sm:grid-cols-2">
-                  {FOCUS_OPTIONS.map(opt => {
-                    const active = selectedFocuses.includes(opt.key);
-                    return (
-                      <button key={opt.key} onClick={() => toggleFocus(opt.key)}
-                        className={`w-full flex items-center gap-4 p-4 rounded-[20px] border text-left transition-all active:scale-[0.98] ${active ? 'bg-blue-600/30 border-blue-500/60 ring-1 ring-blue-500/40' : 'bg-white/8 border-white/15 hover:bg-white/12'}`}>
-                        <div className={`w-11 h-11 rounded-2xl flex items-center justify-center flex-shrink-0 ${active ? 'bg-blue-500 text-white' : 'bg-white/15 text-white/70'}`}>
-                          {opt.icon}
-                        </div>
-                        <div className="flex-1">
-                          <p className="font-bold text-white text-sm">{opt.labelKey}</p>
-                          <p className="text-white/60 text-xs">{opt.descKey}</p>
-                        </div>
-                        {active && <Check size={18} className="text-blue-400 flex-shrink-0" />}
-                      </button>
-                    );
-                  })}
-
-                  {customFocuses.map(cf => {
-                    const active = selectedFocuses.includes(cf.key);
-                    return (
-                      <button key={cf.key} onClick={() => toggleFocus(cf.key)}
-                        className={`w-full flex items-center gap-4 p-4 rounded-[20px] border text-left transition-all ${active ? 'bg-purple-600/30 border-purple-500/60' : 'bg-white/8 border-white/15'}`}>
-                        <div className={`w-11 h-11 rounded-2xl flex items-center justify-center flex-shrink-0 text-xl ${active ? 'bg-purple-500' : 'bg-white/15'}`}>
-                          🎯
-                        </div>
-                        <div className="flex-1">
-                          <p className="font-bold text-white text-sm">{cf.label}</p>
-                          <p className="text-white/60 text-xs">{cf.desc}</p>
-                        </div>
-                        {active && <Check size={18} className="text-purple-400" />}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {!showCustomFocus ? (
+                <div className="grid grid-cols-2 gap-2">
                   <button
-                    onClick={() => setShowCustomFocus(true)}
-                    className="mt-2.5 w-full flex items-center gap-3 p-3.5 rounded-[20px] border border-dashed border-white/25 text-white/70 hover:bg-white/8 transition-all"
+                    type="button"
+                    onClick={() => setFirstTaskPlacement('today')}
+                    className={`flex items-center gap-2 rounded-xl border p-3 text-left text-xs font-medium transition-colors ${
+                      firstTaskPlacement === 'today'
+                        ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}
                   >
-                    <Plus size={18} />
-                    <span className="text-sm font-bold">{t('onb.customFocusBtn')}</span>
+                    <CalendarDays size={15} />
+                    <span>{isUk ? 'Запланувати на сьогодні' : 'Schedule for Today'}</span>
                   </button>
-                ) : (
-                  <div className="mt-2.5 bg-white/10 rounded-[20px] p-4 border border-white/20 space-y-3">
-                    <div className="flex justify-between items-center">
-                      <span className="text-sm font-bold text-white">{t('onb.customFocusTitle')}</span>
-                      <button onClick={() => setShowCustomFocus(false)} className="text-white/60 hover:text-white">
-                        <X size={16} />
-                      </button>
-                    </div>
-                    <input
-                      value={customFocusName}
-                      onChange={e => setCustomFocusName(e.target.value)}
-                      placeholder={t('onb.directionNamePh')}
-                      className="w-full px-3 py-2.5 bg-white/10 text-white placeholder:text-white/40 border border-white/20 rounded-xl outline-none text-sm"
-                    />
-                    <textarea
-                      value={customFocusDesc}
-                      onChange={e => setCustomFocusDesc(e.target.value)}
-                      placeholder={t('onb.shortDescPh')}
-                      className="w-full px-3 py-2.5 bg-white/10 text-white placeholder:text-white/40 border border-white/20 rounded-xl outline-none text-sm resize-none min-h-[70px]"
-                    />
-                    <button
-                      onClick={addCustomFocus}
-                      disabled={!customFocusName.trim() || !customFocusDesc.trim()}
-                      className="w-full py-2.5 bg-purple-600 disabled:opacity-40 text-white font-bold rounded-xl text-sm"
-                    >
-                      {t('common.add')}
-                    </button>
-                  </div>
-                )}
+                  <button
+                    type="button"
+                    onClick={() => setFirstTaskPlacement('inbox')}
+                    className={`flex items-center gap-2 rounded-xl border p-3 text-left text-xs font-medium transition-colors ${
+                      firstTaskPlacement === 'inbox'
+                        ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    <Inbox size={15} />
+                    <span>{isUk ? 'Зберегти у Вхідні' : 'Keep in Inbox'}</span>
+                  </button>
+                </div>
+
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  {isUk ? 'Додатково у Вхідні (опційно)' : 'Extra Inbox note (optional)'}
+                  <input
+                    value={secondTaskTitle}
+                    onChange={e => setSecondTaskTitle(e.target.value)}
+                    placeholder={isUk ? 'Наприклад: Перевірити документи або ідею' : 'e.g. Check upcoming trip checklist'}
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 outline-none focus:border-blue-500"
+                  />
+                </label>
               </div>
             </div>
           )}
 
-          {/* ── STEP 3: Goals */}
           {step === 3 && (
             <div className="space-y-5">
               <div>
-                <h2 className="text-2xl font-black text-white mb-1">{t('onboarding.goals_title')}</h2>
-                <p className="text-blue-300 text-sm">{t('onb.goalsCounter', { count: selectedGoals.length })}</p>
+                <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                  {isUk ? 'Перша нотатка в базі знань' : 'First knowledge note'}
+                </h2>
+                <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
+                  {isUk
+                    ? 'Нотатки в NEXOS — це контекст: думки, рішення, конспекти, які згодом можна прив’язувати до цілей та подій.'
+                    : 'Notes store context — thoughts, decisions, and references you can link to tasks, events, and goals.'}
+                </p>
               </div>
 
-              <div className="grid gap-2 sm:grid-cols-2">
-                {GOALS_OPTIONS.map(goal => {
-                  const active = selectedGoals.includes(goal);
-                  return (
-                    <button key={goal} onClick={() => toggleGoal(goal)}
-                      className={`w-full flex items-center gap-3 p-3.5 rounded-[18px] border text-left transition-all ${active ? 'bg-emerald-600/25 border-emerald-500/50' : 'bg-white/8 border-white/15 hover:bg-white/12'} ${!active && selectedGoals.length >= 5 ? 'opacity-40 pointer-events-none' : ''}`}>
-                      <span className="text-xl">{goal.split(' ')[0]}</span>
-                      <span className={`text-sm font-medium flex-1 ${active ? 'text-white' : 'text-white/80'}`}>
-                        {goal.split(' ').slice(1).join(' ')}
-                      </span>
-                      {active && <Check size={16} className="text-emerald-400 flex-shrink-0" />}
-                    </button>
-                  );
-                })}
-
-                {selectedGoals.filter(g => !GOALS_OPTIONS.includes(g)).map(goal => (
-                  <div key={goal} className="flex items-center gap-3 p-3.5 rounded-[18px] border border-purple-500/50 bg-purple-600/20">
-                    <span className="text-xl">{goal.split(' ')[0]}</span>
-                    <span className="text-sm font-medium text-white flex-1">{goal.split(' ').slice(1).join(' ')}</span>
-                    <button onClick={() => setSelectedGoals(p => p.filter(g => g !== goal))} className="text-white/50 hover:text-rose-400">
-                      <X size={14} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-
-              {!showCustomGoal ? (
-                <button
-                  onClick={() => setShowCustomGoal(true)}
-                  disabled={selectedGoals.length >= 5}
-                  className="w-full flex items-center gap-3 p-3.5 rounded-[18px] border border-dashed border-white/25 text-white/70 hover:bg-white/8 transition-all disabled:opacity-40"
-                >
-                  <Plus size={16} />
-                  <span className="text-sm font-bold">{t('onboarding.goals_add_custom')}</span>
-                </button>
-              ) : (
-                <div className="bg-white/10 rounded-[18px] p-4 border border-white/20 space-y-2">
-                  <div className="flex justify-between items-center">
-                    <span className="text-sm font-bold text-white">{t('onboarding.goals_custom_label')}</span>
-                    <button onClick={() => setShowCustomGoal(false)} className="text-white/60 hover:text-white"><X size={14} /></button>
-                  </div>
-                  <input
-                    value={customGoalText}
-                    onChange={e => setCustomGoalText(e.target.value)}
-                    placeholder={t('onb.customGoalPh')}
-                    className="w-full px-3 py-2.5 bg-white/10 text-white placeholder:text-white/40 border border-white/20 rounded-xl outline-none text-sm"
-                    onKeyDown={e => e.key === 'Enter' && addCustomGoal()}
-                  />
-                  <button onClick={addCustomGoal} disabled={!customGoalText.trim()}
-                    className="w-full py-2 bg-purple-600 disabled:opacity-40 text-white font-bold rounded-xl text-sm">
-                    {t('common.add')}
-                  </button>
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-3">
+                <div className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
+                  <FileText size={14} className="text-blue-600 dark:text-blue-400" />
+                  <span>{isUk ? 'Категорія: Швидка нотатка' : 'Category: Quick note'}</span>
                 </div>
-              )}
+                <input
+                  autoFocus
+                  value={noteTitle}
+                  onChange={e => setNoteTitle(e.target.value)}
+                  placeholder={isUk ? 'Назва нотатки (наприклад: Ідеї на місяць)' : 'Note title (e.g. Monthly focus ideas)'}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 outline-none focus:border-blue-500"
+                />
+                <textarea
+                  value={noteContent}
+                  onChange={e => setNoteContent(e.target.value)}
+                  rows={4}
+                  placeholder={isUk ? 'Короткий запис або головні думки...' : 'Write down your key thoughts...'}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-3.5 text-sm text-slate-900 dark:text-slate-100 outline-none focus:border-blue-500 resize-none"
+                />
+              </div>
             </div>
           )}
 
-          {/* ── STEP 4: Settings */}
           {step === 4 && (
             <div className="space-y-5">
               <div>
-                <h2 className="text-2xl font-black text-white mb-1">{t('onb.step4Title')}</h2>
-                <p className="text-blue-300 text-sm">{t('onb.step4Sub')}</p>
+                <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                  {isUk ? 'Система росте разом із вами' : 'A system that grows with you'}
+                </h2>
+                <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
+                  {isUk
+                    ? 'Ви починаєте з чистого базового контуру. Нові розділи відкриваються природно по мірі практики — або ви можете ввімкнути будь-який модуль достроково.'
+                    : 'You start with a calm core workspace. Deeper modules unlock organically through real usage — or manually whenever you choose.'}
+                </p>
               </div>
 
-              <div className="space-y-4">
-                <div>
-                  <label className="text-xs font-bold text-white/60 uppercase tracking-wider mb-2 block">{t('onboarding.income')}</label>
-                  <input
-                    type="number"
-                    value={monthlyIncome}
-                    onChange={e => setMonthlyIncome(e.target.value)}
-                    className="w-full px-4 py-3.5 bg-white/10 text-white border border-white/20 rounded-2xl outline-none focus:ring-2 focus:ring-blue-500/50 font-medium"
-                    placeholder="45000"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <label className="text-xs font-bold text-white/60 uppercase tracking-wider">{t('onb.expenseLimitLabel')}
-                    <input type="number" value={monthlyExpenseLimit} onChange={e => setMonthlyExpenseLimit(e.target.value)} placeholder="30000" className="mt-2 w-full rounded-2xl border border-white/20 bg-white/10 px-4 py-3.5 text-base font-medium text-white outline-none focus:ring-2 focus:ring-blue-500/50" />
-                  </label>
-                  <label className="text-xs font-bold text-white/60 uppercase tracking-wider">{t('onb.savingsTargetLabel')}
-                    <input type="number" value={monthlySavingsTarget} onChange={e => setMonthlySavingsTarget(e.target.value)} placeholder="10000" className="mt-2 w-full rounded-2xl border border-white/20 bg-white/10 px-4 py-3.5 text-base font-medium text-white outline-none focus:ring-2 focus:ring-blue-500/50" />
-                  </label>
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-white/60 uppercase tracking-wider mb-2 block">{t('onboarding.hours')}</label>
-                  <div className="flex items-center gap-3">
-                    <input
-                      type="range" min="20" max="80" step="5"
-                      value={weeklyHours}
-                      onChange={e => setWeeklyHours(e.target.value)}
-                      className="flex-1 accent-blue-500"
-                    />
-                    <span className="text-white font-bold text-sm w-12 text-right">{t('onb.hoursShort', { hours: weeklyHours })}</span>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-white/60 uppercase tracking-wider mb-2 block">{t('onboarding.challenge')}</label>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {CHALLENGES.map(ch => (
-                      <button
-                        key={ch.key}
-                        onClick={() => setMainChallenge(ch.key)}
-                        className={`w-full flex items-center gap-3 p-3.5 rounded-[18px] border text-left transition-all ${mainChallenge === ch.key ? 'bg-rose-600/30 border-rose-500/50 text-white' : 'bg-white/8 border-white/15 text-white/70 hover:bg-white/12'}`}
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] divide-y divide-slate-200 dark:divide-slate-800">
+                {EVOLUTION_STAGE_ORDER.map((stageKey, idx) => {
+                  const def = STAGE_DEFINITIONS[stageKey];
+                  const isStart = idx === 0;
+                  return (
+                    <div key={stageKey} className="flex items-start gap-3.5 p-4">
+                      <span
+                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg font-mono text-xs font-semibold ${
+                          isStart
+                            ? 'bg-blue-600 text-white'
+                            : 'border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'
+                        }`}
                       >
-                        <div className={`w-4 h-4 rounded-full border-2 flex-shrink-0 ${mainChallenge === ch.key ? 'bg-rose-400 border-rose-400' : 'border-white/40'}`} />
-                        <span className="text-sm font-medium">{ch.label}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                        0{def.levelNumber}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                            {t(`evo.stage.${stageKey}.title`)}
+                          </p>
+                          {isStart && (
+                            <span className="text-xs font-medium text-blue-600 dark:text-blue-400">
+                              · {isUk ? 'Стартовий рівень' : 'Starting level'}
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                          {t(`evo.stage.${stageKey}.subtitle`)}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
 
-          {/* ── STEP 5: First Action Plan */}
           {step === 5 && (
-            <div className="space-y-6">
+            <div className="space-y-5">
               <div>
-                <h2 className="mb-1 text-2xl font-black text-white">{t('onb.step5Title')}</h2>
-                <p className="text-sm text-blue-300">{t('onb.step5Sub')}</p>
+                <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                  {isUk ? 'Рівень 01 «Організатор» готовий' : 'Level 01 “Organizer” is ready'}
+                </h2>
+                <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
+                  {isUk
+                    ? 'Сьогодні, Планер з Вхідними, Нотатки знань та Базовий огляд вже активовані.'
+                    : 'Today, Planner with Inbox, Knowledge Notes, and Basic Review are ready to use.'}
+                </p>
               </div>
-              <div>
-                <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-white/60">{t('onb.upTo3Tasks')}</label>
-                <div className="space-y-2">
-                  {dailyPriorities.map((priority, index) => (
-                    <input key={index} value={priority} onChange={event => setDailyPriorities(current => current.map((item, itemIndex) => itemIndex === index ? event.target.value : item))} placeholder={`${index + 1}. ${index === 0 ? t('onb.topTaskPh') : t('onb.nextTaskPh')}`} className="w-full rounded-2xl border border-white/20 bg-white/10 px-4 py-3.5 text-white outline-none placeholder:text-white/40 focus:ring-2 focus:ring-blue-500/50" />
-                  ))}
+
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-4">
+                <div>
+                  <div className="flex items-center justify-between text-xs font-medium text-slate-600 dark:text-slate-400 mb-2">
+                    <span>{t('onboarding.hours')}</span>
+                    <span className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                      {t('onb.hoursShort', { hours: weeklyHours })}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="15"
+                    max="70"
+                    step="5"
+                    value={weeklyHours}
+                    onChange={e => setWeeklyHours(e.target.value)}
+                    className="w-full accent-blue-600"
+                  />
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    {isUk
+                      ? 'Використовується лише для реалістичної оцінки завантаженості дня у планері.'
+                      : 'Used solely to estimate realistic daily capacity in your planner.'}
+                  </p>
+                </div>
+
+                <div className="border-t border-slate-200 dark:border-slate-800 pt-4 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3">
+                    <LayoutDashboard size={15} className="mb-1.5 text-blue-600 dark:text-blue-400" />
+                    <p className="font-semibold text-slate-900 dark:text-slate-100">{t('nav.today')}</p>
+                    <p className="mt-0.5 text-slate-500 dark:text-slate-400">
+                      {isUk ? 'Фокус дня та швидкі нотатки' : 'Daily focus & quick notes'}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3">
+                    <Inbox size={15} className="mb-1.5 text-blue-600 dark:text-blue-400" />
+                    <p className="font-semibold text-slate-900 dark:text-slate-100">{t('inbox.title')}</p>
+                    <p className="mt-0.5 text-slate-500 dark:text-slate-400">
+                      {isUk ? 'Вхідні ідеї та розклад' : 'Inbox backlog & schedule'}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3">
+                    <Compass size={15} className="mb-1.5 text-blue-600 dark:text-blue-400" />
+                    <p className="font-semibold text-slate-900 dark:text-slate-100">{t('nav.evolution')}</p>
+                    <p className="mt-0.5 text-slate-500 dark:text-slate-400">
+                      {isUk ? 'Цілі, звички і фінанси — коли будете готові' : 'Goals, habits & finance when ready'}
+                    </p>
+                  </div>
                 </div>
               </div>
-              <div className="rounded-[22px] border border-white/15 bg-white/8 p-4">
-                <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-white/60">{t('onb.firstGoalLabel')}</label>
-                <input value={firstStrategicGoal} onChange={event => setFirstStrategicGoal(event.target.value)} placeholder={selectedGoals[0]?.replace(/^\S+\s/, '') || t('onb.firstGoalPh')} className="mb-3 w-full rounded-xl border border-white/20 bg-white/10 px-3 py-3 text-white outline-none placeholder:text-white/40" />
-                <label className="block text-xs font-bold uppercase tracking-wider text-white/60">{t('onb.approxDeadline')}
-                  <input type="month" value={strategicDeadline} onChange={event => setStrategicDeadline(event.target.value)} className="mt-2 w-full rounded-xl border border-white/20 bg-white/10 px-3 py-3 text-white outline-none" />
-                </label>
-              </div>
-              <div
-                className="rounded-2xl bg-emerald-500/15 p-4 text-sm text-emerald-100 leading-relaxed"
-                dangerouslySetInnerHTML={{ __html: t('onb.readyHint') }}
-              />
             </div>
           )}
         </div>
 
-        {/* Navigation */}
-        <div className="px-5 pb-[max(2rem,env(safe-area-inset-bottom,0px))] pt-4 flex gap-3">
+        {/* Bottom Navigation */}
+        <footer className="flex items-center gap-3 pt-4 border-t border-slate-200 dark:border-slate-800 pb-safe">
           {step > 1 && (
             <button
+              type="button"
               onClick={() => setStep(s => (s - 1) as Step)}
-              className="w-12 h-12 rounded-2xl bg-white/10 border border-white/20 text-white flex items-center justify-center hover:bg-white/20 transition-colors flex-shrink-0"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
               aria-label={t('common.back')}
             >
-              <ArrowLeft size={20} />
+              <ArrowLeft size={18} />
             </button>
           )}
 
           {step < 5 ? (
             <button
+              type="button"
               onClick={() => canNext() && setStep(s => (s + 1) as Step)}
               disabled={!canNext()}
-              className={`flex-1 py-4 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 transition-all ${canNext() ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/30 hover:bg-blue-700 active:scale-[0.98]' : 'bg-white/10 text-white/40 cursor-not-allowed'}`}
+              className="flex-1 min-h-[44px] rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-40 inline-flex items-center justify-center gap-2"
             >
-              {t('common.next')} <ArrowRight size={18} />
+              <span>{t('common.next')}</span>
+              <ArrowRight size={16} />
             </button>
           ) : (
             <button
+              type="button"
               onClick={handleFinish}
-              className="flex-1 py-4 bg-gradient-to-r from-emerald-500 to-teal-500 text-white rounded-2xl font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/30 hover:opacity-90 active:scale-[0.98] transition-all"
+              className="flex-1 min-h-[44px] rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-700 inline-flex items-center justify-center gap-2"
             >
-              {t('onb.launchBtn')}
+              <Check size={16} />
+              <span>{isUk ? 'Перейти у «Сьогодні»' : 'Open Today workspace'}</span>
             </button>
           )}
 
-          {step < 5 && step > 1 && (
+          {step > 1 && step < 5 && (
             <button
+              type="button"
               onClick={() => setStep(s => (s + 1) as Step)}
-              className="text-white/60 text-xs font-bold hover:text-white/90 transition-colors px-2"
+              className="px-3 py-2 text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 whitespace-nowrap"
             >
               {t('common.skip')}
             </button>
           )}
-        </div>
-
-        <Watermark />
+        </footer>
       </div>
     </div>
   );
 }
-
-type UserProfileFocus = 'productivity' | 'finance' | 'health' | 'balanced';

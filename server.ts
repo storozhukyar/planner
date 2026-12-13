@@ -13,49 +13,96 @@ try {
   // .env file is optional when secrets are injected via environment variables
 }
 
-const PORT = Number(process.env.PORT) || 3000;
-const PRIMARY_MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-4-hydrogen';
-const FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL?.trim() || 'gemini-3.5-flash-lite';
-function resolveFirebaseProjectId(): string {
-  const direct =
-    process.env.FIREBASE_PROJECT_ID?.trim() ||
-    process.env.VITE_FIREBASE_PROJECT_ID?.trim();
-  if (direct) return direct;
-  if (process.env.FIREBASE_CONFIG) {
+export function cleanEnvValue(raw?: string | null): string {
+  if (!raw) return '';
+  let val = raw.trim();
+  if (
+    (val.startsWith('"') && val.endsWith('"') && val.length >= 2) ||
+    (val.startsWith("'") && val.endsWith("'") && val.length >= 2)
+  ) {
+    val = val.slice(1, -1).trim();
+  }
+  return val;
+}
+
+export type ServerRuntimeTarget = 'render' | 'cloudrun' | 'aistudio' | 'local';
+
+export function detectServerEnvironment(): ServerRuntimeTarget {
+  if (
+    cleanEnvValue(process.env.RENDER) ||
+    cleanEnvValue(process.env.RENDER_SERVICE_ID) ||
+    cleanEnvValue(process.env.RENDER_EXTERNAL_URL)
+  ) {
+    return 'render';
+  }
+  if (cleanEnvValue(process.env.K_SERVICE) || cleanEnvValue(process.env.CLOUD_RUN_JOB)) {
+    return 'cloudrun';
+  }
+  if (cleanEnvValue(process.env.AI_STUDIO) || cleanEnvValue(process.env.IDX_CHANNEL)) {
+    return 'aistudio';
+  }
+  return process.env.NODE_ENV === 'production' ? 'render' : 'local';
+}
+
+export function resolveFirebaseProjectId(): { projectId: string; source: string } {
+  const candidates: Array<[string, string]> = [
+    ['FIREBASE_PROJECT_ID', cleanEnvValue(process.env.FIREBASE_PROJECT_ID)],
+    ['VITE_FIREBASE_PROJECT_ID', cleanEnvValue(process.env.VITE_FIREBASE_PROJECT_ID)],
+    ['GOOGLE_CLOUD_PROJECT', cleanEnvValue(process.env.GOOGLE_CLOUD_PROJECT)],
+    ['GCLOUD_PROJECT', cleanEnvValue(process.env.GCLOUD_PROJECT)],
+    ['GCP_PROJECT', cleanEnvValue(process.env.GCP_PROJECT)],
+  ];
+  for (const [source, val] of candidates) {
+    if (val) return { projectId: val, source };
+  }
+
+  const fbConfigRaw = cleanEnvValue(process.env.FIREBASE_CONFIG);
+  if (fbConfigRaw) {
     try {
-      const parsed = JSON.parse(process.env.FIREBASE_CONFIG) as { projectId?: string };
-      if (parsed.projectId?.trim()) return parsed.projectId.trim();
+      const parsed = JSON.parse(fbConfigRaw) as { projectId?: string };
+      const pid = cleanEnvValue(parsed.projectId);
+      if (pid) return { projectId: pid, source: 'FIREBASE_CONFIG' };
     } catch {
-      // ignore invalid FIREBASE_CONFIG JSON
+      // ignore invalid JSON
     }
   }
+
+  const authDomain = cleanEnvValue(process.env.VITE_FIREBASE_AUTH_DOMAIN);
+  if (authDomain) {
+    const match = authDomain.match(/^([a-z0-9-]+)\.(firebaseapp\.com|web\.app)$/i);
+    if (match?.[1]) return { projectId: match[1], source: 'VITE_FIREBASE_AUTH_DOMAIN' };
+  }
+
+  const storageBucket = cleanEnvValue(process.env.VITE_FIREBASE_STORAGE_BUCKET);
+  if (storageBucket) {
+    const match = storageBucket.match(/^([a-z0-9-]+)\.(firebasestorage\.app|appspot\.com)$/i);
+    if (match?.[1]) return { projectId: match[1], source: 'VITE_FIREBASE_STORAGE_BUCKET' };
+  }
+
   try {
     const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
     if (fs.existsSync(cfgPath)) {
       const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as { projectId?: string };
-      if (raw.projectId?.trim()) return raw.projectId.trim();
+      const pid = cleanEnvValue(raw.projectId);
+      if (pid) return { projectId: pid, source: 'firebase-applet-config.json' };
     }
   } catch {
     // ignore file read/parse issues
   }
-  return '';
+
+  return { projectId: '', source: 'none' };
 }
 
-const FIREBASE_PROJECT_ID = resolveFirebaseProjectId();
-const FIREBASE_DATABASE_ID = process.env.FIREBASE_DATABASE_ID?.trim() || '(default)';
-const ALLOWED_EMAILS = (process.env.ALLOWED_EMAILS || '')
+const PORT = Number(cleanEnvValue(process.env.PORT)) || 3000;
+const PRIMARY_MODEL = cleanEnvValue(process.env.GEMINI_MODEL) || 'gemini-4-hydrogen';
+const FALLBACK_MODEL = cleanEnvValue(process.env.GEMINI_FALLBACK_MODEL) || 'gemini-3.5-flash-lite';
+const SERVER_ENV = detectServerEnvironment();
+const { projectId: FIREBASE_PROJECT_ID, source: FIREBASE_PROJECT_ID_SOURCE } = resolveFirebaseProjectId();
+const FIREBASE_DATABASE_ID = cleanEnvValue(process.env.FIREBASE_DATABASE_ID) || '(default)';
+const ALLOWED_EMAILS = (cleanEnvValue(process.env.ALLOWED_EMAILS) || '')
   .split(',')
   .map(e => e.trim().toLowerCase())
   .filter(Boolean);
-
-type AIStyle =
-  | 'friendly'
-  | 'aggressive'
-  | 'instructive'
-  | 'analytical'
-  | 'conversational'
-  | 'gopstop'
-  | 'director';
 
 type LangCode = 'uk' | 'en' | 'pl' | 'de' | 'fr' | 'es' | 'ja' | 'zh';
 
@@ -91,185 +138,182 @@ const SERVER_ERRORS: Record<LangCode, {
   noPlannerData: string;
   noFinanceData: string;
   noDayData: string;
+  noPrompt: string;
 }> = {
   uk: {
-    missingKey: 'Не налаштовано ключ GEMINI_API_KEY. Додайте його в панелі Settings → Secrets (або у локальний .env).',
-    missingFirebaseProject: 'На сервері не задано FIREBASE_PROJECT_ID для перевірки входу Firebase. Додайте змінну FIREBASE_PROJECT_ID у Settings → Secrets (або налаштування середовища хостингу).',
+    missingKey: 'На сервері не налаштовано ключ GEMINI_API_KEY. Додайте його в змінні середовища сервера (Render → Environment або .env).',
+    missingFirebaseProject: 'На сервері не знайдено FIREBASE_PROJECT_ID для перевірки входу Firebase. Додайте FIREBASE_PROJECT_ID або VITE_FIREBASE_PROJECT_ID у змінні середовища хостингу.',
     emptyModel: 'Модель повернула порожню відповідь.',
-    invalidKey: 'Ключ GEMINI_API_KEY недійсний або не має доступу. Перевірте значення у Settings → Secrets.',
-    quotaExceeded: 'Перевищено ліміт запитів Gemini API (429). Спробуйте трохи пізніше або перевірте квоту ключа.',
+    invalidKey: 'Ключ GEMINI_API_KEY на сервері недійсний або не має потрібних прав.',
+    quotaExceeded: 'Перевищено ліміт запитів Gemini API (429). Спробуйте трохи пізніше.',
     modelUnavailable: 'Модель ШІ недоступна',
     aiFailed: 'Не вдалося отримати відповідь від ШІ',
     emptyText: 'Порожній текст для аналізу.',
     noReceiptImg: 'Не передано зображення чеку.',
     noNoteImg: 'Не передано фото нотатки.',
-    noSnapshot: 'Не передано знімок системи для аудиту.',
+    noSnapshot: 'Не передано знімок системи для аналітики.',
     noGoalTitle: 'Не вказано назву цілі.',
     noPlannerData: 'Не передано дані планера.',
     noFinanceData: 'Не передано фінансові дані.',
     noDayData: 'Не передано дані дня для підсумку.',
+    noPrompt: 'Порожній запит для помічника.',
   },
   en: {
-    missingKey: 'GEMINI_API_KEY is not configured. Please add it in Settings → Secrets (or local .env).',
-    missingFirebaseProject: 'FIREBASE_PROJECT_ID is not configured on the server to verify Firebase sign-in. Add FIREBASE_PROJECT_ID in Settings → Secrets (or server env vars).',
+    missingKey: 'GEMINI_API_KEY is not configured on the server. Add it to your server environment variables.',
+    missingFirebaseProject: 'FIREBASE_PROJECT_ID is not configured on the server to verify Firebase sign-in. Add FIREBASE_PROJECT_ID or VITE_FIREBASE_PROJECT_ID in your host environment.',
     emptyModel: 'The AI model returned an empty response.',
-    invalidKey: 'GEMINI_API_KEY is invalid or lacks permissions. Check Settings → Secrets.',
-    quotaExceeded: 'AI API rate limit exceeded (429). Try again shortly or check your key quota.',
+    invalidKey: 'GEMINI_API_KEY on the server is invalid or lacks permissions.',
+    quotaExceeded: 'AI API rate limit exceeded (429). Try again shortly.',
     modelUnavailable: 'AI model is unavailable',
     aiFailed: 'Failed to get AI response',
     emptyText: 'Empty text provided for analysis.',
     noReceiptImg: 'No receipt image provided.',
     noNoteImg: 'No note photo provided.',
-    noSnapshot: 'System snapshot not provided for audit.',
+    noSnapshot: 'System snapshot not provided for analytics.',
     noGoalTitle: 'Goal title is required.',
     noPlannerData: 'Planner data not provided.',
     noFinanceData: 'Financial data not provided.',
     noDayData: 'Day data not provided for summary.',
+    noPrompt: 'Assistant query is empty.',
   },
   pl: {
-    missingKey: 'Klucz GEMINI_API_KEY nie jest skonfigurowany. Dodaj go w Settings → Secrets.',
-    missingFirebaseProject: 'Na serwerze nie skonfigurowano FIREBASE_PROJECT_ID do weryfikacji logowania Firebase. Dodaj FIREBASE_PROJECT_ID w Settings → Secrets.',
+    missingKey: 'Brak klucza GEMINI_API_KEY na serwerze. Dodaj go w zmiennych środowiskowych hostingu.',
+    missingFirebaseProject: 'Nie skonfigurowano FIREBASE_PROJECT_ID na serwerze do weryfikacji logowania Firebase.',
     emptyModel: 'Model AI zwrócił pustą odpowiedź.',
-    invalidKey: 'Klucz GEMINI_API_KEY jest nieprawidłowy lub nie ma uprawnień.',
+    invalidKey: 'Klucz GEMINI_API_KEY na serwerze jest nieprawidłowy lub nie ma uprawnień.',
     quotaExceeded: 'Przekroczono limit zapytań API (429). Spróbuj ponownie za chwilę.',
     modelUnavailable: 'Model AI jest niedostępny',
     aiFailed: 'Nie udało się uzyskać odpowiedzi AI',
     emptyText: 'Pusty tekst do analizy.',
     noReceiptImg: 'Nie przesłano zdjęcia paragonu.',
     noNoteImg: 'Nie przesłano zdjęcia notatki.',
-    noSnapshot: 'Nie przesłano danych systemu do audytu.',
+    noSnapshot: 'Nie przesłano danych systemu.',
     noGoalTitle: 'Nie podano nazwy celu.',
     noPlannerData: 'Nie przesłano danych planera.',
     noFinanceData: 'Nie przesłano danych finansowych.',
     noDayData: 'Nie przesłano danych dnia do podsumowania.',
+    noPrompt: 'Puste zapytanie do asystenta.',
   },
   de: {
-    missingKey: 'GEMINI_API_KEY ist nicht konfiguriert. Bitte in Settings → Secrets hinzufügen.',
-    missingFirebaseProject: 'FIREBASE_PROJECT_ID ist auf dem Server nicht zur Prüfung der Firebase-Anmeldung konfiguriert. Bitte in Settings → Secrets hinzufügen.',
+    missingKey: 'GEMINI_API_KEY ist auf dem Server nicht konfiguriert. Bitte in den Server-Umgebungsvariablen setzen.',
+    missingFirebaseProject: 'FIREBASE_PROJECT_ID ist auf dem Server nicht zur Prüfung der Firebase-Anmeldung konfiguriert.',
     emptyModel: 'Das KI-Modell hat eine leere Antwort zurückgegeben.',
-    invalidKey: 'GEMINI_API_KEY ist ungültig oder hat keine Berechtigung.',
+    invalidKey: 'GEMINI_API_KEY auf dem Server ist ungültig oder hat keine Berechtigung.',
     quotaExceeded: 'API-Anfragelimit überschritten (429). Bitte später erneut versuchen.',
     modelUnavailable: 'KI-Modell nicht verfügbar',
     aiFailed: 'KI-Antwort konnte nicht abgerufen werden',
     emptyText: 'Kein Text zur Analyse übergeben.',
     noReceiptImg: 'Kein Belegbild übergeben.',
     noNoteImg: 'Kein Notizfoto übergeben.',
-    noSnapshot: 'Systemdaten für Audit fehlen.',
+    noSnapshot: 'Systemdaten für Analyse fehlen.',
     noGoalTitle: 'Zieltitel fehlt.',
     noPlannerData: 'Planer-Daten fehlen.',
     noFinanceData: 'Finanzdaten fehlen.',
     noDayData: 'Tagesdaten für Zusammenfassung fehlen.',
+    noPrompt: 'Anfrage an den Assistenten ist leer.',
   },
   fr: {
-    missingKey: 'La clé GEMINI_API_KEY n’est pas configurée. Ajoutez-la dans Settings → Secrets.',
-    missingFirebaseProject: 'FIREBASE_PROJECT_ID n’est pas configuré sur le serveur pour vérifier la connexion Firebase. Ajoutez FIREBASE_PROJECT_ID dans Settings → Secrets.',
+    missingKey: 'La clé GEMINI_API_KEY n’est pas configurée sur le serveur.',
+    missingFirebaseProject: 'FIREBASE_PROJECT_ID n’est pas configuré sur le serveur pour vérifier la connexion Firebase.',
     emptyModel: 'Le modèle IA a renvoyé une réponse vide.',
-    invalidKey: 'La clé GEMINI_API_KEY est invalide ou n’a pas accès.',
+    invalidKey: 'La clé GEMINI_API_KEY sur le serveur est invalide ou n’a pas accès.',
     quotaExceeded: 'Limite de requêtes API dépassée (429). Réessayez plus tard.',
     modelUnavailable: 'Modèle IA indisponible',
     aiFailed: 'Impossible d’obtenir une réponse IA',
     emptyText: 'Texte vide à analyser.',
     noReceiptImg: 'Aucune image de reçu fournie.',
     noNoteImg: 'Aucune photo de note fournie.',
-    noSnapshot: 'Données système manquantes pour l’audit.',
+    noSnapshot: 'Données système manquantes.',
     noGoalTitle: 'Titre de l’objectif manquant.',
     noPlannerData: 'Données du planificateur manquantes.',
     noFinanceData: 'Données financières manquantes.',
     noDayData: 'Données du jour manquantes.',
+    noPrompt: 'La requête est vide.',
   },
   es: {
-    missingKey: 'La clave GEMINI_API_KEY no está configurada. Agrégala en Settings → Secrets.',
-    missingFirebaseProject: 'FIREBASE_PROJECT_ID no está configurado en el servidor para verificar el inicio de sesión de Firebase. Agrégalo en Settings → Secrets.',
+    missingKey: 'La clave GEMINI_API_KEY no está configurada en el servidor.',
+    missingFirebaseProject: 'FIREBASE_PROJECT_ID no está configurado en el servidor para verificar el inicio de sesión de Firebase.',
     emptyModel: 'El modelo de IA devolvió una respuesta vacía.',
-    invalidKey: 'La clave GEMINI_API_KEY no es válida o no tiene acceso.',
+    invalidKey: 'La clave GEMINI_API_KEY en el servidor no es válida o no tiene acceso.',
     quotaExceeded: 'Límite de solicitudes de la API excedido (429). Inténtalo más tarde.',
     modelUnavailable: 'Modelo de IA no disponible',
     aiFailed: 'No se pudo obtener respuesta de la IA',
     emptyText: 'Texto vacío para analizar.',
     noReceiptImg: 'No se envió imagen del recibo.',
     noNoteImg: 'No se envió foto de la nota.',
-    noSnapshot: 'No se enviaron datos del sistema para la auditoría.',
+    noSnapshot: 'No se enviaron datos del sistema.',
     noGoalTitle: 'Falta el título del objetivo.',
     noPlannerData: 'Faltan los datos del planificador.',
     noFinanceData: 'Faltan los datos financieros.',
     noDayData: 'Faltan los datos del día para el resumen.',
+    noPrompt: 'La consulta está vacía.',
   },
   ja: {
-    missingKey: 'GEMINI_API_KEY が設定されていません。Settings → Secrets で追加してください。',
-    missingFirebaseProject: 'サーバーに Firebase 認証検証用の FIREBASE_PROJECT_ID が設定されていません。Settings → Secrets で設定してください。',
+    missingKey: 'サーバーに GEMINI_API_KEY が設定されていません。環境変数を確認してください。',
+    missingFirebaseProject: 'サーバーに Firebase 認証検証用の FIREBASE_PROJECT_ID が設定されていません。',
     emptyModel: 'AIモデルから空の応答が返されました。',
-    invalidKey: 'GEMINI_API_KEY が無効または権限がありません。',
+    invalidKey: 'サーバーの GEMINI_API_KEY が無効または権限がありません。',
     quotaExceeded: 'APIリクエスト上限 (429) に達しました。しばらくしてから再試行してください。',
     modelUnavailable: 'AIモデルは利用できません',
     aiFailed: 'AIの応答を取得できませんでした',
     emptyText: '分析するテキストが空です。',
     noReceiptImg: 'レシート画像が送信されていません。',
     noNoteImg: 'ノート写真が送信されていません。',
-    noSnapshot: '監査用のシステムデータがありません。',
+    noSnapshot: '分析用のシステムデータがありません。',
     noGoalTitle: '目標タイトルが指定されていません。',
     noPlannerData: 'プランナーデータがありません。',
     noFinanceData: '財務データがありません。',
     noDayData: '日のまとめ用データがありません。',
+    noPrompt: '質問が空です。',
   },
   zh: {
-    missingKey: '尚未配置 GEMINI_API_KEY。请在 Settings → Secrets 中添加。',
-    missingFirebaseProject: '服务器未配置用于验证 Firebase 登录的 FIREBASE_PROJECT_ID。请在 Settings → Secrets 或服务器环境变量中添加。',
+    missingKey: '服务器尚未配置 GEMINI_API_KEY。请在服务器环境变量中添加。',
+    missingFirebaseProject: '服务器未配置用于验证 Firebase 登录的 FIREBASE_PROJECT_ID。',
     emptyModel: 'AI 模型返回了空响应。',
-    invalidKey: 'GEMINI_API_KEY 无效或没有访问权限。',
+    invalidKey: '服务器上的 GEMINI_API_KEY 无效或没有访问权限。',
     quotaExceeded: '已超出 API 请求频率限制 (429)，请稍后再试。',
     modelUnavailable: 'AI 模型不可用',
     aiFailed: '获取 AI 响应失败',
     emptyText: '用于分析的文本为空。',
     noReceiptImg: '未提供小票图片。',
     noNoteImg: '未提供笔记照片。',
-    noSnapshot: '未提供用于审计的系统数据。',
+    noSnapshot: '未提供用于分析的系统数据。',
     noGoalTitle: '未填写目标名称。',
     noPlannerData: '未提供规划器数据。',
     noFinanceData: '未提供财务数据。',
     noDayData: '未提供当日总结数据。',
+    noPrompt: '请求内容为空。',
   },
 };
 
-const AI_STYLE_DIRECTIVES: Record<AIStyle, string> = {
-  friendly:
-    'Communication Tone: FRIENDLY. Write warmly, kindly, and encouragingly like a supportive partner who believes in the user.',
-  aggressive:
-    'Communication Tone: AGGRESSIVE. Write sharply, directly, and ruthlessly honest without coddling: push for immediate action and call out excuses cleanly (no profanity).',
-  instructive:
-    'Communication Tone: INSTRUCTIVE / MENTOR. Write like a wise mentor explaining cause-and-effect calmly with practical life and systems lessons.',
-  analytical:
-    'Communication Tone: ANALYTICAL. Write strictly, concisely, and structurally based on facts, figures, percentages, trends, and logic without fluff.',
-  conversational:
-    'Communication Tone: CONVERSATIONAL. Write naturally, lightly, and idiomatically as if chatting casually over coffee without stiff bureaucratese.',
-  gopstop:
-    'Communication Tone: STREET-SMART / BOLD SLANG. Use bold, witty, playful street-smart slang natural to the target language ("bro", sharp humor, straight talk), staying constructive and free of profanity.',
-  director:
-    'Communication Tone: EXECUTIVE DIRECTOR. Write like a strict CEO in a boardroom: crisp, authoritative, structured around KPIs, priorities, ownership, and execution.',
-};
-
-function getStyleDirective(aiStyle?: string, language?: unknown): string {
-  const key = (aiStyle && aiStyle in AI_STYLE_DIRECTIVES ? aiStyle : 'friendly') as AIStyle;
+function getSystemToneInstruction(language?: unknown): string {
   const lang = normalizeLang(language);
   const langLabel = LANG_NAMES[lang];
   return (
-    `CRITICAL LANGUAGE RULE: Write ALL human-readable output text fields (summary, executiveSummary, advice, tips, reason, content, note, noteTitle, transcribedText, highlights, nextDayFocus, details, action, historicalAnalysis, systemProposals, rationale, titles, descriptions, and any newly proposed category name) strictly in ${langLabel}. Keep exact category names from the input lists verbatim when reusing an existing category, and strictly preserve the JSON schema keys, currency codes, and real numbers. ` +
-    `${AI_STYLE_DIRECTIVES[key]}`
+    `CRITICAL LANGUAGE RULE: Write ALL human-readable output text fields strictly in ${langLabel}. ` +
+    `Keep exact category names from the input lists verbatim when reusing an existing category, and strictly preserve JSON schema keys, IDs, currency codes, and real numbers. ` +
+    `COMMUNICATION STYLE: Use a single calm, adult, thoughtful, respectful, and practical analytical tone. ` +
+    `Do NOT use slang, aggressive hype, roleplay personas, empty flattery, or fabricated scores/percentages. ` +
+    `TRUTHFULNESS & GROUNDING: Base every conclusion strictly on the factual user data passed in this request; never invent facts, tasks, notes, or numbers. ` +
+    `When citing the user's personal notes, explicitly include their exact note id and title in citation fields.`
   );
 }
 
-class MissingApiKeyError extends Error {
+class MissingConfigError extends Error {
   statusCode: number;
-  constructor(message: string) {
+  code: string;
+  constructor(message: string, code: string) {
     super(message);
-    this.name = 'MissingApiKeyError';
+    this.name = 'MissingConfigError';
     this.statusCode = 503;
+    this.code = code;
   }
 }
 
 function getAiClient(lang: LangCode = 'uk'): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = cleanEnvValue(process.env.GEMINI_API_KEY);
   if (!apiKey) {
-    throw new MissingApiKeyError(SERVER_ERRORS[lang].missingKey);
+    throw new MissingConfigError(SERVER_ERRORS[lang].missingKey, 'MISSING_GEMINI_API_KEY');
   }
   return new GoogleGenAI({
     apiKey,
@@ -296,27 +340,39 @@ function parseJsonSafe<T>(rawText: string | undefined, lang: LangCode = 'uk'): T
 
 function handleAiError(res: Response, err: unknown, lang: LangCode = 'uk') {
   const dict = SERVER_ERRORS[lang];
-  if (err instanceof MissingApiKeyError) {
-    return res.status(err.statusCode).json({ error: err.message });
+  if (err instanceof MissingConfigError) {
+    return res.status(err.statusCode).json({
+      error: err.message,
+      code: err.code,
+      runtimeTarget: SERVER_ENV,
+    });
   }
   const msg = err instanceof Error ? err.message : String(err);
   if (msg.includes('API_KEY_INVALID') || msg.includes('PERMISSION_DENIED') || msg.includes('403')) {
     return res.status(403).json({
       error: dict.invalidKey,
+      code: 'INVALID_GEMINI_API_KEY',
+      runtimeTarget: SERVER_ENV,
     });
   }
   if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429')) {
     return res.status(429).json({
       error: dict.quotaExceeded,
+      code: 'RATE_LIMIT',
+      runtimeTarget: SERVER_ENV,
     });
   }
   if (msg.includes('NOT_FOUND') || msg.includes('404')) {
     return res.status(404).json({
       error: `${dict.modelUnavailable}: ${msg}`,
+      code: 'MODEL_UNAVAILABLE',
+      runtimeTarget: SERVER_ENV,
     });
   }
   return res.status(500).json({
     error: `${dict.aiFailed}: ${msg}`,
+    code: 'AI_INTERNAL_ERROR',
+    runtimeTarget: SERVER_ENV,
   });
 }
 
@@ -356,7 +412,7 @@ async function isEmailAllowed(email: string, idToken: string): Promise<boolean> 
 
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
 const RATE_WINDOW_MS = 60_000;
-const RATE_MAX_REQUESTS = Math.max(5, Number(process.env.AI_RATE_LIMIT_PER_MIN) || 30);
+const RATE_MAX_REQUESTS = Math.max(5, Number(cleanEnvValue(process.env.AI_RATE_LIMIT_PER_MIN)) || 30);
 
 function checkRateLimit(key: string): { ok: boolean; retryAfterSec: number } {
   const now = Date.now();
@@ -387,11 +443,13 @@ async function requireAiAuth(req: AuthedRequest, res: Response, next: NextFuncti
   const dict = SERVER_ERRORS[lang];
 
   if (!fbAdminApp) {
-    if (process.env.NODE_ENV !== 'production' || process.env.ALLOW_UNAUTH_LOCAL_DEV === 'true') {
+    if (process.env.NODE_ENV !== 'production' || cleanEnvValue(process.env.ALLOW_UNAUTH_LOCAL_DEV) === 'true') {
       return next();
     }
     return res.status(503).json({
       error: dict.missingFirebaseProject,
+      code: 'MISSING_FIREBASE_PROJECT_ID',
+      runtimeTarget: SERVER_ENV,
     });
   }
 
@@ -399,24 +457,28 @@ async function requireAiAuth(req: AuthedRequest, res: Response, next: NextFuncti
   const match = authHeader.match(/^Bearer\s+(.+)$/i);
   const idToken = match?.[1]?.trim();
   if (!idToken) {
-    return res.status(401).json({ error: 'Authentication required' });
+    return res.status(401).json({
+      error: 'Authentication required',
+      code: 'AUTH_REQUIRED',
+      runtimeTarget: SERVER_ENV,
+    });
   }
 
   try {
     const decoded = await getAdminAuth(fbAdminApp).verifyIdToken(idToken);
     const email = (decoded.email || '').trim().toLowerCase();
     if (!email || !decoded.email_verified) {
-      return res.status(403).json({ error: 'Verified email required' });
+      return res.status(403).json({ error: 'Verified email required', code: 'EMAIL_NOT_VERIFIED', runtimeTarget: SERVER_ENV });
     }
     const allowed = await isEmailAllowed(email, idToken);
     if (!allowed) {
-      return res.status(403).json({ error: 'Account is not in allowed list' });
+      return res.status(403).json({ error: 'Account is not in allowed list', code: 'EMAIL_NOT_ALLOWED', runtimeTarget: SERVER_ENV });
     }
     req.authUid = decoded.uid;
     req.authEmail = email;
     return next();
   } catch {
-    return res.status(401).json({ error: 'Invalid or expired authentication token' });
+    return res.status(401).json({ error: 'Invalid or expired authentication token', code: 'INVALID_AUTH_TOKEN', runtimeTarget: SERVER_ENV });
   }
 }
 
@@ -426,7 +488,7 @@ function aiRateLimiter(req: AuthedRequest, res: Response, next: NextFunction) {
   const result = checkRateLimit(key);
   if (!result.ok) {
     res.setHeader('Retry-After', String(result.retryAfterSec));
-    return res.status(429).json({ error: SERVER_ERRORS[lang].quotaExceeded });
+    return res.status(429).json({ error: SERVER_ERRORS[lang].quotaExceeded, code: 'RATE_LIMIT', runtimeTarget: SERVER_ENV });
   }
   return next();
 }
@@ -461,7 +523,7 @@ async function createApp() {
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '5mb' }));
 
-  const allowedOrigins = (process.env.ALLOWED_ORIGINS || '')
+  const allowedOrigins = (cleanEnvValue(process.env.ALLOWED_ORIGINS) || '')
     .split(',')
     .map(o => {
       const trimmed = o.trim().replace(/\/+$/, '');
@@ -503,9 +565,13 @@ async function createApp() {
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({
       ok: true,
-      aiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      aiConfigured: Boolean(cleanEnvValue(process.env.GEMINI_API_KEY)),
       authEnforced: Boolean(fbAdminApp),
+      firebaseProjectResolved: Boolean(FIREBASE_PROJECT_ID),
+      projectIdSource: FIREBASE_PROJECT_ID_SOURCE,
+      runtimeTarget: SERVER_ENV,
       primaryModel: PRIMARY_MODEL,
+      corsConfigured: allowedOrigins.length > 0,
     });
   });
 
@@ -515,13 +581,13 @@ async function createApp() {
   app.post('/api/ai/parse', async (req: Request, res: Response) => {
     const lang = normalizeLang(req.body?.language);
     try {
-      const { text, expenseCats = [], incomeCats = [], todayStr, notesContext = [], aiStyle } = req.body as {
+      const { text, expenseCats = [], incomeCats = [], todayStr, notesContext = [], evolutionStage = 'organizer' } = req.body as {
         text?: string;
         expenseCats?: string[];
         incomeCats?: string[];
         todayStr?: string;
-        notesContext?: { date: string; title: string; content: string }[];
-        aiStyle?: string;
+        notesContext?: { id?: number; date?: string; title: string; content: string }[];
+        evolutionStage?: string;
         language?: string;
       };
 
@@ -532,35 +598,46 @@ async function createApp() {
       const ai = getAiClient(lang);
       const dateRef = todayStr || new Date().toISOString().slice(0, 10);
       const notesHint = notesContext.length
-        ? ` Recent user notes for context: ${JSON.stringify(notesContext.slice(0, 5))}.`
+        ? ` User notes permitted for context: ${JSON.stringify(notesContext.slice(0, 8))}.`
         : '';
 
       const response = await generateWithFallback(ai, {
         contents: text.trim(),
         config: {
           systemInstruction:
-            `${getStyleDirective(aiStyle, lang)} ` +
-            `You are the NEXOS personal strategic planner assistant. Today's date: ${dateRef}. ` +
-            `Parse the user's free-form input into structured items: tasks, calendar events, financial transactions (income/expense), habits, strategic goals with steps, and personal notes. ` +
+            `${getSystemToneInstruction(lang)} ` +
+            `You are the NEXOS personal assistant (current user evolution stage: ${evolutionStage}). Today's date: ${dateRef}. ` +
+            `Parse the user's free-form input into draft items for the user to review and confirm before saving: tasks, calendar events, financial transactions, habits, goals, and notes. ` +
             `Existing expense categories: [${expenseCats.join(', ') || 'Uncategorized'}]. ` +
             `Existing income categories: [${incomeCats.join(', ') || 'Other income'}]. ` +
-            `For each transaction: if an existing category fits, reuse its exact name from the list above and set isNewCategory=false; if no existing category fits, invent a concise appropriate category name in ${LANG_NAMES[lang]}, set isNewCategory=true, pick a categoryEmoji, and suggest a reasonable monthly limit in UAH (suggestedCategoryLimit, 0 for income). ` +
-            `If multiple purchased items are mentioned, list them in items[]. Currency must be UAH, USD, EUR, PLN, or GBP (default UAH). ` +
-            `If no date is mentioned, use ${dateRef}. Return only relevant items and leave empty arrays [].${notesHint}`,
+            `For each transaction: if an existing category fits, reuse its exact name and set isNewCategory=false; otherwise propose a concise category in ${LANG_NAMES[lang]}, set isNewCategory=true, pick a categoryEmoji, and suggest a monthly limit in UAH (0 for income). ` +
+            `If the user did not specify a date for a task, leave date as an empty string "" so it enters Inbox cleanly instead of polluting Today. ` +
+            `Return empty arrays [] for unused item types.${notesHint}`,
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
             properties: {
-              summary: { type: Type.STRING, description: `Short summary of parsed items in ${LANG_NAMES[lang]}` },
+              summary: { type: Type.STRING, description: `Short calm summary of parsed drafts in ${LANG_NAMES[lang]}` },
+              citedNotes: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    id: { type: Type.INTEGER },
+                    title: { type: Type.STRING },
+                  },
+                  required: ['title'],
+                },
+              },
               tasks: {
                 type: Type.ARRAY,
                 items: {
                   type: Type.OBJECT,
                   properties: {
                     title: { type: Type.STRING },
-                    date: { type: Type.STRING, description: 'Дата у форматі YYYY-MM-DD' },
-                    time: { type: Type.STRING, description: 'Час у форматі HH:MM або порожній рядок' },
-                    duration: { type: Type.INTEGER, description: 'Тривалість у хвилинах (15..240)' },
+                    date: { type: Type.STRING, description: 'YYYY-MM-DD or empty string for Inbox' },
+                    time: { type: Type.STRING, description: 'HH:MM or empty string' },
+                    duration: { type: Type.INTEGER, description: 'Duration in minutes (15..240)' },
                     priority: { type: Type.STRING, enum: ['High', 'Medium', 'Low'] },
                     desc: { type: Type.STRING },
                   },
@@ -573,9 +650,9 @@ async function createApp() {
                   type: Type.OBJECT,
                   properties: {
                     title: { type: Type.STRING },
-                    date: { type: Type.STRING, description: 'Дата YYYY-MM-DD' },
-                    time: { type: Type.STRING, description: 'Початок HH:MM' },
-                    endTime: { type: Type.STRING, description: 'Кінець HH:MM або порожній рядок' },
+                    date: { type: Type.STRING, description: 'YYYY-MM-DD' },
+                    time: { type: Type.STRING, description: 'HH:MM' },
+                    endTime: { type: Type.STRING, description: 'HH:MM or empty string' },
                     description: { type: Type.STRING },
                     color: { type: Type.STRING, enum: ['blue', 'emerald', 'amber', 'purple', 'rose'] },
                   },
@@ -588,14 +665,14 @@ async function createApp() {
                   type: Type.OBJECT,
                   properties: {
                     title: { type: Type.STRING },
-                    amount: { type: Type.NUMBER, description: 'Позитивна сума' },
+                    amount: { type: Type.NUMBER },
                     currency: { type: Type.STRING, enum: ['UAH', 'USD', 'EUR', 'PLN', 'GBP'] },
                     type: { type: Type.STRING, enum: ['income', 'expense'] },
                     category: { type: Type.STRING },
                     isNewCategory: { type: Type.BOOLEAN },
                     categoryEmoji: { type: Type.STRING },
                     suggestedCategoryLimit: { type: Type.NUMBER },
-                    date: { type: Type.STRING, description: 'Дата YYYY-MM-DD' },
+                    date: { type: Type.STRING, description: 'YYYY-MM-DD' },
                     items: {
                       type: Type.ARRAY,
                       items: {
@@ -618,7 +695,7 @@ async function createApp() {
                   type: Type.OBJECT,
                   properties: {
                     name: { type: Type.STRING },
-                    icon: { type: Type.STRING, description: 'Один відповідний emoji' },
+                    icon: { type: Type.STRING },
                   },
                   required: ['name', 'icon'],
                 },
@@ -629,14 +706,14 @@ async function createApp() {
                   type: Type.OBJECT,
                   properties: {
                     title: { type: Type.STRING },
-                    deadline: { type: Type.STRING, description: 'Місяць у форматі YYYY-MM або порожній рядок' },
+                    deadline: { type: Type.STRING },
                     steps: {
                       type: Type.ARRAY,
                       items: {
                         type: Type.OBJECT,
                         properties: {
                           title: { type: Type.STRING },
-                          deadline: { type: Type.STRING, description: 'YYYY-MM-DD або порожній рядок' },
+                          deadline: { type: Type.STRING },
                           comment: { type: Type.STRING },
                         },
                         required: ['title'],
@@ -670,16 +747,15 @@ async function createApp() {
     }
   });
 
-  // 2. Сканер чеків по фото (деталізований + пропозиція нової категорії)
+  // 2. Сканер чеків по фото
   app.post('/api/ai/receipt', async (req: Request, res: Response) => {
     const lang = normalizeLang(req.body?.language);
     try {
-      const { base64Data, mimeType, expenseCats = [], todayStr, aiStyle } = req.body as {
+      const { base64Data, mimeType, expenseCats = [], todayStr } = req.body as {
         base64Data?: string;
         mimeType?: string;
         expenseCats?: string[];
         todayStr?: string;
-        aiStyle?: string;
         language?: string;
       };
 
@@ -694,7 +770,7 @@ async function createApp() {
         `Analyze this photo of a receipt, bill, or shopping list. Today's date: ${dateRef}. ` +
         `Extract the merchant name, date (YYYY-MM-DD, fallback ${dateRef}), currency (UAH, USD, EUR, PLN, or GBP — default UAH), total amount, and ALL line items with quantity and price in items[]. ` +
         `Match against existing expense categories: [${expenseCats.join(', ') || 'Uncategorized'}]. ` +
-        `If none fits well, propose a new concise category in ${LANG_NAMES[lang]}, set isNewCategory=true, pick a categoryEmoji, and suggest a monthly limit (suggestedCategoryLimit). If an existing category fits, return its exact name from the list above and isNewCategory=false. ` +
+        `If none fits well, propose a concise category in ${LANG_NAMES[lang]}, set isNewCategory=true, pick a categoryEmoji, and suggest a monthly limit (suggestedCategoryLimit). ` +
         `All text descriptions, title, note, and any new category name MUST be written in ${LANG_NAMES[lang]}.`;
 
       const response = await generateWithFallback(ai, {
@@ -705,20 +781,20 @@ async function createApp() {
           ],
         },
         config: {
-          systemInstruction: getStyleDirective(aiStyle, lang),
+          systemInstruction: getSystemToneInstruction(lang),
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
             properties: {
-              merchant: { type: Type.STRING, description: 'Store, cafe, or service name' },
-              title: { type: Type.STRING, description: `Short clear expense title in ${LANG_NAMES[lang]}` },
-              totalAmount: { type: Type.NUMBER, description: 'Total amount paid as a number' },
+              merchant: { type: Type.STRING },
+              title: { type: Type.STRING },
+              totalAmount: { type: Type.NUMBER },
               currency: { type: Type.STRING, enum: ['UAH', 'USD', 'EUR', 'PLN', 'GBP'] },
-              date: { type: Type.STRING, description: 'Receipt date YYYY-MM-DD (fallback today)' },
-              category: { type: Type.STRING, description: 'Category name (existing exact or newly proposed)' },
-              isNewCategory: { type: Type.BOOLEAN, description: 'true if no existing category matched' },
-              categoryEmoji: { type: Type.STRING, description: 'Emoji for the new category' },
-              suggestedCategoryLimit: { type: Type.NUMBER, description: 'Suggested monthly limit in UAH' },
+              date: { type: Type.STRING },
+              category: { type: Type.STRING },
+              isNewCategory: { type: Type.BOOLEAN },
+              categoryEmoji: { type: Type.STRING },
+              suggestedCategoryLimit: { type: Type.NUMBER },
               items: {
                 type: Type.ARRAY,
                 items: {
@@ -731,7 +807,7 @@ async function createApp() {
                   required: ['name', 'price'],
                 },
               },
-              note: { type: Type.STRING, description: `Short recognition note in ${LANG_NAMES[lang]}` },
+              note: { type: Type.STRING },
             },
             required: ['merchant', 'title', 'totalAmount', 'currency', 'date', 'category', 'isNewCategory', 'items', 'note'],
           },
@@ -744,17 +820,16 @@ async function createApp() {
     }
   });
 
-  // 3. Сканер особистих нотаток із блокнота / записника по фото
+  // 3. Сканер особистих нотаток із блокнота по фото
   app.post('/api/ai/note-photo', async (req: Request, res: Response) => {
     const lang = normalizeLang(req.body?.language);
     try {
-      const { base64Data, mimeType, expenseCats = [], incomeCats = [], todayStr, aiStyle } = req.body as {
+      const { base64Data, mimeType, expenseCats = [], incomeCats = [], todayStr } = req.body as {
         base64Data?: string;
         mimeType?: string;
         expenseCats?: string[];
         incomeCats?: string[];
         todayStr?: string;
-        aiStyle?: string;
         language?: string;
       };
 
@@ -766,11 +841,11 @@ async function createApp() {
       const dateRef = todayStr || new Date().toISOString().slice(0, 10);
 
       const prompt =
-        `You are the NEXOS personal planner assistant. This photo shows a personal note from a notebook, journal, sheet, or board. Today's date: ${dateRef}. ` +
+        `You are the NEXOS personal assistant. This photo shows a personal note from a notebook, journal, sheet, or board. Today's date: ${dateRef}. ` +
         `1) Accurately transcribe the text into transcribedText and write a concise noteTitle and summary in ${LANG_NAMES[lang]}. ` +
-        `2) Extract concrete actionable items if present: tasks, calendar events, financial transactions, habits, and strategic goals. ` +
+        `2) Extract concrete draft items if present: tasks (leave date empty "" if unspecified so it goes to Inbox), calendar events, financial transactions, habits, and goals. ` +
         `For financial items, match against expense categories [${expenseCats.join(', ')}] and income categories [${incomeCats.join(', ')}]; if none fits, propose a new one in ${LANG_NAMES[lang]} and set isNewCategory=true. ` +
-        `Return empty arrays [] for categories with no items. All generated descriptions, summaries, and extracted titles MUST be in ${LANG_NAMES[lang]}.`;
+        `Return empty arrays [] for categories with no items.`;
 
       const response = await generateWithFallback(ai, {
         contents: {
@@ -780,7 +855,7 @@ async function createApp() {
           ],
         },
         config: {
-          systemInstruction: getStyleDirective(aiStyle, lang),
+          systemInstruction: getSystemToneInstruction(lang),
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -788,7 +863,7 @@ async function createApp() {
               summary: { type: Type.STRING },
               noteTitle: { type: Type.STRING },
               transcribedText: { type: Type.STRING },
-              date: { type: Type.STRING, description: 'Дата з нотатки YYYY-MM-DD або сьогоднішня' },
+              date: { type: Type.STRING },
               tasks: {
                 type: Type.ARRAY,
                 items: {
@@ -883,11 +958,11 @@ async function createApp() {
     }
   });
 
-  // 4. Повний ШІ-аудит та аналітика системи (з урахуванням нотаток і Pomodoro)
+  // 4. Глибокий AI-аналіз системи (без штучних оцінок успішності чи HealthScore)
   app.post('/api/ai/audit', async (req: Request, res: Response) => {
     const lang = normalizeLang(req.body?.language);
     try {
-      const { summary, aiStyle } = req.body as { summary?: unknown; aiStyle?: string; language?: string };
+      const { summary } = req.body as { summary?: unknown; language?: string };
       if (!summary) {
         return res.status(400).json({ error: SERVER_ERRORS[lang].noSnapshot });
       }
@@ -898,24 +973,23 @@ async function createApp() {
         contents: JSON.stringify(summary),
         config: {
           systemInstruction:
-            `${getStyleDirective(aiStyle, lang)} ` +
-            'You are a senior personal productivity and finance analyst in NEXOS. ' +
-            'Analyze the user metrics including historicalComparison, daily summary notes, notebook notes, Pomodoro focus logs, multi-currency accounts, projectUnitEconomics (Goal -> Tasks -> Focus Hours -> Net Money -> UAH/hour), fopSummary (Ukrainian FOP tax group, annual limit %, tax reserve due, net cash after taxes when enabled), and strategic goals. ' +
-            'Provide: (1) healthScore and executiveSummary, (2) criticalPoints, (3) budgetOptimizations, (4) planningImprovements, (5) actionPlan7Days, (6) deep historicalAnalysis comparing current vs previous period, (7) practical systemProposals, and (8) strategicDirections with horizon, rationale, and actions. ' +
-            `Base every insight strictly on provided numbers without inventing figures. Write all response text in ${LANG_NAMES[lang]}.`,
+            `${getSystemToneInstruction(lang)} ` +
+            'You are a thoughtful personal systems and resource analyst inside NEXOS Evolution. ' +
+            'Only analyze the categories actually provided in the user snapshot (do not fabricate missing areas if the user restricted AI privacy access). ' +
+            'Do NOT output an artificial life score, healthScore, or arbitrary human success rating. ' +
+            'Provide practical observations anchored strictly in provided data: (1) executiveSummary, (2) criticalPoints (real signals of overdue work, schedule overload, habit drop, or budget variance), (3) budgetOptimizations if financial data is present, (4) planningImprovements, (5) actionPlan7Days, (6) historicalAnalysis comparing periods, (7) systemProposals, (8) strategicDirections, (9) crossAreaInsights (connections across life areas, resources, and unfinished ideas), and (10) citedNotes whenever personal notes informed a point.',
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
             properties: {
-              healthScore: { type: Type.INTEGER, description: 'Overall system health index 0-100' },
-              executiveSummary: { type: Type.STRING, description: `Executive summary (3-4 sentences) in ${LANG_NAMES[lang]}` },
+              executiveSummary: { type: Type.STRING, description: `Executive overview (3-4 calm factual sentences) in ${LANG_NAMES[lang]}` },
               criticalPoints: {
                 type: Type.ARRAY,
                 items: {
                   type: Type.OBJECT,
                   properties: {
                     title: { type: Type.STRING },
-                    area: { type: Type.STRING, enum: ['finance', 'tasks', 'habits', 'strategy'] },
+                    area: { type: Type.STRING, enum: ['finance', 'tasks', 'habits', 'strategy', 'notes'] },
                     severity: { type: Type.STRING, enum: ['critical', 'warning', 'info'] },
                     details: { type: Type.STRING },
                     action: { type: Type.STRING },
@@ -958,12 +1032,25 @@ async function createApp() {
               historicalAnalysis: {
                 type: Type.ARRAY,
                 items: { type: Type.STRING },
-                description: '3-5 висновків про динаміку порівняно з минулим періодом (фінанси, звички, задачі)',
               },
               systemProposals: {
                 type: Type.ARRAY,
                 items: { type: Type.STRING },
-                description: '3-5 практичних пропозицій щодо перебудови процесів, категорій чи звичок',
+              },
+              crossAreaInsights: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+              citedNotes: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    id: { type: Type.INTEGER },
+                    title: { type: Type.STRING },
+                  },
+                  required: ['title'],
+                },
               },
               strategicDirections: {
                 type: Type.ARRAY,
@@ -971,7 +1058,7 @@ async function createApp() {
                   type: Type.OBJECT,
                   properties: {
                     title: { type: Type.STRING },
-                    horizon: { type: Type.STRING, description: 'Наприклад: 1 місяць, Квартал, Пів року' },
+                    horizon: { type: Type.STRING },
                     rationale: { type: Type.STRING },
                     actions: {
                       type: Type.ARRAY,
@@ -990,14 +1077,13 @@ async function createApp() {
                     description: { type: Type.STRING },
                     priority: { type: Type.STRING, enum: ['high', 'medium', 'low'] },
                     type: { type: Type.STRING, enum: ['productivity', 'finance', 'health', 'strategy'] },
-                    actionPath: { type: Type.STRING, enum: ['/', '/planner', '/finance', '/strategy', '/analytics'] },
+                    actionPath: { type: Type.STRING, enum: ['/', '/planner', '/notes', '/finance', '/strategy', '/analytics'] },
                   },
                   required: ['title', 'description', 'priority', 'type', 'actionPath'],
                 },
               },
             },
             required: [
-              'healthScore',
               'executiveSummary',
               'criticalPoints',
               'budgetOptimizations',
@@ -1022,19 +1108,20 @@ async function createApp() {
     }
   });
 
-  // 5. Стратегія через ШІ: підходи, плани кроків/задач та автоприв'язка до звичок і фінансів
+  // 5. Декомпозиція цілі через AI (повертає чернетки для погодження користувачем)
   app.post('/api/ai/strategy', async (req: Request, res: Response) => {
     const lang = normalizeLang(req.body?.language);
     try {
-      const { goalTitle, deadline, vision, existingSteps = [], existingHabits = [], notesContext = [], todayStr, aiStyle } = req.body as {
+      const { goalTitle, desiredResult, lifeArea, deadline, vision, existingSteps = [], existingHabits = [], notesContext = [], todayStr } = req.body as {
         goalTitle?: string;
+        desiredResult?: string;
+        lifeArea?: string;
         deadline?: string;
         vision?: string;
         existingSteps?: string[];
         existingHabits?: string[];
-        notesContext?: { date: string; title: string; content: string }[];
+        notesContext?: { id?: number; date?: string; title: string; content: string }[];
         todayStr?: string;
-        aiStyle?: string;
         language?: string;
       };
 
@@ -1046,23 +1133,24 @@ async function createApp() {
       const dateRef = todayStr || new Date().toISOString().slice(0, 10);
 
       const prompt =
-        `Today: ${dateRef}. Strategic goal: "${goalTitle}". ` +
+        `Today: ${dateRef}. Life area: "${lifeArea || 'Personal'}". Goal: "${goalTitle}". Desired result: "${desiredResult || 'not specified'}". ` +
         `Deadline: ${deadline || 'not set'}. User vision: "${vision || 'not set'}". ` +
         `Existing steps: [${existingSteps.join('; ') || 'none'}]. ` +
         `Existing user habits: [${existingHabits.join(', ') || 'none'}]. ` +
-        `Recent day notes/summaries: ${notesContext.length ? JSON.stringify(notesContext.slice(0, 4)) : 'none'}. ` +
-        `Propose 3 distinct strategic approaches to achieve this goal (e.g., Intensive Sprint, Balanced Rhythm, Steady Sustainable), each containing: approach name, brief summary, pace, 3-4 concrete steps (no duplicates), 3-4 actionable planner tasks, 1 supportive suggestedHabit, and if relevant 1 suggestedFinanceGoal (target in UAH if financial, else target=0). ` +
-        `Also populate top-level steps and tasks from the best recommended approach. Write ALL generated text strictly in ${LANG_NAMES[lang]}.`;
+        `Recent notes permitted for context: ${notesContext.length ? JSON.stringify(notesContext.slice(0, 5)) : 'none'}. ` +
+        `Propose 3 distinct strategic approaches (Intensive Sprint, Balanced Rhythm, Steady Sustainable), each containing: approach name, pace, brief summary, 3-4 concrete steps, 3-4 actionable draft tasks (leave date="" unless a specific milestone date is truly helpful, so tasks don't clutter Today automatically), 1 optional supportive suggestedHabit, and 1 optional suggestedFinanceGoal (target=0 if non-financial). ` +
+        `Also suggest a clear immediate nextAction sentence.`;
 
       const response = await generateWithFallback(ai, {
         contents: prompt,
         config: {
-          systemInstruction: getStyleDirective(aiStyle, lang),
+          systemInstruction: getSystemToneInstruction(lang),
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
             properties: {
-              advice: { type: Type.STRING, description: 'Коротка стратегічна порада щодо вибору підходу' },
+              advice: { type: Type.STRING },
+              nextAction: { type: Type.STRING },
               approaches: {
                 type: Type.ARRAY,
                 items: {
@@ -1077,7 +1165,7 @@ async function createApp() {
                         type: Type.OBJECT,
                         properties: {
                           title: { type: Type.STRING },
-                          deadline: { type: Type.STRING, description: 'YYYY-MM-DD' },
+                          deadline: { type: Type.STRING },
                           comment: { type: Type.STRING },
                         },
                         required: ['title', 'deadline', 'comment'],
@@ -1089,8 +1177,8 @@ async function createApp() {
                         type: Type.OBJECT,
                         properties: {
                           title: { type: Type.STRING },
-                          date: { type: Type.STRING, description: 'YYYY-MM-DD' },
-                          time: { type: Type.STRING, description: 'HH:MM' },
+                          date: { type: Type.STRING },
+                          time: { type: Type.STRING },
                           duration: { type: Type.INTEGER },
                           priority: { type: Type.STRING, enum: ['High', 'Medium', 'Low'] },
                           desc: { type: Type.STRING },
@@ -1126,7 +1214,7 @@ async function createApp() {
                   type: Type.OBJECT,
                   properties: {
                     title: { type: Type.STRING },
-                    deadline: { type: Type.STRING, description: 'Дата YYYY-MM-DD' },
+                    deadline: { type: Type.STRING },
                     comment: { type: Type.STRING },
                   },
                   required: ['title', 'deadline', 'comment'],
@@ -1138,8 +1226,8 @@ async function createApp() {
                   type: Type.OBJECT,
                   properties: {
                     title: { type: Type.STRING },
-                    date: { type: Type.STRING, description: 'Дата YYYY-MM-DD' },
-                    time: { type: Type.STRING, description: 'Час HH:MM' },
+                    date: { type: Type.STRING },
+                    time: { type: Type.STRING },
                     duration: { type: Type.INTEGER },
                     priority: { type: Type.STRING, enum: ['High', 'Medium', 'Low'] },
                     desc: { type: Type.STRING },
@@ -1159,14 +1247,13 @@ async function createApp() {
     }
   });
 
-  // 6. Оптимізація розкладу дня в Планері (враховує нотатки та підсумки попередніх днів)
+  // 6. Оптимізація розкладу дня в Планері
   app.post('/api/ai/planner', async (req: Request, res: Response) => {
     const lang = normalizeLang(req.body?.language);
     try {
-      const { dateStr, payload, aiStyle } = req.body as {
+      const { dateStr, payload } = req.body as {
         dateStr?: string;
         payload?: unknown;
-        aiStyle?: string;
         language?: string;
       };
 
@@ -1178,10 +1265,10 @@ async function createApp() {
 
       const response = await generateWithFallback(ai, {
         contents:
-          `Analyze the schedule for ${dateStr} considering active goals and recent user notes/day summaries. Identify overload risks, open slots, and suggest concrete advice, tasks, and focus event blocks strictly in ${LANG_NAMES[lang]}:\n` +
+          `Analyze the schedule for ${dateStr}. Explain priority choices clearly, identify real minute/hour overload or free slots, and suggest optional tasks/event blocks for user review (never assume automatic changes):\n` +
           JSON.stringify(payload),
         config: {
-          systemInstruction: getStyleDirective(aiStyle, lang),
+          systemInstruction: getSystemToneInstruction(lang),
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -1235,7 +1322,7 @@ async function createApp() {
   app.post('/api/ai/finance', async (req: Request, res: Response) => {
     const lang = normalizeLang(req.body?.language);
     try {
-      const { params, aiStyle } = req.body as { params?: unknown; aiStyle?: string; language?: string };
+      const { params } = req.body as { params?: unknown; language?: string };
       if (!params) {
         return res.status(400).json({ error: SERVER_ERRORS[lang].noFinanceData });
       }
@@ -1244,10 +1331,10 @@ async function createApp() {
 
       const response = await generateWithFallback(ai, {
         contents:
-          `Analyze the user's finances (including cards, cash, currencies, categories, and if present fopSummary with Ukrainian FOP group tax reserve & annual limit usage). Suggest spending plan improvements, tax/cash reserves, and exact updated monthly limits for expense categories (use the exact categoryId from the input data). Write all explanations, summary, tips, and reasons in ${LANG_NAMES[lang]}:\n` +
+          `Analyze the user's finances based strictly on provided categories, accounts, savings, and optional fopSummary. Propose practical budget adjustments (use exact categoryId from input):\n` +
           JSON.stringify(params),
         config: {
-          systemInstruction: getStyleDirective(aiStyle, lang),
+          systemInstruction: getSystemToneInstruction(lang),
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -1283,14 +1370,13 @@ async function createApp() {
     }
   });
 
-  // 8. Автоматичні нотатки та підсумки результатів дня через ШІ
+  // 8. Підсумки результатів дня через AI
   app.post('/api/ai/day-summary', async (req: Request, res: Response) => {
     const lang = normalizeLang(req.body?.language);
     try {
-      const { dateStr, daySnapshot, aiStyle } = req.body as {
+      const { dateStr, daySnapshot } = req.body as {
         dateStr?: string;
         daySnapshot?: unknown;
-        aiStyle?: string;
         language?: string;
       };
 
@@ -1302,29 +1388,150 @@ async function createApp() {
 
       const response = await generateWithFallback(ai, {
         contents:
-          `Summarize the day's results for ${dateStr} based strictly on real user data (tasks, Pomodoro focus sessions, habits, expenses/income, events, notes). Do not invent facts. Write a clear, actionable daily summary note in ${LANG_NAMES[lang]}:\n` +
+          `Summarize the day's results for ${dateStr} based strictly on real user data provided below. Do not invent facts:\n` +
           JSON.stringify(daySnapshot),
         config: {
-          systemInstruction: getStyleDirective(aiStyle, lang),
+          systemInstruction: getSystemToneInstruction(lang),
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
             properties: {
-              title: { type: Type.STRING, description: `Day summary title in ${LANG_NAMES[lang]}` },
-              mood: { type: Type.STRING, description: `One matching emoji and 1-2 mood/outcome words in ${LANG_NAMES[lang]}` },
-              content: { type: Type.STRING, description: `Cohesive daily summary (3-5 sentences) in ${LANG_NAMES[lang]}` },
+              title: { type: Type.STRING },
+              mood: { type: Type.STRING },
+              content: { type: Type.STRING },
               highlights: {
                 type: Type.ARRAY,
                 items: { type: Type.STRING },
-                description: `3-5 key results or observations in ${LANG_NAMES[lang]}`,
               },
               nextDayFocus: {
                 type: Type.ARRAY,
                 items: { type: Type.STRING },
-                description: `2-3 priority steps for tomorrow in ${LANG_NAMES[lang]}`,
               },
             },
             required: ['title', 'mood', 'content', 'highlights', 'nextDayFocus'],
+          },
+        },
+      });
+
+      return res.json(parseJsonSafe(response.text, lang));
+    } catch (err) {
+      return handleAiError(res, err, lang);
+    }
+  });
+
+  // 9. Контекстний AI-помічник та пошук по базі знань (з цитуванням джерел і чернетками дій для підтвердження)
+  app.post('/api/ai/assistant', async (req: Request, res: Response) => {
+    const lang = normalizeLang(req.body?.language);
+    try {
+      const { prompt, evolutionStage = 'organizer', context } = req.body as {
+        prompt?: string;
+        evolutionStage?: string;
+        context?: unknown;
+        language?: string;
+      };
+
+      if (!prompt || typeof prompt !== 'string' || !prompt.trim()) {
+        return res.status(400).json({ error: SERVER_ERRORS[lang].noPrompt });
+      }
+
+      const ai = getAiClient(lang);
+
+      const response = await generateWithFallback(ai, {
+        contents:
+          `User question/request: "${prompt.trim()}"\n` +
+          `Current evolution stage: ${evolutionStage}\n` +
+          `Permitted user context (respect privacy scopes strictly — only what is here):\n` +
+          JSON.stringify(context || {}),
+        config: {
+          systemInstruction:
+            `${getSystemToneInstruction(lang)} ` +
+            `You are the NEXOS contextual assistant. Help the user organize their day, structure notes, prioritize work, spot unfinished ideas, or analyze permitted data according to their evolution stage (${evolutionStage}). ` +
+            `If the answer draws from notes in context.knowledgeNotes or context.dayNotes, cite each note's exact numeric id and title in citedNotes[]. ` +
+            `If proposing new tasks, calendar events, notes, or goals, put them inside proposedTasks / proposedEvents / proposedNotes / proposedGoals for user confirmation — never assume they are already saved. Keep proposed actions empty [] if the user is just asking a question.`,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              answer: { type: Type.STRING },
+              citedNotes: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    id: { type: Type.INTEGER },
+                    title: { type: Type.STRING },
+                    excerpt: { type: Type.STRING },
+                  },
+                  required: ['id', 'title'],
+                },
+              },
+              proposedTasks: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    date: { type: Type.STRING },
+                    time: { type: Type.STRING },
+                    duration: { type: Type.INTEGER },
+                    priority: { type: Type.STRING, enum: ['High', 'Medium', 'Low'] },
+                    desc: { type: Type.STRING },
+                  },
+                  required: ['title', 'date', 'priority', 'desc'],
+                },
+              },
+              proposedEvents: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    date: { type: Type.STRING },
+                    time: { type: Type.STRING },
+                    endTime: { type: Type.STRING },
+                    description: { type: Type.STRING },
+                    color: { type: Type.STRING, enum: ['blue', 'emerald', 'amber', 'purple', 'rose'] },
+                  },
+                  required: ['title', 'date', 'time', 'description', 'color'],
+                },
+              },
+              proposedNotes: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    content: { type: Type.STRING },
+                    date: { type: Type.STRING },
+                  },
+                  required: ['title', 'content', 'date'],
+                },
+              },
+              proposedGoals: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    deadline: { type: Type.STRING },
+                    steps: {
+                      type: Type.ARRAY,
+                      items: {
+                        type: Type.OBJECT,
+                        properties: {
+                          title: { type: Type.STRING },
+                          deadline: { type: Type.STRING },
+                          comment: { type: Type.STRING },
+                        },
+                        required: ['title'],
+                      },
+                    },
+                  },
+                  required: ['title', 'deadline', 'steps'],
+                },
+              },
+            },
+            required: ['answer', 'citedNotes', 'proposedTasks', 'proposedEvents', 'proposedNotes', 'proposedGoals'],
           },
         },
       });
@@ -1358,11 +1565,22 @@ async function createApp() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`NEXOS server listening on http://0.0.0.0:${PORT}`);
+    console.log(
+      `NEXOS server listening on http://0.0.0.0:${PORT} (env=${SERVER_ENV}, firebaseProject=${FIREBASE_PROJECT_ID || 'unset'} via ${FIREBASE_PROJECT_ID_SOURCE})`
+    );
   });
 }
 
-createApp().catch(err => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+// Start server only when executed directly (avoid starting server if imported in Vitest)
+const isDirectExecution =
+  typeof process !== 'undefined' &&
+  Array.isArray(process.argv) &&
+  Boolean(process.argv[1]) &&
+  /server\.(ts|js|mjs)$/i.test(process.argv[1]);
+
+if (isDirectExecution) {
+  createApp().catch(err => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}

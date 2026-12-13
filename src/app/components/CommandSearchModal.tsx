@@ -1,31 +1,36 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
-  Search,
-  Sparkles,
-  CalendarDays,
-  Crosshair,
-  Wallet,
-  LineChart,
-  Settings,
+  ArrowRight,
   Bell,
-  History,
-  Download,
+  CalendarDays,
   CheckCircle2,
   Circle,
-  Target,
+  Compass,
+  Crosshair,
+  Download,
   FileText,
-  ReceiptText,
-  Loader2,
-  ArrowRight,
+  History,
+  Inbox,
   LayoutDashboard,
+  LineChart,
+  Loader2,
+  ReceiptText,
+  Search,
+  Settings,
+  Sparkles,
+  Target,
+  Wallet,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { AiErrorCallout } from './AiErrorCallout';
 import { Modal } from './Modal';
 import { formatMoney, useAppContext } from '../context/AppContext';
 import { useLanguage } from '../i18n/LanguageContext';
 import { parseNaturalLanguageInput } from '../ai/nexosAi';
 import { toDateStr } from '../utils/date';
+import { isModuleVisibleInNav } from '../utils/evolution';
+import { emptyNoteLinks } from '../utils/notes';
 
 interface CommandSearchModalProps {
   isOpen: boolean;
@@ -36,326 +41,395 @@ interface CommandSearchModalProps {
 export function CommandSearchModal({ isOpen, onClose, onOpenAi }: CommandSearchModalProps) {
   const navigate = useNavigate();
   const { t, language } = useLanguage();
+  const isUk = language === 'uk';
   const {
+    evolution,
+    aiPrivacy,
     tasks,
+    notes,
     strategicGoals,
     dayNotes,
     transactions,
+    calendarEvents,
     budgetCategories,
     toggleTask,
     addTask,
     addTransaction,
     addCalendarEvent,
-    addDayNote,
+    addNote,
   } = useAppContext();
 
   const [query, setQuery] = useState('');
   const [aiRunning, setAiRunning] = useState(false);
+  const [aiErr, setAiErr] = useState<unknown>(null);
 
   const q = query.trim().toLowerCase();
 
-  const navTargets = useMemo(
-    () => [
-      { to: '/', label: t('nav.dashboard'), icon: <LayoutDashboard size={15} /> },
-      { to: '/planner', label: t('nav.planner'), icon: <CalendarDays size={15} /> },
-      { to: '/strategy', label: t('nav.strategy'), icon: <Crosshair size={15} /> },
-      { to: '/finance', label: t('nav.finance'), icon: <Wallet size={15} /> },
-      { to: '/analytics', label: t('nav.analytics'), icon: <LineChart size={15} /> },
-      { to: '/notifications', label: t('notif.title'), icon: <Bell size={15} /> },
-      { to: '/history', label: t('history.title'), icon: <History size={15} /> },
-      { to: '/export', label: t('export.docxPageTitle'), icon: <Download size={15} /> },
-      { to: '/settings', label: t('nav.settings'), icon: <Settings size={15} /> },
-    ],
-    [t]
-  );
+  const navTargets = useMemo(() => {
+    const items = [
+      { to: '/', label: t('nav.today'), icon: <LayoutDashboard size={15} />, visible: true },
+      { to: '/planner', label: t('nav.planner'), icon: <CalendarDays size={15} />, visible: true },
+      {
+        to: '/notes',
+        label: t('nav.notes'),
+        icon: <FileText size={15} />,
+        visible: isModuleVisibleInNav(evolution, 'notes'),
+      },
+      {
+        to: '/strategy',
+        label: t('nav.goals'),
+        icon: <Crosshair size={15} />,
+        visible: isModuleVisibleInNav(evolution, 'goals'),
+      },
+      {
+        to: '/finance',
+        label: t('nav.finance'),
+        icon: <Wallet size={15} />,
+        visible: isModuleVisibleInNav(evolution, 'finance'),
+      },
+      { to: '/analytics', label: t('nav.analytics'), icon: <LineChart size={15} />, visible: true },
+      { to: '/evolution', label: t('nav.evolution'), icon: <Compass size={15} />, visible: true },
+      { to: '/notifications', label: t('notif.title'), icon: <Bell size={15} />, visible: true },
+      { to: '/history', label: t('history.title'), icon: <History size={15} />, visible: true },
+      { to: '/export', label: t('export.docxPageTitle'), icon: <Download size={15} />, visible: true },
+      { to: '/settings', label: t('nav.settings'), icon: <Settings size={15} />, visible: true },
+    ];
+    return items.filter(i => i.visible);
+  }, [evolution, t]);
 
   const matchedNav = useMemo(() => {
-    if (!q) return navTargets.slice(0, 5);
+    if (!q) return navTargets.slice(0, 6);
     return navTargets.filter(item => item.label.toLowerCase().includes(q));
   }, [navTargets, q]);
+
+  const matchedNotes = useMemo(() => {
+    if (!q) return [];
+    return notes
+      .filter(
+        n =>
+          !n.isArchived &&
+          (n.title.toLowerCase().includes(q) ||
+            n.content.toLowerCase().includes(q) ||
+            n.tags.some(tg => tg.toLowerCase().includes(q)))
+      )
+      .slice(0, 6);
+  }, [notes, q]);
 
   const matchedTasks = useMemo(() => {
     if (!q) return [];
     return tasks
-      .filter(
-        item =>
-          item.title.toLowerCase().includes(q) ||
-          (item.desc && item.desc.toLowerCase().includes(q)) ||
-          (item.tag && item.tag.toLowerCase().includes(q))
-      )
+      .filter(tk => tk.title.toLowerCase().includes(q) || (tk.desc || '').toLowerCase().includes(q))
       .slice(0, 6);
   }, [tasks, q]);
 
   const matchedGoals = useMemo(() => {
     if (!q) return [];
     return strategicGoals
-      .filter(
-        g =>
-          g.title.toLowerCase().includes(q) ||
-          g.steps.some(s => s.title.toLowerCase().includes(q))
-      )
+      .filter(g => g.title.toLowerCase().includes(q) || (g.desiredResult || '').toLowerCase().includes(q))
       .slice(0, 4);
   }, [strategicGoals, q]);
 
-  const matchedNotes = useMemo(() => {
+  const matchedEvents = useMemo(() => {
     if (!q) return [];
-    return dayNotes
-      .filter(n => n.title.toLowerCase().includes(q) || n.content.toLowerCase().includes(q))
+    return calendarEvents
+      .filter(ev => ev.title.toLowerCase().includes(q) || (ev.description || '').toLowerCase().includes(q))
       .slice(0, 4);
-  }, [dayNotes, q]);
+  }, [calendarEvents, q]);
 
   const matchedTransactions = useMemo(() => {
     if (!q) return [];
     return transactions
-      .filter(
-        tx =>
-          tx.title.toLowerCase().includes(q) ||
-          tx.category.toLowerCase().includes(q) ||
-          (tx.note && tx.note.toLowerCase().includes(q))
-      )
+      .filter(tx => tx.title.toLowerCase().includes(q) || tx.category.toLowerCase().includes(q))
       .slice(0, 5);
   }, [transactions, q]);
 
-  const handleGo = (to: string) => {
-    setQuery('');
-    onClose();
-    navigate(to);
-  };
-
-  const handleRunAiCommand = async () => {
-    const raw = query.trim();
-    if (!raw || aiRunning) return;
+  const handleQuickAiParse = async () => {
+    if (!query.trim()) return;
     setAiRunning(true);
+    setAiErr(null);
     try {
       const todayStr = toDateStr();
-      const parsed = await parseNaturalLanguageInput(raw, budgetCategories, todayStr, dayNotes);
-
-      for (const taskItem of parsed.tasks || []) {
+      const res = await parseNaturalLanguageInput(query.trim(), budgetCategories, todayStr, {
+        dayNotes,
+        knowledgeNotes: notes,
+        evolutionStage: evolution.currentStage,
+        aiPrivacy,
+      });
+      res.tasks.forEach(tk =>
         addTask({
-          title: taskItem.title,
-          date: taskItem.date || todayStr,
-          time: taskItem.time,
-          priority: taskItem.priority || 'Medium',
+          title: tk.title,
           completed: false,
           progress: 0,
-          desc: taskItem.desc || '',
-        });
-      }
-      for (const ev of parsed.events || []) {
+          desc: tk.desc || '',
+          date: tk.date || '',
+          time: tk.time || undefined,
+          duration: tk.duration || 30,
+          priority: tk.priority || 'Medium',
+        })
+      );
+      res.events.forEach(ev =>
         addCalendarEvent({
           title: ev.title,
           date: ev.date || todayStr,
-          time: ev.time || '09:00',
+          time: ev.time || '10:00',
           endTime: ev.endTime,
-          color: ev.color || 'blue',
           description: ev.description || '',
-        });
-      }
-      for (const tx of parsed.transactions || []) {
+          color: ev.color || 'blue',
+        })
+      );
+      res.transactions.forEach(tx =>
         addTransaction({
           title: tx.title,
-          amount: Number(tx.amount) || 0,
-          type: tx.type || 'expense',
-          category: tx.category || 'Інше',
-          currency: tx.currency,
+          amount: tx.amount,
+          type: tx.type,
+          category: tx.category,
+          currency: tx.currency || 'UAH',
           date: tx.date || todayStr,
-        });
-      }
-      for (const note of parsed.notes || []) {
-        addDayNote({
-          date: note.date || todayStr,
-          title: note.title || raw.slice(0, 40),
-          content: note.content,
-          source: 'manual',
-        });
-      }
-
-      toast.success(parsed.summary || t('cmdk.aiAdded'));
+          scope: 'personal',
+        })
+      );
+      (res.notes || []).forEach(nt =>
+        addNote({
+          title: nt.title,
+          content: nt.content || '',
+          category: 'quick',
+          tags: [],
+          links: emptyNoteLinks(),
+          checklist: [],
+          externalLinks: [],
+        })
+      );
+      toast.success(res.summary || (isUk ? 'Додано в систему' : 'Added to NEXOS'));
       setQuery('');
       onClose();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t('aiErr.generic'));
+      setAiErr(err);
     } finally {
       setAiRunning(false);
     }
   };
 
-  const totalMatches =
-    matchedNav.length + matchedTasks.length + matchedGoals.length + matchedNotes.length + matchedTransactions.length;
+  const goTo = (path: string) => {
+    setQuery('');
+    onClose();
+    navigate(path);
+  };
+
+  const hasResults =
+    matchedNav.length +
+      matchedNotes.length +
+      matchedTasks.length +
+      matchedGoals.length +
+      matchedEvents.length +
+      matchedTransactions.length >
+    0;
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={t('cmdk.openBtn')} size="lg">
+    <Modal isOpen={isOpen} onClose={onClose} title={isUk ? 'Пошук і швидкий перехід' : 'Quick Search & Jump'}>
       <div className="space-y-4">
-        <div className="flex items-center gap-2.5 rounded-2xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/20 dark:border-gray-700 dark:bg-gray-800/80">
-          <Search size={17} className="shrink-0 text-gray-400" />
+        <div className="relative">
+          <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             autoFocus
+            type="text"
             value={query}
             onChange={e => setQuery(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === 'Enter' && query.trim() && matchedNav.length === 0 && totalMatches === 0) {
-                void handleRunAiCommand();
-              }
-            }}
-            placeholder={t('cmdk.placeholder')}
-            className="min-w-0 flex-1 bg-transparent text-sm text-gray-900 outline-none placeholder:text-gray-400 dark:text-white"
+            placeholder={
+              isUk
+                ? 'Пошук по задачах, нотатках, цілях або введіть команду...'
+                : 'Search tasks, notes, goals, or enter a quick command...'
+            }
+            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-9 pr-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
           />
-          <kbd className="hidden rounded-lg border border-gray-200 bg-white px-1.5 py-0.5 text-[10px] font-bold text-gray-400 dark:border-gray-700 dark:bg-gray-900 sm:inline-block">
-            ESC
-          </kbd>
         </div>
 
-        {/* Navigation results */}
-        {matchedNav.length > 0 && (
-          <div>
-            <p className="mb-1.5 px-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">{t('cmdk.nav')}</p>
-            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-              {matchedNav.map(item => (
-                <button
-                  key={item.to}
-                  type="button"
-                  onClick={() => handleGo(item.to)}
-                  className="flex items-center gap-2 rounded-xl bg-gray-50 px-3 py-2 text-left text-xs font-semibold text-gray-700 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:bg-gray-800/60 dark:text-gray-200 dark:hover:bg-blue-900/25 dark:hover:text-blue-300"
-                >
-                  <span className="text-gray-400">{item.icon}</span>
-                  <span className="truncate">{item.label}</span>
-                </button>
-              ))}
-            </div>
+        <AiErrorCallout error={aiErr as string | Error | null} onRetry={() => void handleQuickAiParse()} />
+
+        {q && (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-blue-200/70 dark:border-blue-900/50 bg-blue-50/50 dark:bg-blue-950/20 px-3 py-2 text-xs">
+            <span className="text-slate-700 dark:text-slate-300 truncate">
+              {isUk ? `Розібрати «${query.trim()}» через ШІ` : `Parse "${query.trim()}" with AI`}
+            </span>
+            <button
+              type="button"
+              disabled={aiRunning}
+              onClick={() => void handleQuickAiParse()}
+              className="inline-flex items-center gap-1 rounded-lg bg-blue-600 text-white px-2.5 py-1 font-medium shrink-0 disabled:opacity-50"
+            >
+              {aiRunning ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+              <span>{isUk ? 'Створити' : 'Create'}</span>
+            </button>
           </div>
         )}
 
-        {/* Matching tasks */}
-        {matchedTasks.length > 0 && (
-          <div>
-            <p className="mb-1.5 px-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">{t('cmdk.tasks')}</p>
+        <div className="max-h-80 overflow-y-auto space-y-4">
+          {matchedNotes.length > 0 && (
             <div className="space-y-1">
-              {matchedTasks.map(item => (
-                <div
-                  key={item.id}
-                  className="flex items-center gap-2.5 rounded-xl bg-gray-50 px-3 py-2 dark:bg-gray-800/60"
-                >
-                  <button
-                    type="button"
-                    onClick={() => toggleTask(item.id)}
-                    className="shrink-0 text-gray-400 hover:text-emerald-500"
-                  >
-                    {item.completed ? <CheckCircle2 size={16} className="text-emerald-500" /> : <Circle size={16} />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleGo('/planner')}
-                    className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left"
-                  >
-                    <span className={`truncate text-xs font-semibold ${item.completed ? 'line-through text-gray-400' : 'text-gray-800 dark:text-gray-200'}`}>
-                      {item.title}
-                    </span>
-                    {item.date && <span className="shrink-0 text-[10px] text-gray-400">{item.date}</span>}
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Matching strategic goals */}
-        {matchedGoals.length > 0 && (
-          <div>
-            <p className="mb-1.5 px-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">{t('cmdk.goals')}</p>
-            <div className="space-y-1">
-              {matchedGoals.map(g => (
-                <button
-                  key={g.id}
-                  type="button"
-                  onClick={() => handleGo('/strategy')}
-                  className="flex w-full items-center justify-between gap-2 rounded-xl bg-gray-50 px-3 py-2 text-left text-xs font-semibold text-gray-800 hover:bg-purple-50 dark:bg-gray-800/60 dark:text-gray-200 dark:hover:bg-purple-900/20"
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <Target size={14} className="shrink-0 text-purple-500" />
-                    <span className="truncate">{g.title}</span>
-                  </span>
-                  <ArrowRight size={13} className="shrink-0 text-gray-400" />
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Matching transactions */}
-        {matchedTransactions.length > 0 && (
-          <div>
-            <p className="mb-1.5 px-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">{t('cmdk.finance')}</p>
-            <div className="space-y-1">
-              {matchedTransactions.map(tx => (
-                <button
-                  key={tx.id}
-                  type="button"
-                  onClick={() => handleGo('/finance')}
-                  className="flex w-full items-center justify-between gap-2 rounded-xl bg-gray-50 px-3 py-2 text-left text-xs font-semibold text-gray-800 hover:bg-emerald-50 dark:bg-gray-800/60 dark:text-gray-200 dark:hover:bg-emerald-900/20"
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <ReceiptText size={14} className="shrink-0 text-emerald-500" />
-                    <span className="truncate">{tx.title}</span>
-                  </span>
-                  <span className={`shrink-0 font-bold ${tx.type === 'income' ? 'text-emerald-600' : 'text-rose-600'}`}>
-                    {tx.type === 'income' ? '+' : '-'}{formatMoney(tx.amount, tx.currency || 'UAH', language)}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Matching notes */}
-        {matchedNotes.length > 0 && (
-          <div>
-            <p className="mb-1.5 px-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">{t('cmdk.notes')}</p>
-            <div className="space-y-1">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                {t('nav.notes')}
+              </p>
               {matchedNotes.map(n => (
                 <button
                   key={n.id}
                   type="button"
-                  onClick={() => handleGo('/planner')}
-                  className="flex w-full items-center justify-between gap-2 rounded-xl bg-gray-50 px-3 py-2 text-left text-xs text-gray-700 hover:bg-amber-50 dark:bg-gray-800/60 dark:text-gray-200 dark:hover:bg-amber-900/20"
+                  onClick={() => goTo(`/notes?note=${n.id}`)}
+                  className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <FileText size={14} className="shrink-0 text-amber-500" />
-                    <span className="truncate">{n.title ? `${n.title}: ${n.content}` : n.content}</span>
+                  <span className="inline-flex items-center gap-2 text-slate-800 dark:text-slate-200 truncate">
+                    <FileText className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                    <span className="truncate">{n.title || (isUk ? 'Без назви' : 'Untitled')}</span>
                   </span>
-                  <span className="shrink-0 text-[10px] text-gray-400">{n.date}</span>
+                  <ArrowRight className="h-3 w-3 text-slate-400 shrink-0" />
                 </button>
               ))}
             </div>
-          </div>
-        )}
-
-        {q && totalMatches === 0 && (
-          <p className="py-2 text-center text-xs text-gray-400">{t('cmdk.empty')}</p>
-        )}
-
-        {/* Run free-text as AI command or open full AI modal */}
-        <div className="flex flex-wrap gap-2 border-t border-gray-100 pt-3 dark:border-gray-800">
-          {query.trim() && (
-            <button
-              type="button"
-              disabled={aiRunning}
-              onClick={handleRunAiCommand}
-              className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-3.5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
-            >
-              {aiRunning ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-              <span className="truncate">{t('cmdk.aiRun', { query: query.trim() })}</span>
-            </button>
           )}
+
+          {matchedTasks.length > 0 && (
+            <div className="space-y-1">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                {isUk ? 'Задачі' : 'Tasks'}
+              </p>
+              {matchedTasks.map(tk => (
+                <div
+                  key={tk.id}
+                  className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  <button
+                    type="button"
+                    onClick={() => toggleTask(tk.id)}
+                    className="flex items-center gap-2 flex-1 text-left min-w-0"
+                  >
+                    {tk.completed ? (
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                    ) : (
+                      <Circle className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                    )}
+                    <span className={`truncate ${tk.completed ? 'line-through text-slate-400' : 'text-slate-800 dark:text-slate-200'}`}>
+                      {tk.title}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => goTo(tk.date ? '/planner' : '/planner?tab=inbox')}
+                    className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-blue-600 shrink-0"
+                  >
+                    {!tk.date && <Inbox className="h-3 w-3" />}
+                    <span>{tk.date || 'Inbox'}</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {matchedGoals.length > 0 && (
+            <div className="space-y-1">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                {t('nav.goals')}
+              </p>
+              {matchedGoals.map(g => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => goTo('/strategy')}
+                  className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  <span className="inline-flex items-center gap-2 text-slate-800 dark:text-slate-200 truncate">
+                    <Target className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                    <span className="truncate">{g.title}</span>
+                  </span>
+                  <ArrowRight className="h-3 w-3 text-slate-400 shrink-0" />
+                </button>
+              ))}
+            </div>
+          )}
+
+          {matchedEvents.length > 0 && (
+            <div className="space-y-1">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                {isUk ? 'Події календаря' : 'Calendar events'}
+              </p>
+              {matchedEvents.map(ev => (
+                <button
+                  key={ev.id}
+                  type="button"
+                  onClick={() => goTo('/planner')}
+                  className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  <span className="inline-flex items-center gap-2 text-slate-800 dark:text-slate-200 truncate">
+                    <CalendarDays className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                    <span className="truncate">{ev.title}</span>
+                  </span>
+                  <span className="text-[11px] text-slate-400 tabular-nums shrink-0">{ev.date}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {matchedTransactions.length > 0 && (
+            <div className="space-y-1">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                {t('nav.finance')}
+              </p>
+              {matchedTransactions.map(tx => (
+                <button
+                  key={tx.id}
+                  type="button"
+                  onClick={() => goTo('/finance')}
+                  className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  <span className="inline-flex items-center gap-2 text-slate-800 dark:text-slate-200 truncate">
+                    <ReceiptText className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                    <span className="truncate">{tx.title}</span>
+                  </span>
+                  <span className="text-[11px] font-medium tabular-nums shrink-0 text-slate-600 dark:text-slate-300">
+                    {formatMoney(tx.amount, tx.currency || 'UAH', language)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {matchedNav.length > 0 && (
+            <div className="space-y-1">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                {isUk ? 'Розділи' : 'Sections'}
+              </p>
+              {matchedNav.map(item => (
+                <button
+                  key={item.to}
+                  type="button"
+                  onClick={() => goTo(item.to)}
+                  className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <span className="text-slate-400">{item.icon}</span>
+                    <span>{item.label}</span>
+                  </span>
+                  <ArrowRight className="h-3 w-3 text-slate-400" />
+                </button>
+              ))}
+            </div>
+          )}
+
+          {!hasResults && (
+            <p className="py-6 text-center text-xs text-slate-400">
+              {isUk ? 'Збігів не знайдено' : 'No matching items found'}
+            </p>
+          )}
+        </div>
+
+        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex justify-end">
           <button
             type="button"
             onClick={() => {
               onClose();
               onOpenAi();
             }}
-            className="flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2.5 text-xs font-bold text-indigo-700 dark:border-indigo-900/40 dark:bg-indigo-900/25 dark:text-indigo-300"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
           >
-            <Sparkles size={14} />
-            <span>{t('nav.ai')}</span>
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>{isUk ? 'Відкрити повного ШІ-помічника' : 'Open full AI Assistant'}</span>
           </button>
         </div>
       </div>

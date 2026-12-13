@@ -3,6 +3,7 @@ import { commonLayoutDict } from './locales/commonLayout';
 import { dashboardPlannerDict } from './locales/dashboardPlanner';
 import { strategyFinanceDict } from './locales/strategyFinance';
 import { analyticsSettingsOnboardingDict } from './locales/analyticsSettingsOnboarding';
+import { evolutionDict } from './locales/evolutionDict';
 
 export { LANGUAGES, type Language };
 
@@ -11,6 +12,7 @@ const MERGED_DICTS: DictMap[] = [
   dashboardPlannerDict,
   strategyFinanceDict,
   analyticsSettingsOnboardingDict,
+  evolutionDict,
 ];
 
 type Translations = Record<string, string>;

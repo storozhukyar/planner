@@ -33,7 +33,7 @@ export function History() {
     { key: 'tasks', label: t('history.tasks') },
     { key: 'habits', label: t('history.habits') },
     { key: 'finance', label: t('history.finance') },
-    { key: 'strategy', label: t('nav.strategy') },
+    { key: 'strategy', label: t('nav.goals') },
     { key: 'system', label: t('history.system') },
   ];
 

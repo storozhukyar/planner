@@ -1,44 +1,47 @@
 import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router';
 import {
   Camera,
   Check,
   Crop,
+  FileText,
   Loader2,
+  MessageSquare,
   Mic,
   MicOff,
   NotebookPen,
-  Plus,
   Receipt,
+  Shield,
   Sparkles,
-  Trash2,
   Upload,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { Modal } from './Modal';
+import { AiErrorCallout } from './AiErrorCallout';
 import { ImageCropper } from './ImageCropper';
+import { Modal } from './Modal';
 import {
-  AI_STYLES,
   CURRENCY_META,
   formatMoney,
   newId,
   useAppContext,
-  type AIStyle,
   type CurrencyCode,
 } from '../context/AppContext';
 import { useLanguage } from '../i18n/LanguageContext';
-import { translateAiStyle, translateBuiltInCategory } from '../i18n/helpers';
 import { getStoredLanguage, getTranslation, type Language } from '../i18n/translations';
 import {
+  askContextualAiAssistant,
   parseNaturalLanguageInput,
   scanNotePhotoImage,
   scanReceiptImage,
+  type ContextualAiResponse,
   type NaturalLanguageParseResult,
   type NotePhotoScanResult,
   type ReceiptScanResult,
 } from '../ai/nexosAi';
 import { toDateStr } from '../utils/date';
+import { emptyNoteLinks } from '../utils/notes';
 
-export type AIAssistantTab = 'agent' | 'receipt' | 'note-photo';
+export type AIAssistantTab = 'assistant' | 'agent' | 'receipt' | 'note-photo';
 
 interface AIAssistantModalProps {
   isOpen: boolean;
@@ -109,49 +112,61 @@ async function fileToBase64Resized(file: File): Promise<{ base64: string; mimeTy
 
 const CURRENCIES: CurrencyCode[] = ['UAH', 'USD', 'EUR', 'PLN', 'GBP'];
 
-export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAssistantModalProps) {
+export function AIAssistantModal({ isOpen, onClose, initialTab = 'assistant' }: AIAssistantModalProps) {
   const {
-    uiPreferences,
-    updateUIPreferences,
+    evolution,
+    aiPrivacy,
+    tasks,
+    notes,
+    dayNotes,
+    strategicGoals,
+    habits,
+    transactions,
+    calendarEvents,
     budgetCategories,
     financeAccounts,
-    dayNotes,
     addTask,
     addCalendarEvent,
     addTransaction,
     addHabit,
     addStrategicGoal,
     ensureBudgetCategory,
-    addDayNote,
+    addNote,
   } = useAppContext();
   const { language, t } = useLanguage();
-
-  const activeAiStyle: AIStyle =
-    uiPreferences.aiStyle && uiPreferences.aiStyle in AI_STYLES ? uiPreferences.aiStyle : 'friendly';
-  const activeStyleT = translateAiStyle(activeAiStyle, t);
+  const navigate = useNavigate();
+  const isUk = language === 'uk';
+  const todayStr = toDateStr();
 
   const [tab, setTab] = useState<AIAssistantTab>(initialTab);
   useEffect(() => {
     if (isOpen) setTab(initialTab);
   }, [isOpen, initialTab]);
 
-  // Agent state
+  // Contextual Assistant state
+  const [assistantPrompt, setAssistantPrompt] = useState('');
+  const [assistantLoading, setAssistantLoading] = useState(false);
+  const [assistantError, setAssistantError] = useState<unknown>(null);
+  const [assistantResult, setAssistantResult] = useState<ContextualAiResponse | null>(null);
+  const [assistantChecks, setAssistantChecks] = useState<Record<string, boolean>>({});
+
+  // Smart Parse / Voice state
   const [promptText, setPromptText] = useState('');
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const [agentLoading, setAgentLoading] = useState(false);
-  const [agentError, setAgentError] = useState('');
+  const [agentError, setAgentError] = useState<unknown>(null);
   const [parsed, setParsed] = useState<NaturalLanguageParseResult | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<Record<string, boolean>>({});
   const [agentAccountId, setAgentAccountId] = useState<string>('');
 
-  // Receipt state
+  // Receipt photo state
   const [receiptOriginalUrl, setReceiptOriginalUrl] = useState('');
   const [receiptFilePreview, setReceiptFilePreview] = useState('');
   const [receiptCropping, setReceiptCropping] = useState(false);
   const [receiptBase64, setReceiptBase64] = useState<{ base64: string; mimeType: string } | null>(null);
   const [receiptLoading, setReceiptLoading] = useState(false);
-  const [receiptError, setReceiptError] = useState('');
+  const [receiptError, setReceiptError] = useState<unknown>(null);
   const [receiptDraft, setReceiptDraft] = useState<ReceiptScanResult | null>(null);
   const [receiptAccountId, setReceiptAccountId] = useState<string>('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -162,17 +177,20 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
   const [noteCropping, setNoteCropping] = useState(false);
   const [noteBase64, setNoteBase64] = useState<{ base64: string; mimeType: string } | null>(null);
   const [noteLoading, setNoteLoading] = useState(false);
-  const [noteError, setNoteError] = useState('');
+  const [noteError, setNoteError] = useState<unknown>(null);
   const [noteDraft, setNoteDraft] = useState<NotePhotoScanResult | null>(null);
   const [saveAsNote, setSaveAsNote] = useState(true);
   const [noteSelectedKeys, setNoteSelectedKeys] = useState<Record<string, boolean>>({});
-  const [noteAccountId, setNoteAccountId] = useState<string>('');
   const noteFileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const categoryExists = (name: string, type: 'income' | 'expense') =>
-    budgetCategories.some(
-      c => (c.type || 'expense') === type && c.name.trim().toLowerCase() === (name || '').trim().toLowerCase()
-    );
+  const permittedLabels = [
+    aiPrivacy.allowTasks && (isUk ? 'Задачі' : 'Tasks'),
+    aiPrivacy.allowNotes && (isUk ? 'Нотатки' : 'Notes'),
+    aiPrivacy.allowGoals && (isUk ? 'Цілі' : 'Goals'),
+    aiPrivacy.allowHabits && (isUk ? 'Звички' : 'Habits'),
+    aiPrivacy.allowCalendar && (isUk ? 'Календар' : 'Calendar'),
+    aiPrivacy.allowFinance && (isUk ? 'Фінанси' : 'Finance'),
+  ].filter(Boolean) as string[];
 
   const toggleVoice = () => {
     if (listening) {
@@ -182,10 +200,10 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
     }
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
-      setAgentError(t('aiModal.voiceUnsupported'));
+      setAgentError(new Error(t('aiModal.voiceUnsupported')));
       return;
     }
-    setAgentError('');
+    setAgentError(null);
     try {
       const rec = new Ctor();
       rec.lang = SPEECH_LOCALES[language] || 'uk-UA';
@@ -197,1188 +215,989 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'agent' }: AIAs
           parts.push(ev.results[i][0].transcript);
         }
         const chunk = parts.join(' ').trim();
-        if (chunk) {
-          setPromptText(prev => (prev.trim() ? `${prev.trim()} ${chunk}` : chunk));
-        }
+        if (chunk) setPromptText(prev => (prev ? `${prev} ${chunk}` : chunk));
       };
-      rec.onerror = ev => {
-        setListening(false);
-        if (ev?.error === 'not-allowed' || ev?.error === 'service-not-allowed') {
-          setAgentError(t('aiModal.micDenied'));
-        }
-      };
+      rec.onerror = () => setListening(false);
       rec.onend = () => setListening(false);
       recognitionRef.current = rec;
-      setListening(true);
       rec.start();
+      setListening(true);
     } catch {
       setListening(false);
-      setAgentError(t('aiModal.micStartErr'));
     }
   };
 
+  // Contextual Assistant Submit
+  const handleAskAssistant = async () => {
+    if (!assistantPrompt.trim()) return;
+    setAssistantLoading(true);
+    setAssistantError(null);
+    setAssistantResult(null);
+    try {
+      const res = await askContextualAiAssistant({
+        prompt: assistantPrompt.trim(),
+        evolutionStage: evolution.currentStage,
+        aiPrivacy,
+        todayStr,
+        tasks,
+        knowledgeNotes: notes,
+        dayNotes,
+        strategicGoals,
+        habits,
+        transactions,
+        calendarEvents,
+      });
+      setAssistantResult(res);
+      const checks: Record<string, boolean> = {};
+      res.proposedTasks.forEach((_, i) => { checks[`pt-${i}`] = true; });
+      res.proposedEvents.forEach((_, i) => { checks[`pe-${i}`] = true; });
+      res.proposedNotes.forEach((_, i) => { checks[`pn-${i}`] = true; });
+      res.proposedGoals.forEach((_, i) => { checks[`pg-${i}`] = true; });
+      setAssistantChecks(checks);
+    } catch (err) {
+      setAssistantError(err);
+    } finally {
+      setAssistantLoading(false);
+    }
+  };
+
+  const applyAssistantProposals = () => {
+    if (!assistantResult) return;
+    let added = 0;
+    assistantResult.proposedTasks.forEach((tk, i) => {
+      if (!assistantChecks[`pt-${i}`]) return;
+      addTask({
+        title: tk.title,
+        completed: false,
+        progress: 0,
+        desc: tk.desc || '',
+        date: tk.date || '',
+        time: tk.time || undefined,
+        duration: tk.duration || 30,
+        priority: tk.priority || 'Medium',
+      });
+      added += 1;
+    });
+    assistantResult.proposedEvents.forEach((ev, i) => {
+      if (!assistantChecks[`pe-${i}`]) return;
+      addCalendarEvent({
+        title: ev.title,
+        date: ev.date || todayStr,
+        time: ev.time || '10:00',
+        endTime: ev.endTime,
+        description: ev.description || '',
+        color: ev.color || 'blue',
+      });
+      added += 1;
+    });
+    assistantResult.proposedNotes.forEach((nt, i) => {
+      if (!assistantChecks[`pn-${i}`]) return;
+      addNote({
+        title: nt.title,
+        content: nt.content || '',
+        category: 'quick',
+        tags: [],
+        links: emptyNoteLinks(),
+        checklist: [],
+        externalLinks: [],
+      });
+      added += 1;
+    });
+    assistantResult.proposedGoals.forEach((gl, i) => {
+      if (!assistantChecks[`pg-${i}`]) return;
+      addStrategicGoal({
+        title: gl.title,
+        deadline: gl.deadline || '',
+        status: 'active',
+        steps: (gl.steps || []).map(s => ({
+          id: newId(),
+          title: s.title,
+          progress: 0,
+          done: false,
+          deadline: s.deadline,
+          comment: s.comment,
+        })),
+      });
+      added += 1;
+    });
+    toast.success(isUk ? `Додано елементів: ${added}` : `Added ${added} item(s)`);
+    setAssistantResult(null);
+    setAssistantPrompt('');
+    onClose();
+  };
+
+  // Smart Input Parse
   const handleParseText = async () => {
     if (!promptText.trim()) return;
     setAgentLoading(true);
-    setAgentError('');
+    setAgentError(null);
     setParsed(null);
     try {
-      const res = await parseNaturalLanguageInput(promptText.trim(), budgetCategories, toDateStr(), dayNotes);
-      const initSel: Record<string, boolean> = {};
-      res.tasks.forEach((_, i) => { initSel[`task-${i}`] = true; });
-      res.events.forEach((_, i) => { initSel[`event-${i}`] = true; });
-      res.transactions.forEach((_, i) => { initSel[`tx-${i}`] = true; });
-      res.habits.forEach((_, i) => { initSel[`habit-${i}`] = true; });
-      res.goals.forEach((_, i) => { initSel[`goal-${i}`] = true; });
-      (res.notes || []).forEach((_, i) => { initSel[`note-${i}`] = true; });
-      setSelectedKeys(initSel);
+      const res = await parseNaturalLanguageInput(promptText.trim(), budgetCategories, todayStr, {
+        dayNotes,
+        knowledgeNotes: notes,
+        evolutionStage: evolution.currentStage,
+        aiPrivacy,
+      });
       setParsed(res);
+      const keys: Record<string, boolean> = {};
+      res.tasks.forEach((_, i) => { keys[`t-${i}`] = true; });
+      res.events.forEach((_, i) => { keys[`e-${i}`] = true; });
+      res.transactions.forEach((_, i) => { keys[`tx-${i}`] = true; });
+      res.habits.forEach((_, i) => { keys[`h-${i}`] = true; });
+      res.goals.forEach((_, i) => { keys[`g-${i}`] = true; });
+      (res.notes || []).forEach((_, i) => { keys[`n-${i}`] = true; });
+      setSelectedKeys(keys);
     } catch (err) {
-      setAgentError(err instanceof Error ? err.message : t('aiErr.generic'));
+      setAgentError(err);
     } finally {
       setAgentLoading(false);
     }
   };
 
-  const handleSaveParsed = () => {
+  const applyParsedItems = () => {
     if (!parsed) return;
     let count = 0;
-    let createdCats = 0;
-    const chosenAcc = agentAccountId ? financeAccounts.find(a => String(a.id) === agentAccountId) : undefined;
-
-    parsed.tasks.forEach((t, i) => {
-      if (!selectedKeys[`task-${i}`]) return;
+    parsed.tasks.forEach((tk, i) => {
+      if (!selectedKeys[`t-${i}`]) return;
       addTask({
-        title: t.title,
-        date: t.date || toDateStr(),
-        deadline: t.date || toDateStr(),
-        time: t.time,
-        duration: t.duration || 30,
-        priority: t.priority || 'Medium',
-        desc: t.desc || '',
+        title: tk.title,
         completed: false,
         progress: 0,
+        desc: tk.desc || '',
+        date: tk.date || '',
+        time: tk.time || undefined,
+        duration: tk.duration || 30,
+        priority: tk.priority || 'Medium',
       });
-      count++;
+      count += 1;
     });
-
     parsed.events.forEach((ev, i) => {
-      if (!selectedKeys[`event-${i}`]) return;
+      if (!selectedKeys[`e-${i}`]) return;
       addCalendarEvent({
         title: ev.title,
-        date: ev.date || toDateStr(),
+        date: ev.date || todayStr,
         time: ev.time || '10:00',
         endTime: ev.endTime,
         description: ev.description || '',
         color: ev.color || 'blue',
-        completed: false,
       });
-      count++;
+      count += 1;
     });
-
     parsed.transactions.forEach((tx, i) => {
-      if (!selectedKeys[`tx-${i}`] || tx.amount <= 0) return;
-      let catName = (tx.category || '').trim();
-      if (catName && (!categoryExists(catName, tx.type) || tx.isNewCategory)) {
-        const created = ensureBudgetCategory(catName, tx.type, tx.categoryEmoji, tx.suggestedCategoryLimit || 0);
-        catName = created.name;
-        createdCats++;
-      }
+      if (!selectedKeys[`tx-${i}`]) return;
+      ensureBudgetCategory(tx.category, tx.type, tx.categoryEmoji || '📦', tx.suggestedCategoryLimit || 0);
       addTransaction({
         title: tx.title,
         amount: tx.amount,
         type: tx.type,
-        category: catName || (tx.type === 'income' ? 'Інший дохід' : 'Без категорії'),
-        date: tx.date || toDateStr(),
-        currency: tx.currency || chosenAcc?.currency || 'UAH',
-        accountId: chosenAcc?.id,
-        items: tx.items && tx.items.length > 0 ? tx.items : undefined,
+        category: tx.category,
+        currency: tx.currency || 'UAH',
+        accountId: agentAccountId ? Number(agentAccountId) : undefined,
+        date: tx.date || todayStr,
+        items: tx.items,
+        scope: 'personal',
       });
-      count++;
+      count += 1;
     });
-
-    parsed.habits.forEach((h, i) => {
-      if (!selectedKeys[`habit-${i}`]) return;
-      addHabit(h.name, h.icon || '⭐');
-      count++;
+    parsed.habits.forEach((hb, i) => {
+      if (!selectedKeys[`h-${i}`]) return;
+      addHabit(hb.name, hb.icon || '🎯');
+      count += 1;
     });
-
-    parsed.goals.forEach((g, i) => {
-      if (!selectedKeys[`goal-${i}`]) return;
+    parsed.goals.forEach((gl, i) => {
+      if (!selectedKeys[`g-${i}`]) return;
       addStrategicGoal({
-        title: g.title,
-        deadline: g.deadline || '',
-        steps: (g.steps || []).map(s => ({
+        title: gl.title,
+        deadline: gl.deadline || '',
+        status: 'active',
+        steps: (gl.steps || []).map(s => ({
           id: newId(),
           title: s.title,
           progress: 0,
           done: false,
-          deadline: s.deadline || undefined,
-          comment: s.comment || undefined,
         })),
       });
-      count++;
+      count += 1;
     });
-
-    (parsed.notes || []).forEach((n, i) => {
-      if (!selectedKeys[`note-${i}`]) return;
-      addDayNote({
-        title: n.title || t('aiModal.noteFallbackTitle'),
-        content: n.content,
-        date: n.date || toDateStr(),
-        source: 'manual',
+    (parsed.notes || []).forEach((nt, i) => {
+      if (!selectedKeys[`n-${i}`]) return;
+      addNote({
+        title: nt.title,
+        content: nt.content || '',
+        category: 'quick',
+        tags: [],
+        links: emptyNoteLinks(),
+        checklist: [],
+        externalLinks: [],
       });
-      count++;
+      count += 1;
     });
 
-    toast.success(
-      createdCats > 0
-        ? t('aiModal.addedCatsToast', { count, cats: createdCats })
-        : t('aiModal.addedToast', { count })
-    );
-    setPromptText('');
+    toast.success(isUk ? `Збережено елементів: ${count}` : `Saved ${count} item(s)`);
     setParsed(null);
+    setPromptText('');
     onClose();
   };
 
-  // ── Receipt handlers ────────────────────────────────────────────────────────
-  const handleReceiptSelected = async (file: File | undefined) => {
-    if (!file) return;
-    setReceiptError('');
-    setReceiptDraft(null);
-    setReceiptCropping(false);
+  // Receipt Photo Handlers
+  const handleReceiptFile = async (file: File) => {
     try {
       const processed = await fileToBase64Resized(file);
       setReceiptOriginalUrl(processed.previewUrl);
       setReceiptFilePreview(processed.previewUrl);
       setReceiptBase64({ base64: processed.base64, mimeType: processed.mimeType });
+      setReceiptDraft(null);
+      setReceiptError(null);
+      setReceiptCropping(false);
     } catch (err) {
-      setReceiptError(err instanceof Error ? err.message : t('aiErr.generic'));
+      setReceiptError(err);
     }
   };
 
-  const handleScanReceipt = async () => {
+  const runReceiptScan = async () => {
     if (!receiptBase64) return;
     setReceiptLoading(true);
-    setReceiptError('');
+    setReceiptError(null);
     try {
-      const res = await scanReceiptImage(receiptBase64.base64, receiptBase64.mimeType, budgetCategories, toDateStr());
-      setReceiptDraft({
-        ...res,
-        currency: res.currency || 'UAH',
-        items: Array.isArray(res.items) ? res.items : [],
-      });
+      const res = await scanReceiptImage(receiptBase64.base64, receiptBase64.mimeType, budgetCategories, todayStr);
+      setReceiptDraft(res);
     } catch (err) {
-      setReceiptError(err instanceof Error ? err.message : t('aiErr.generic'));
+      setReceiptError(err);
     } finally {
       setReceiptLoading(false);
     }
   };
 
-  const handleSaveReceipt = () => {
-    if (!receiptDraft || receiptDraft.totalAmount <= 0) return;
-    const chosenAcc = receiptAccountId ? financeAccounts.find(a => String(a.id) === receiptAccountId) : undefined;
-    let catName = (receiptDraft.category || '').trim();
-    let createdNewCat = false;
-    if (catName && (!categoryExists(catName, 'expense') || receiptDraft.isNewCategory)) {
-      const created = ensureBudgetCategory(
-        catName,
-        'expense',
-        receiptDraft.categoryEmoji,
-        receiptDraft.suggestedCategoryLimit || 0
-      );
-      catName = created.name;
-      createdNewCat = true;
-    }
-    const cleanItems = (receiptDraft.items || []).filter(it => it.name.trim() && it.price >= 0);
-    const currency = receiptDraft.currency || chosenAcc?.currency || 'UAH';
-
-    addTransaction({
-      title: receiptDraft.title.trim() || receiptDraft.merchant || t('aiModal.receiptFallbackTitle'),
-      amount: Number(receiptDraft.totalAmount),
-      type: 'expense',
-      category: catName || 'Інше',
-      date: receiptDraft.date || toDateStr(),
-      currency,
-      accountId: chosenAcc?.id,
-      merchant: receiptDraft.merchant || undefined,
-      items: cleanItems.length > 0 ? cleanItems : undefined,
-      note: receiptDraft.note || undefined,
-    });
-    const formattedAmt = formatMoney(receiptDraft.totalAmount, currency, language);
-    toast.success(
-      createdNewCat
-        ? t('aiModal.receiptSavedWithCatToast', { amount: formattedAmt, cat: translateBuiltInCategory(catName, t) })
-        : t('aiModal.receiptSavedSimpleToast', { amount: formattedAmt })
+  const saveReceiptTransaction = () => {
+    if (!receiptDraft) return;
+    ensureBudgetCategory(
+      receiptDraft.category,
+      'expense',
+      receiptDraft.categoryEmoji || '🧾',
+      receiptDraft.suggestedCategoryLimit || 0
     );
+    addTransaction({
+      title: receiptDraft.title || receiptDraft.merchant || (isUk ? 'Чек' : 'Receipt'),
+      amount: receiptDraft.totalAmount,
+      type: 'expense',
+      category: receiptDraft.category,
+      currency: receiptDraft.currency || 'UAH',
+      accountId: receiptAccountId ? Number(receiptAccountId) : undefined,
+      date: receiptDraft.date || todayStr,
+      merchant: receiptDraft.merchant,
+      items: receiptDraft.items,
+      note: receiptDraft.note,
+      scope: 'personal',
+    });
+    toast.success(isUk ? 'Витрату за чеком збережено' : 'Receipt transaction saved');
     setReceiptDraft(null);
-    setReceiptBase64(null);
-    setReceiptFilePreview('');
-    setReceiptOriginalUrl('');
-    setReceiptCropping(false);
     onClose();
   };
 
-  // ── Note photo handlers ─────────────────────────────────────────────────────
-  const handleNoteFileSelected = async (file: File | undefined) => {
-    if (!file) return;
-    setNoteError('');
-    setNoteDraft(null);
-    setNoteCropping(false);
+  // Note Photo Handlers
+  const handleNoteFile = async (file: File) => {
     try {
       const processed = await fileToBase64Resized(file);
       setNoteOriginalUrl(processed.previewUrl);
       setNoteFilePreview(processed.previewUrl);
       setNoteBase64({ base64: processed.base64, mimeType: processed.mimeType });
+      setNoteDraft(null);
+      setNoteError(null);
+      setNoteCropping(false);
     } catch (err) {
-      setNoteError(err instanceof Error ? err.message : t('aiErr.generic'));
+      setNoteError(err);
     }
   };
 
-  const handleScanNotePhoto = async () => {
+  const runNotePhotoScan = async () => {
     if (!noteBase64) return;
     setNoteLoading(true);
-    setNoteError('');
+    setNoteError(null);
     try {
-      const res = await scanNotePhotoImage(noteBase64.base64, noteBase64.mimeType, budgetCategories, toDateStr());
-      const initSel: Record<string, boolean> = {};
-      res.tasks.forEach((_, i) => { initSel[`task-${i}`] = true; });
-      res.events.forEach((_, i) => { initSel[`event-${i}`] = true; });
-      res.transactions.forEach((_, i) => { initSel[`tx-${i}`] = true; });
-      res.habits.forEach((_, i) => { initSel[`habit-${i}`] = true; });
-      res.goals.forEach((_, i) => { initSel[`goal-${i}`] = true; });
-      setNoteSelectedKeys(initSel);
-      setSaveAsNote(true);
+      const res = await scanNotePhotoImage(noteBase64.base64, noteBase64.mimeType, budgetCategories, todayStr);
       setNoteDraft(res);
+      const keys: Record<string, boolean> = {};
+      res.tasks.forEach((_, i) => { keys[`nt-${i}`] = true; });
+      res.events.forEach((_, i) => { keys[`ne-${i}`] = true; });
+      res.transactions.forEach((_, i) => { keys[`ntx-${i}`] = true; });
+      setNoteSelectedKeys(keys);
     } catch (err) {
-      setNoteError(err instanceof Error ? err.message : t('aiErr.generic'));
+      setNoteError(err);
     } finally {
       setNoteLoading(false);
     }
   };
 
-  const handleSaveNotePhoto = () => {
+  const saveNotePhotoItems = () => {
     if (!noteDraft) return;
-    let count = 0;
-    let createdCats = 0;
-    const chosenAcc = noteAccountId ? financeAccounts.find(a => String(a.id) === noteAccountId) : undefined;
-    const noteDate = noteDraft.date || toDateStr();
-
-    if (saveAsNote && noteDraft.transcribedText.trim()) {
-      addDayNote({
-        title: noteDraft.noteTitle.trim() || t('aiModal.noteFallbackTitle'),
-        content: noteDraft.transcribedText.trim(),
-        date: noteDate,
-        source: 'photo-note',
+    if (saveAsNote) {
+      addNote({
+        title: noteDraft.noteTitle || (isUk ? 'Фото-нотатка' : 'Scanned note'),
+        content: noteDraft.transcribedText || noteDraft.summary,
+        category: 'quick',
+        tags: ['photo-note'],
+        links: emptyNoteLinks(),
+        checklist: [],
+        externalLinks: [],
       });
-      count++;
     }
-
-    noteDraft.tasks.forEach((t, i) => {
-      if (!noteSelectedKeys[`task-${i}`]) return;
+    noteDraft.tasks.forEach((tk, i) => {
+      if (!noteSelectedKeys[`nt-${i}`]) return;
       addTask({
-        title: t.title,
-        date: t.date || noteDate,
-        deadline: t.date || noteDate,
-        time: t.time,
-        duration: t.duration || 30,
-        priority: t.priority || 'Medium',
-        desc: t.desc || '',
+        title: tk.title,
         completed: false,
         progress: 0,
+        desc: tk.desc || '',
+        date: tk.date || '',
+        priority: tk.priority || 'Medium',
       });
-      count++;
     });
-
     noteDraft.events.forEach((ev, i) => {
-      if (!noteSelectedKeys[`event-${i}`]) return;
+      if (!noteSelectedKeys[`ne-${i}`]) return;
       addCalendarEvent({
         title: ev.title,
-        date: ev.date || noteDate,
+        date: ev.date || todayStr,
         time: ev.time || '10:00',
-        endTime: ev.endTime,
         description: ev.description || '',
         color: ev.color || 'blue',
-        completed: false,
       });
-      count++;
     });
-
     noteDraft.transactions.forEach((tx, i) => {
-      if (!noteSelectedKeys[`tx-${i}`] || tx.amount <= 0) return;
-      let catName = (tx.category || '').trim();
-      if (catName && (!categoryExists(catName, tx.type) || tx.isNewCategory)) {
-        const created = ensureBudgetCategory(catName, tx.type, tx.categoryEmoji, tx.suggestedCategoryLimit || 0);
-        catName = created.name;
-        createdCats++;
-      }
+      if (!noteSelectedKeys[`ntx-${i}`]) return;
+      ensureBudgetCategory(tx.category, tx.type, tx.categoryEmoji || '📦', 0);
       addTransaction({
         title: tx.title,
         amount: tx.amount,
         type: tx.type,
-        category: catName || (tx.type === 'income' ? 'Інший дохід' : 'Без категорії'),
-        date: tx.date || noteDate,
-        currency: tx.currency || chosenAcc?.currency || 'UAH',
-        accountId: chosenAcc?.id,
-        items: tx.items && tx.items.length > 0 ? tx.items : undefined,
+        category: tx.category,
+        currency: tx.currency || 'UAH',
+        date: tx.date || todayStr,
+        scope: 'personal',
       });
-      count++;
     });
-
-    noteDraft.habits.forEach((h, i) => {
-      if (!noteSelectedKeys[`habit-${i}`]) return;
-      addHabit(h.name, h.icon || '⭐');
-      count++;
-    });
-
-    noteDraft.goals.forEach((g, i) => {
-      if (!noteSelectedKeys[`goal-${i}`]) return;
-      addStrategicGoal({
-        title: g.title,
-        deadline: g.deadline || '',
-        steps: (g.steps || []).map(s => ({
-          id: newId(),
-          title: s.title,
-          progress: 0,
-          done: false,
-          deadline: s.deadline || undefined,
-          comment: s.comment || undefined,
-        })),
-      });
-      count++;
-    });
-
-    toast.success(
-      createdCats > 0
-        ? t('aiModal.noteSavedCatsToast', { count, cats: createdCats })
-        : t('aiModal.noteSavedSimpleToast', { count })
-    );
+    toast.success(isUk ? 'Матеріали з фото збережено' : 'Scanned note saved');
     setNoteDraft(null);
-    setNoteBase64(null);
-    setNoteFilePreview('');
-    setNoteOriginalUrl('');
-    setNoteCropping(false);
     onClose();
   };
 
-  const expenseCategories = budgetCategories.filter(c => (c.type || 'expense') === 'expense');
-  const receiptNeedsNewCat = Boolean(
-    receiptDraft?.category && !categoryExists(receiptDraft.category, 'expense')
-  );
-
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={t('aiModal.title')} size="lg">
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={isUk ? 'ШІ-помічник NEXOS' : 'NEXOS AI Assistant'}
+    >
       <div className="space-y-4">
-        <div className="grid grid-cols-3 gap-1 rounded-xl bg-gray-100 p-1 dark:bg-gray-800">
+        {/* Privacy scope transparency bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 px-3 py-2 text-[11px] text-slate-600 dark:text-slate-300">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Shield className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+            <span className="truncate">
+              {isUk ? 'Доступ ШІ:' : 'AI scope:'}{' '}
+              {permittedLabels.length > 0 ? permittedLabels.join(' · ') : (isUk ? 'мінімальний контекст' : 'minimal')}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              navigate('/settings');
+            }}
+            className="font-medium text-blue-600 dark:text-blue-400 hover:underline shrink-0"
+          >
+            {isUk ? 'Приватність' : 'Privacy'}
+          </button>
+        </div>
+
+        {/* Mode Tabs */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 rounded-xl border border-slate-200 dark:border-slate-800 p-1 text-xs">
+          <button
+            type="button"
+            onClick={() => setTab('assistant')}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 px-2 font-medium whitespace-nowrap ${
+              tab === 'assistant'
+                ? 'bg-blue-600 text-white'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+            }`}
+          >
+            <MessageSquare className="h-3.5 w-3.5" />
+            <span>{isUk ? 'Запитати' : 'Ask'}</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setTab('agent')}
-            className={`flex min-h-[40px] items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-[11px] font-bold transition-all sm:text-xs ${
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 px-2 font-medium whitespace-nowrap ${
               tab === 'agent'
-                ? 'bg-white text-blue-600 shadow-sm dark:bg-gray-700 dark:text-blue-400'
-                : 'text-gray-500'
+                ? 'bg-blue-600 text-white'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
             }`}
           >
-            <Sparkles size={13} className="shrink-0" /> <span className="truncate">{t('aiModal.tabText')}</span>
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>{isUk ? 'Текст / Голос' : 'Smart parse'}</span>
           </button>
+
           <button
             type="button"
             onClick={() => setTab('receipt')}
-            className={`flex min-h-[40px] items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-[11px] font-bold transition-all sm:text-xs ${
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 px-2 font-medium whitespace-nowrap ${
               tab === 'receipt'
-                ? 'bg-white text-emerald-600 shadow-sm dark:bg-gray-700 dark:text-emerald-400'
-                : 'text-gray-500'
+                ? 'bg-blue-600 text-white'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
             }`}
           >
-            <Receipt size={13} className="shrink-0" /> <span className="truncate">{t('aiModal.tabReceipt')}</span>
+            <Receipt className="h-3.5 w-3.5" />
+            <span>{isUk ? 'Фото чека' : 'Receipt'}</span>
           </button>
+
           <button
             type="button"
             onClick={() => setTab('note-photo')}
-            className={`flex min-h-[40px] items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-[11px] font-bold transition-all sm:text-xs ${
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 px-2 font-medium whitespace-nowrap ${
               tab === 'note-photo'
-                ? 'bg-white text-purple-600 shadow-sm dark:bg-gray-700 dark:text-purple-400'
-                : 'text-gray-500'
+                ? 'bg-blue-600 text-white'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
             }`}
           >
-            <NotebookPen size={13} className="shrink-0" /> <span className="truncate">{t('aiModal.tabNote')}</span>
+            <NotebookPen className="h-3.5 w-3.5" />
+            <span>{isUk ? 'Фото нотатки' : 'Note photo'}</span>
           </button>
         </div>
 
-        <div className="rounded-2xl border border-gray-100 bg-gray-50/80 p-2.5 dark:border-gray-700/60 dark:bg-gray-800/60">
-          <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-              {t('aiModal.styleLabel')}
-            </span>
-            <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400">
-              {AI_STYLES[activeAiStyle].emoji} {activeStyleT.shortDesc}
-            </span>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {(Object.keys(AI_STYLES) as AIStyle[]).map(styleKey => {
-              const meta = AI_STYLES[styleKey];
-              const styleT = translateAiStyle(styleKey, t);
-              const isSelected = activeAiStyle === styleKey;
-              return (
-                <button
-                  key={styleKey}
-                  type="button"
-                  title={styleT.shortDesc}
-                  onClick={() => updateUIPreferences({ aiStyle: styleKey })}
-                  className={`inline-flex min-h-[30px] items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-bold transition-all ${
-                    isSelected
-                      ? 'border-blue-500 bg-blue-600 text-white shadow-xs'
-                      : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-700'
-                  }`}
-                >
-                  <span>{meta.emoji}</span>
-                  <span>{styleT.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* ── TAB 1: AGENT ──────────────────────────────────────────────────── */}
-        {tab === 'agent' && (
+        {/* TAB 1: CONTEXTUAL ASSISTANT */}
+        {tab === 'assistant' && (
           <div className="space-y-3">
-            <p className="text-xs leading-relaxed text-gray-500 dark:text-gray-400">
-              {t('aiModal.textIntro')}
-            </p>
+            <textarea
+              rows={3}
+              value={assistantPrompt}
+              onChange={e => setAssistantPrompt(e.target.value)}
+              placeholder={
+                isUk
+                  ? 'Запитайте по своїх задачах, нотатках або попросіть скласти спокійний план...'
+                  : 'Ask about your tasks, notes, or request a realistic plan...'
+              }
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+            />
 
-            <div className="relative">
-              <textarea
-                value={promptText}
-                onChange={e => setPromptText(e.target.value)}
-                placeholder={t('aiModal.textPlaceholder')}
-                className="min-h-28 w-full resize-none rounded-2xl border border-gray-200 bg-gray-50 p-3.5 pr-12 text-sm outline-none focus:border-blue-500 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
-              />
-              {getSpeechRecognitionCtor() && (
-                <button
-                  type="button"
-                  onClick={toggleVoice}
-                  title={listening ? t('aiModal.stopVoiceTitle') : t('aiModal.startVoiceTitle')}
-                  className={`absolute bottom-3 right-3 flex h-9 w-9 items-center justify-center rounded-xl transition-colors ${
-                    listening
-                      ? 'animate-pulse bg-rose-500 text-white'
-                      : 'bg-white text-gray-600 shadow-sm hover:bg-gray-100 dark:bg-gray-700 dark:text-gray-200'
-                  }`}
-                >
-                  {listening ? <MicOff size={16} /> : <Mic size={16} />}
-                </button>
-              )}
-            </div>
+            <AiErrorCallout
+              error={assistantError as string | Error | null}
+              onRetry={() => void handleAskAssistant()}
+            />
 
-            {agentError && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-600 dark:border-rose-900/40 dark:bg-rose-900/20 dark:text-rose-400">
-                {agentError}
+            <button
+              type="button"
+              disabled={assistantLoading || !assistantPrompt.trim()}
+              onClick={() => void handleAskAssistant()}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white py-2.5 text-sm font-medium"
+            >
+              {assistantLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+              <span>{assistantLoading ? (isUk ? 'Думаю...' : 'Thinking...') : (isUk ? 'Отримати відповідь' : 'Ask assistant')}</span>
+            </button>
+
+            {assistantResult && (
+              <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800 max-h-72 overflow-y-auto">
+                <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed whitespace-pre-wrap">
+                  {assistantResult.answer}
+                </p>
+
+                {assistantResult.citedNotes.length > 0 && (
+                  <div className="space-y-1">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      {isUk ? 'Посилання на ваші нотатки' : 'Cited notes'}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {assistantResult.citedNotes.map((cn, i) => (
+                        <button
+                          key={i}
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            navigate(cn.id ? `/notes?note=${cn.id}` : '/notes');
+                          }}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                        >
+                          <FileText className="h-3.5 w-3.5" />
+                          <span>{cn.title}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {(assistantResult.proposedTasks.length > 0 ||
+                  assistantResult.proposedEvents.length > 0 ||
+                  assistantResult.proposedNotes.length > 0 ||
+                  assistantResult.proposedGoals.length > 0) && (
+                  <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                      {isUk ? 'Пропозиції до збереження (перевірте перед додаванням)' : 'Proposed additions (confirm to save)'}
+                    </p>
+
+                    {assistantResult.proposedTasks.map((tk, i) => (
+                      <label key={`pt-${i}`} className="flex items-start gap-2 text-xs cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(assistantChecks[`pt-${i}`])}
+                          onChange={e => setAssistantChecks(p => ({ ...p, [`pt-${i}`]: e.target.checked }))}
+                          className="mt-0.5 rounded text-blue-600"
+                        />
+                        <span className="text-slate-800 dark:text-slate-200">
+                          {isUk ? 'Задача:' : 'Task:'} {tk.title} {tk.date ? `(${tk.date})` : '(Inbox)'}
+                        </span>
+                      </label>
+                    ))}
+
+                    {assistantResult.proposedEvents.map((ev, i) => (
+                      <label key={`pe-${i}`} className="flex items-start gap-2 text-xs cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(assistantChecks[`pe-${i}`])}
+                          onChange={e => setAssistantChecks(p => ({ ...p, [`pe-${i}`]: e.target.checked }))}
+                          className="mt-0.5 rounded text-blue-600"
+                        />
+                        <span className="text-slate-800 dark:text-slate-200">
+                          {isUk ? 'Подія:' : 'Event:'} {ev.title} ({ev.date} {ev.time})
+                        </span>
+                      </label>
+                    ))}
+
+                    {assistantResult.proposedNotes.map((nt, i) => (
+                      <label key={`pn-${i}`} className="flex items-start gap-2 text-xs cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(assistantChecks[`pn-${i}`])}
+                          onChange={e => setAssistantChecks(p => ({ ...p, [`pn-${i}`]: e.target.checked }))}
+                          className="mt-0.5 rounded text-blue-600"
+                        />
+                        <span className="text-slate-800 dark:text-slate-200">
+                          {isUk ? 'Нотатка:' : 'Note:'} {nt.title}
+                        </span>
+                      </label>
+                    ))}
+
+                    {assistantResult.proposedGoals.map((gl, i) => (
+                      <label key={`pg-${i}`} className="flex items-start gap-2 text-xs cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(assistantChecks[`pg-${i}`])}
+                          onChange={e => setAssistantChecks(p => ({ ...p, [`pg-${i}`]: e.target.checked }))}
+                          className="mt-0.5 rounded text-blue-600"
+                        />
+                        <span className="text-slate-800 dark:text-slate-200">
+                          {isUk ? 'Ціль:' : 'Goal:'} {gl.title}
+                        </span>
+                      </label>
+                    ))}
+
+                    <button
+                      type="button"
+                      onClick={applyAssistantProposals}
+                      className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white py-2 text-xs font-medium"
+                    >
+                      {isUk ? 'Зберегти обране' : 'Save selected'}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
+          </div>
+        )}
+
+        {/* TAB 2: SMART TEXT / VOICE PARSER */}
+        {tab === 'agent' && (
+          <div className="space-y-3">
+            <div className="relative">
+              <textarea
+                rows={4}
+                value={promptText}
+                onChange={e => setPromptText(e.target.value)}
+                placeholder={
+                  isUk
+                    ? 'Напишіть або надиктуйте вільним текстом задачі, події, витрати чи нотатки...'
+                    : 'Type or dictate tasks, events, expenses, or notes...'
+                }
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 pr-11 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+              />
+              <button
+                type="button"
+                onClick={toggleVoice}
+                aria-label="Voice input"
+                className={`absolute right-2.5 bottom-2.5 rounded-lg p-2 transition-colors ${
+                  listening
+                    ? 'bg-red-600 text-white'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                }`}
+              >
+                {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+              </button>
+            </div>
+
+            <AiErrorCallout
+              error={agentError as string | Error | null}
+              onRetry={() => void handleParseText()}
+            />
 
             <button
               type="button"
               disabled={agentLoading || !promptText.trim()}
-              onClick={handleParseText}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-3 text-sm font-bold text-white shadow-md shadow-blue-600/20 transition-all hover:bg-blue-700 disabled:opacity-50"
+              onClick={() => void handleParseText()}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white py-2.5 text-sm font-medium"
             >
-              {agentLoading ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
-              {agentLoading ? t('aiModal.parsing') : t('aiModal.parseBtn')}
+              {agentLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+              <span>{agentLoading ? (isUk ? 'Розбираємо...' : 'Parsing...') : (isUk ? 'Розібрати через ШІ' : 'Parse with AI')}</span>
             </button>
 
             {parsed && (
-              <div className="space-y-3 rounded-2xl border border-blue-100 bg-blue-50/50 p-3.5 dark:border-blue-900/30 dark:bg-blue-900/10">
-                <p className="text-xs font-semibold text-blue-800 dark:text-blue-200">{parsed.summary}</p>
+              <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800 max-h-72 overflow-y-auto">
+                <p className="text-xs text-slate-600 dark:text-slate-300">{parsed.summary}</p>
 
                 {parsed.transactions.length > 0 && financeAccounts.length > 0 && (
-                  <div>
-                    <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                      {t('aiModal.accountOptional')}
-                    </label>
-                    <select
-                      value={agentAccountId}
-                      onChange={e => setAgentAccountId(e.target.value)}
-                      className="w-full rounded-xl bg-white p-2 text-xs outline-none dark:bg-gray-800 dark:text-white"
-                    >
-                      <option value="">{t('aiModal.noAccountOpt')}</option>
-                      {financeAccounts.map(a => (
-                        <option key={a.id} value={String(a.id)}>
-                          {a.icon || (a.kind === 'cash' ? '💵' : '💳')} {a.name} ({a.currency})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <select
+                    value={agentAccountId}
+                    onChange={e => setAgentAccountId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-100"
+                  >
+                    <option value="">{isUk ? 'Рахунок для транзакцій (опціонально)' : 'Account (optional)'}</option>
+                    {financeAccounts.map(a => (
+                      <option key={a.id} value={String(a.id)}>
+                        {a.name} ({a.currency})
+                      </option>
+                    ))}
+                  </select>
                 )}
 
-                <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
-                  {parsed.tasks.map((task, i) => (
-                    <label key={`task-${i}`} className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-white p-2.5 text-xs dark:bg-gray-800">
+                <div className="space-y-1.5 text-xs">
+                  {parsed.tasks.map((tk, i) => (
+                    <label key={`t-${i}`} className="flex items-start gap-2 cursor-pointer">
                       <input
                         type="checkbox"
-                        checked={Boolean(selectedKeys[`task-${i}`])}
-                        onChange={e => setSelectedKeys(s => ({ ...s, [`task-${i}`]: e.target.checked }))}
-                        className="mt-0.5"
+                        checked={Boolean(selectedKeys[`t-${i}`])}
+                        onChange={e => setSelectedKeys(p => ({ ...p, [`t-${i}`]: e.target.checked }))}
+                        className="mt-0.5 rounded text-blue-600"
                       />
-                      <div className="min-w-0 flex-1">
-                        <span className="font-bold text-blue-600">[{t('aiModal.tagTask')}]</span>{' '}
-                        <span className="font-semibold text-gray-900 dark:text-white">{task.title}</span>
-                        <p className="text-[11px] text-gray-400">
-                          {task.date} {task.time ? `· ${task.time}` : ''} · {t('aiModal.priorityPrefix', { p: t(`common.${(task.priority || 'Medium').toLowerCase()}`) })}
-                        </p>
-                      </div>
+                      <span className="text-slate-800 dark:text-slate-200">
+                        ✅ {tk.title} {tk.date ? `(${tk.date})` : '(Inbox)'}
+                      </span>
                     </label>
                   ))}
-
                   {parsed.events.map((ev, i) => (
-                    <label key={`event-${i}`} className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-white p-2.5 text-xs dark:bg-gray-800">
+                    <label key={`e-${i}`} className="flex items-start gap-2 cursor-pointer">
                       <input
                         type="checkbox"
-                        checked={Boolean(selectedKeys[`event-${i}`])}
-                        onChange={e => setSelectedKeys(s => ({ ...s, [`event-${i}`]: e.target.checked }))}
-                        className="mt-0.5"
+                        checked={Boolean(selectedKeys[`e-${i}`])}
+                        onChange={e => setSelectedKeys(p => ({ ...p, [`e-${i}`]: e.target.checked }))}
+                        className="mt-0.5 rounded text-blue-600"
                       />
-                      <div className="min-w-0 flex-1">
-                        <span className="font-bold text-purple-600">[{t('aiModal.tagEvent')}]</span>{' '}
-                        <span className="font-semibold text-gray-900 dark:text-white">{ev.title}</span>
-                        <p className="text-[11px] text-gray-400">
-                          {ev.date} · {ev.time}{ev.endTime ? `–${ev.endTime}` : ''}
-                        </p>
-                      </div>
+                      <span className="text-slate-800 dark:text-slate-200">
+                        📅 {ev.title} ({ev.date} {ev.time})
+                      </span>
                     </label>
                   ))}
-
-                  {parsed.transactions.map((tx, i) => {
-                    const isNewCat = Boolean(tx.category && (!categoryExists(tx.category, tx.type) || tx.isNewCategory));
-                    return (
-                      <label key={`tx-${i}`} className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-white p-2.5 text-xs dark:bg-gray-800">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(selectedKeys[`tx-${i}`])}
-                          onChange={e => setSelectedKeys(s => ({ ...s, [`tx-${i}`]: e.target.checked }))}
-                          className="mt-0.5"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <span className={`font-bold ${tx.type === 'income' ? 'text-emerald-600' : 'text-rose-600'}`}>
-                            [{tx.type === 'income' ? t('quickCreate.income') : t('quickCreate.expense')}]
-                          </span>{' '}
-                          <span className="font-semibold text-gray-900 dark:text-white">
-                            {tx.title} — {formatMoney(tx.amount, tx.currency || 'UAH', language)}
-                          </span>
-                          <p className="text-[11px] text-gray-400">
-                            {t('aiModal.categoryPrefix')} {tx.categoryEmoji ? `${tx.categoryEmoji} ` : ''}{translateBuiltInCategory(tx.category, t)} · {tx.date}
-                          </p>
-                          {isNewCat && (
-                            <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
-                              {t('aiModal.newCatAuto')}
-                            </p>
-                          )}
-                          {tx.items && tx.items.length > 0 && (
-                            <div className="mt-1.5 space-y-0.5 rounded-lg bg-gray-50 p-1.5 text-[10px] text-gray-600 dark:bg-gray-900 dark:text-gray-300">
-                              {tx.items.map((it, idx) => (
-                                <div key={idx} className="flex justify-between">
-                                  <span>{it.name}{it.qty && it.qty > 1 ? ` × ${it.qty}` : ''}</span>
-                                  <span className="font-semibold">{formatMoney(it.price, tx.currency || 'UAH', language)}</span>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      </label>
-                    );
-                  })}
-
-                  {parsed.habits.map((h, i) => (
-                    <label key={`habit-${i}`} className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-white p-2.5 text-xs dark:bg-gray-800">
+                  {parsed.transactions.map((tx, i) => (
+                    <label key={`tx-${i}`} className="flex items-start gap-2 cursor-pointer">
                       <input
                         type="checkbox"
-                        checked={Boolean(selectedKeys[`habit-${i}`])}
-                        onChange={e => setSelectedKeys(s => ({ ...s, [`habit-${i}`]: e.target.checked }))}
-                        className="mt-0.5"
+                        checked={Boolean(selectedKeys[`tx-${i}`])}
+                        onChange={e => setSelectedKeys(p => ({ ...p, [`tx-${i}`]: e.target.checked }))}
+                        className="mt-0.5 rounded text-blue-600"
                       />
-                      <div className="min-w-0 flex-1">
-                        <span className="font-bold text-amber-600">[{t('aiModal.tagHabit')}]</span>{' '}
-                        <span className="font-semibold text-gray-900 dark:text-white">{h.icon} {h.name}</span>
-                      </div>
+                      <span className="text-slate-800 dark:text-slate-200">
+                        {tx.type === 'income' ? '+' : '−'}
+                        {formatMoney(tx.amount, tx.currency || 'UAH', language)} · {tx.title} ({tx.category})
+                      </span>
                     </label>
                   ))}
-
-                  {parsed.goals.map((g, i) => (
-                    <label key={`goal-${i}`} className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-white p-2.5 text-xs dark:bg-gray-800">
+                  {parsed.habits.map((hb, i) => (
+                    <label key={`h-${i}`} className="flex items-start gap-2 cursor-pointer">
                       <input
                         type="checkbox"
-                        checked={Boolean(selectedKeys[`goal-${i}`])}
-                        onChange={e => setSelectedKeys(s => ({ ...s, [`goal-${i}`]: e.target.checked }))}
-                        className="mt-0.5"
+                        checked={Boolean(selectedKeys[`h-${i}`])}
+                        onChange={e => setSelectedKeys(p => ({ ...p, [`h-${i}`]: e.target.checked }))}
+                        className="mt-0.5 rounded text-blue-600"
                       />
-                      <div className="min-w-0 flex-1">
-                        <span className="font-bold text-indigo-600">[{t('aiModal.tagGoal')}]</span>{' '}
-                        <span className="font-semibold text-gray-900 dark:text-white">{g.title}</span>
-                        <p className="text-[11px] text-gray-400">
-                          {t('aiModal.stepsAndTerm', { count: g.steps?.length || 0 })} {g.deadline ? `· ${t('aiModal.termPrefix', { d: g.deadline })}` : ''}
-                        </p>
-                      </div>
+                      <span className="text-slate-800 dark:text-slate-200">
+                        {hb.icon || '🎯'} {hb.name}
+                      </span>
                     </label>
                   ))}
-
-                  {(parsed.notes || []).map((n, i) => (
-                    <label key={`note-${i}`} className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-white p-2.5 text-xs dark:bg-gray-800">
+                  {parsed.goals.map((gl, i) => (
+                    <label key={`g-${i}`} className="flex items-start gap-2 cursor-pointer">
                       <input
                         type="checkbox"
-                        checked={Boolean(selectedKeys[`note-${i}`])}
-                        onChange={e => setSelectedKeys(s => ({ ...s, [`note-${i}`]: e.target.checked }))}
-                        className="mt-0.5"
+                        checked={Boolean(selectedKeys[`g-${i}`])}
+                        onChange={e => setSelectedKeys(p => ({ ...p, [`g-${i}`]: e.target.checked }))}
+                        className="mt-0.5 rounded text-blue-600"
                       />
-                      <div className="min-w-0 flex-1">
-                        <span className="font-bold text-teal-600">[{t('aiModal.tagNote')}]</span>{' '}
-                        <span className="font-semibold text-gray-900 dark:text-white">{n.title}</span>
-                        <p className="mt-0.5 line-clamp-2 text-[11px] text-gray-500">{n.content}</p>
-                      </div>
+                      <span className="text-slate-800 dark:text-slate-200">🎯 {gl.title}</span>
+                    </label>
+                  ))}
+                  {(parsed.notes || []).map((nt, i) => (
+                    <label key={`n-${i}`} className="flex items-start gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedKeys[`n-${i}`])}
+                        onChange={e => setSelectedKeys(p => ({ ...p, [`n-${i}`]: e.target.checked }))}
+                        className="mt-0.5 rounded text-blue-600"
+                      />
+                      <span className="text-slate-800 dark:text-slate-200">📝 {nt.title}</span>
                     </label>
                   ))}
                 </div>
 
                 <button
                   type="button"
-                  onClick={handleSaveParsed}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-xs font-bold text-white hover:bg-emerald-700"
+                  onClick={applyParsedItems}
+                  className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white py-2 text-xs font-medium inline-flex items-center justify-center gap-1.5"
                 >
-                  <Check size={15} /> {t('common.confirm')}
+                  <Check className="h-3.5 w-3.5" />
+                  <span>{isUk ? 'Підтвердити та зберегти' : 'Confirm & save'}</span>
                 </button>
               </div>
             )}
           </div>
         )}
 
-        {/* ── TAB 2: RECEIPT SCANNER ────────────────────────────────────────── */}
+        {/* TAB 3: RECEIPT SCAN */}
         {tab === 'receipt' && (
           <div className="space-y-3">
-            <p className="text-xs leading-relaxed text-gray-500 dark:text-gray-400">
-              {t('aiModal.receiptIntro')}
-            </p>
-
             <input
               ref={fileInputRef}
               type="file"
               accept="image/*"
               className="hidden"
-              onChange={e => handleReceiptSelected(e.target.files?.[0])}
+              onChange={e => {
+                const f = e.target.files?.[0];
+                if (f) void handleReceiptFile(f);
+                e.target.value = '';
+              }}
             />
 
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-gray-300 bg-gray-50 py-4 text-xs font-bold text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
-            >
-              <Camera size={16} className="text-emerald-600" />
-              {receiptFilePreview ? t('aiModal.changeReceiptPhoto') : t('aiModal.uploadReceiptPhoto')}
-            </button>
-
-            {receiptFilePreview && (
-              <div className="space-y-2">
-                {receiptCropping && receiptOriginalUrl ? (
-                  <ImageCropper
-                    src={receiptOriginalUrl}
-                    onApply={cropped => {
-                      setReceiptFilePreview(cropped.previewUrl);
-                      setReceiptBase64({ base64: cropped.base64, mimeType: cropped.mimeType });
-                      setReceiptCropping(false);
-                      toast.success(t('aiModal.cropAppliedReceipt'));
-                    }}
-                    onCancel={() => setReceiptCropping(false)}
-                  />
-                ) : (
-                  <div className="overflow-hidden rounded-2xl border border-gray-200 bg-gray-50 p-2 dark:border-gray-700 dark:bg-gray-800">
-                    <img src={receiptFilePreview} alt={t('aiModal.tabReceipt')} className="max-h-48 w-full object-contain" />
-                    <div className="mt-2 flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => setReceiptCropping(true)}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-blue-600 shadow-sm hover:bg-blue-50 dark:bg-gray-700 dark:text-blue-300"
-                      >
-                        <Crop size={13} /> {t('aiModal.cropFragmentBtn')}
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {receiptError && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-600 dark:border-rose-900/40 dark:bg-rose-900/20 dark:text-rose-400">
-                {receiptError}
-              </div>
-            )}
-
-            {receiptBase64 && (
+            {!receiptFilePreview ? (
               <button
                 type="button"
-                disabled={receiptLoading}
-                onClick={handleScanReceipt}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white shadow-md shadow-emerald-600/20 hover:bg-emerald-700 disabled:opacity-50"
+                onClick={() => fileInputRef.current?.click()}
+                className="w-full rounded-xl border border-dashed border-slate-300 dark:border-slate-700 py-10 flex flex-col items-center gap-2 text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800/50"
               >
-                {receiptLoading ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
-                {receiptLoading ? t('aiModal.scanningReceipt') : t('aiModal.analyzeReceiptBtn')}
+                <Camera className="h-6 w-6" />
+                <span className="text-xs font-medium">
+                  {isUk ? 'Завантажити або сфотографувати чек' : 'Upload or snap a receipt'}
+                </span>
               </button>
+            ) : receiptCropping && receiptOriginalUrl ? (
+              <ImageCropper
+                src={receiptOriginalUrl}
+                onApply={cropped => {
+                  setReceiptFilePreview(cropped.previewUrl);
+                  setReceiptBase64({ base64: cropped.base64, mimeType: cropped.mimeType });
+                  setReceiptCropping(false);
+                }}
+                onCancel={() => setReceiptCropping(false)}
+              />
+            ) : (
+              <div className="space-y-3">
+                <img
+                  src={receiptFilePreview}
+                  alt="Receipt preview"
+                  className="max-h-48 w-full object-contain rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950"
+                />
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setReceiptCropping(true)}
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200"
+                  >
+                    <Crop className="h-3.5 w-3.5" />
+                    <span>{isUk ? 'Обрізати' : 'Crop'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>{isUk ? 'Інше фото' : 'Change'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={receiptLoading}
+                    onClick={() => void runReceiptScan()}
+                    className="flex-1 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white py-2 text-xs font-medium"
+                  >
+                    {receiptLoading ? (isUk ? 'Сканую...' : 'Scanning...') : (isUk ? 'Розпізнати чек' : 'Scan receipt')}
+                  </button>
+                </div>
+              </div>
             )}
 
+            <AiErrorCallout
+              error={receiptError as string | Error | null}
+              onRetry={() => void runReceiptScan()}
+            />
+
             {receiptDraft && (
-              <div className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-3.5 dark:border-emerald-900/30 dark:bg-emerald-900/10">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
-                    {t('aiModal.receiptBreakdown')}
-                  </span>
-                  {receiptDraft.merchant && (
-                    <span className="text-[11px] font-semibold text-gray-500">{receiptDraft.merchant}</span>
-                  )}
-                </div>
-
-                <input
-                  value={receiptDraft.title}
-                  onChange={e => setReceiptDraft(d => (d ? { ...d, title: e.target.value } : d))}
-                  placeholder={t('aiModal.expenseTitlePh')}
-                  className="w-full rounded-xl bg-white p-2.5 text-xs font-medium outline-none dark:bg-gray-800 dark:text-white"
-                />
-
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={receiptDraft.title}
+                    onChange={e => setReceiptDraft(p => (p ? { ...p, title: e.target.value } : p))}
+                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-slate-900 dark:text-slate-100"
+                  />
                   <input
                     type="number"
-                    min="0"
-                    step="0.01"
                     value={receiptDraft.totalAmount}
                     onChange={e =>
-                      setReceiptDraft(d => (d ? { ...d, totalAmount: Number(e.target.value) || 0 } : d))
+                      setReceiptDraft(p => (p ? { ...p, totalAmount: Number(e.target.value) || 0 } : p))
                     }
-                    className="w-full min-w-0 rounded-xl bg-white p-2.5 text-xs font-bold outline-none dark:bg-gray-800 dark:text-white"
+                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-slate-900 dark:text-slate-100 tabular-nums"
                   />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
                   <select
-                    value={receiptDraft.currency || 'UAH'}
+                    value={receiptDraft.currency}
                     onChange={e =>
-                      setReceiptDraft(d => (d ? { ...d, currency: e.target.value as CurrencyCode } : d))
+                      setReceiptDraft(p => (p ? { ...p, currency: e.target.value as CurrencyCode } : p))
                     }
-                    className="w-full min-w-0 rounded-xl bg-white p-2.5 text-xs font-bold outline-none dark:bg-gray-800 dark:text-white"
+                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-slate-900 dark:text-slate-100"
                   >
                     {CURRENCIES.map(cur => (
-                      <option key={cur} value={cur}>
-                        {CURRENCY_META[cur].symbol} {cur}
-                      </option>
+                      <option key={cur} value={cur}>{cur} ({CURRENCY_META[cur].symbol})</option>
                     ))}
                   </select>
-                  <input
-                    type="date"
-                    value={receiptDraft.date}
-                    onChange={e => setReceiptDraft(d => (d ? { ...d, date: e.target.value } : d))}
-                    className="w-full min-w-0 rounded-xl bg-white p-2.5 text-xs outline-none dark:bg-gray-800 dark:text-white"
-                  />
-                </div>
-
-                {financeAccounts.length > 0 && (
                   <select
                     value={receiptAccountId}
-                    onChange={e => {
-                      const val = e.target.value;
-                      setReceiptAccountId(val);
-                      const acc = financeAccounts.find(a => String(a.id) === val);
-                      if (acc) {
-                        setReceiptDraft(d => (d ? { ...d, currency: acc.currency } : d));
-                      }
-                    }}
-                    className="w-full rounded-xl bg-white p-2.5 text-xs outline-none dark:bg-gray-800 dark:text-white"
+                    onChange={e => setReceiptAccountId(e.target.value)}
+                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-slate-900 dark:text-slate-100"
                   >
-                    <option value="">{t('layout.accountBindingNone')}</option>
+                    <option value="">{isUk ? 'Без рахунку' : 'No account'}</option>
                     {financeAccounts.map(a => (
-                      <option key={a.id} value={String(a.id)}>
-                        {a.icon || (a.kind === 'cash' ? '💵' : '💳')} {a.name} ({a.currency})
-                      </option>
+                      <option key={a.id} value={String(a.id)}>{a.name}</option>
                     ))}
                   </select>
-                )}
-
-                <div className="space-y-1.5">
-                  <select
-                    value={receiptDraft.category}
-                    onChange={e =>
-                      setReceiptDraft(d =>
-                        d ? { ...d, category: e.target.value, isNewCategory: !categoryExists(e.target.value, 'expense') } : d
-                      )
-                    }
-                    className="w-full rounded-xl bg-white p-2.5 text-xs outline-none dark:bg-gray-800 dark:text-white"
-                  >
-                    <option value="">{t('layout.noCategory')}</option>
-                    {receiptNeedsNewCat && (
-                      <option value={receiptDraft.category}>
-                        ✨ {receiptDraft.categoryEmoji || '📦'} {receiptDraft.category} {t('aiModal.newCatShort')}
-                      </option>
-                    )}
-                    {expenseCategories.map(c => (
-                      <option key={c.id} value={c.name}>
-                        {c.emoji} {translateBuiltInCategory(c.name, t)}
-                      </option>
-                    ))}
-                  </select>
-
-                  {receiptNeedsNewCat && (
-                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-[11px] dark:border-amber-900/40 dark:bg-amber-900/20">
-                      <p className="font-bold text-amber-800 dark:text-amber-300">
-                        {t('aiModal.aiSuggestsNewCat')}
-                      </p>
-                      <div className="mt-1.5 grid grid-cols-3 gap-1.5">
-                        <input
-                          value={receiptDraft.categoryEmoji || '📦'}
-                          onChange={e => setReceiptDraft(d => (d ? { ...d, categoryEmoji: e.target.value } : d))}
-                          placeholder={t('aiModal.emojiPh')}
-                          className="rounded-lg bg-white px-2 py-1 text-xs outline-none dark:bg-gray-800"
-                        />
-                        <input
-                          value={receiptDraft.category}
-                          onChange={e => setReceiptDraft(d => (d ? { ...d, category: e.target.value } : d))}
-                          placeholder={t('aiModal.catNamePh')}
-                          className="col-span-2 rounded-lg bg-white px-2 py-1 text-xs outline-none dark:bg-gray-800"
-                        />
-                      </div>
-                    </div>
-                  )}
                 </div>
-
-                {/* Line items */}
-                <div className="space-y-1.5 rounded-xl bg-white/90 p-2.5 dark:bg-gray-800/90">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold text-gray-700 dark:text-gray-200">
-                      {t('aiModal.itemsHeading', { count: receiptDraft.items.length })}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      {receiptDraft.items.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const sum = receiptDraft.items.reduce((s, it) => s + Number(it.price || 0), 0);
-                            setReceiptDraft(d => (d ? { ...d, totalAmount: Math.round(sum * 100) / 100 } : d));
-                          }}
-                          className="text-[10px] font-bold text-blue-600 hover:underline"
-                        >
-                          {t('aiModal.sumItemsBtn')}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setReceiptDraft(d =>
-                            d ? { ...d, items: [...d.items, { name: '', qty: 1, price: 0 }] } : d
-                          )
-                        }
-                        className="flex items-center gap-0.5 text-[10px] font-bold text-emerald-600"
-                      >
-                        <Plus size={11} /> {t('aiModal.addItemBtn')}
-                      </button>
-                    </div>
-                  </div>
-
-                  {receiptDraft.items.length === 0 ? (
-                    <p className="text-[11px] text-gray-400">{t('aiModal.noItemsHint')}</p>
-                  ) : (
-                    <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
-                      {receiptDraft.items.map((it, idx) => (
-                        <div key={idx} className="flex flex-wrap items-center gap-1.5 text-xs sm:flex-nowrap">
-                          <input
-                            value={it.name}
-                            onChange={e =>
-                              setReceiptDraft(d =>
-                                d
-                                  ? {
-                                      ...d,
-                                      items: d.items.map((row, r) => (r === idx ? { ...row, name: e.target.value } : row)),
-                                    }
-                                  : d
-                              )
-                            }
-                            placeholder={t('aiModal.itemPh')}
-                            className="min-w-[120px] flex-1 rounded-lg bg-gray-50 px-2.5 py-1.5 text-xs outline-none dark:bg-gray-900"
-                          />
-                          <input
-                            type="number"
-                            min="1"
-                            step="1"
-                            value={it.qty ?? 1}
-                            onChange={e =>
-                              setReceiptDraft(d =>
-                                d
-                                  ? {
-                                      ...d,
-                                      items: d.items.map((row, r) =>
-                                        r === idx ? { ...row, qty: Number(e.target.value) || 1 } : row
-                                      ),
-                                    }
-                                  : d
-                              )
-                            }
-                            title={t('aiModal.qtyTitle')}
-                            className="w-14 rounded-lg bg-gray-50 px-1.5 py-1.5 text-center text-xs outline-none dark:bg-gray-900 sm:w-12"
-                          />
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            value={it.price}
-                            onChange={e =>
-                              setReceiptDraft(d =>
-                                d
-                                  ? {
-                                      ...d,
-                                      items: d.items.map((row, r) =>
-                                        r === idx ? { ...row, price: Number(e.target.value) || 0 } : row
-                                      ),
-                                    }
-                                  : d
-                              )
-                            }
-                            title={t('aiModal.itemPriceTitle')}
-                            className="w-20 rounded-lg bg-gray-50 px-2 py-1.5 text-right text-xs font-semibold outline-none dark:bg-gray-900 sm:w-18"
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setReceiptDraft(d =>
-                                d ? { ...d, items: d.items.filter((_, r) => r !== idx) } : d
-                              )
-                            }
-                            aria-label={t('common.delete')}
-                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-rose-50 hover:text-rose-500 sm:h-7 sm:w-7"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {receiptDraft.note && (
-                  <p className="text-[11px] text-gray-500 dark:text-gray-400">{receiptDraft.note}</p>
-                )}
-
                 <button
                   type="button"
-                  onClick={handleSaveReceipt}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-xs font-bold text-white hover:bg-emerald-700"
+                  onClick={saveReceiptTransaction}
+                  className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white py-2 text-xs font-medium"
                 >
-                  <Check size={15} /> {t('aiModal.saveReceiptBtn')}
+                  {isUk ? 'Зберегти у витрати' : 'Save expense'}
                 </button>
               </div>
             )}
           </div>
         )}
 
-        {/* ── TAB 3: NOTEBOOK / HANDWRITTEN NOTE PHOTO ──────────────────────── */}
+        {/* TAB 4: NOTE PHOTO SCAN */}
         {tab === 'note-photo' && (
           <div className="space-y-3">
-            <p className="text-xs leading-relaxed text-gray-500 dark:text-gray-400">
-              {t('aiModal.noteIntro')}
-            </p>
-
             <input
               ref={noteFileInputRef}
               type="file"
               accept="image/*"
               className="hidden"
-              onChange={e => handleNoteFileSelected(e.target.files?.[0])}
+              onChange={e => {
+                const f = e.target.files?.[0];
+                if (f) void handleNoteFile(f);
+                e.target.value = '';
+              }}
             />
 
-            <button
-              type="button"
-              onClick={() => noteFileInputRef.current?.click()}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-purple-300 bg-purple-50/40 py-4 text-xs font-bold text-purple-800 hover:bg-purple-50 dark:border-purple-800 dark:bg-purple-900/10 dark:text-purple-200"
-            >
-              <Camera size={16} className="text-purple-600" />
-              {noteFilePreview ? t('aiModal.changeNotePhoto') : t('aiModal.uploadNotePhoto')}
-            </button>
-
-            {noteFilePreview && (
-              <div className="space-y-2">
-                {noteCropping && noteOriginalUrl ? (
-                  <ImageCropper
-                    src={noteOriginalUrl}
-                    onApply={cropped => {
-                      setNoteFilePreview(cropped.previewUrl);
-                      setNoteBase64({ base64: cropped.base64, mimeType: cropped.mimeType });
-                      setNoteCropping(false);
-                      toast.success(t('aiModal.cropAppliedNote'));
-                    }}
-                    onCancel={() => setNoteCropping(false)}
-                  />
-                ) : (
-                  <div className="overflow-hidden rounded-2xl border border-gray-200 bg-gray-50 p-2 dark:border-gray-700 dark:bg-gray-800">
-                    <img src={noteFilePreview} alt={t('aiModal.tabNote')} className="max-h-48 w-full object-contain" />
-                    <div className="mt-2 flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => setNoteCropping(true)}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-purple-600 shadow-sm hover:bg-purple-50 dark:bg-gray-700 dark:text-purple-300"
-                      >
-                        <Crop size={13} /> {t('aiModal.cropFragmentBtn')}
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {noteError && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-600 dark:border-rose-900/40 dark:bg-rose-900/20 dark:text-rose-400">
-                {noteError}
-              </div>
-            )}
-
-            {noteBase64 && (
+            {!noteFilePreview ? (
               <button
                 type="button"
-                disabled={noteLoading}
-                onClick={handleScanNotePhoto}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-purple-600 py-3 text-sm font-bold text-white shadow-md shadow-purple-600/20 hover:bg-purple-700 disabled:opacity-50"
+                onClick={() => noteFileInputRef.current?.click()}
+                className="w-full rounded-xl border border-dashed border-slate-300 dark:border-slate-700 py-10 flex flex-col items-center gap-2 text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800/50"
               >
-                {noteLoading ? <Loader2 size={16} className="animate-spin" /> : <NotebookPen size={16} />}
-                {noteLoading ? t('aiModal.scanningNote') : t('aiModal.analyzeNoteBtn')}
+                <NotebookPen className="h-6 w-6" />
+                <span className="text-xs font-medium">
+                  {isUk ? 'Завантажити фото нотатки з блокнота' : 'Upload photo of handwritten note'}
+                </span>
               </button>
+            ) : noteCropping && noteOriginalUrl ? (
+              <ImageCropper
+                src={noteOriginalUrl}
+                onApply={cropped => {
+                  setNoteFilePreview(cropped.previewUrl);
+                  setNoteBase64({ base64: cropped.base64, mimeType: cropped.mimeType });
+                  setNoteCropping(false);
+                }}
+                onCancel={() => setNoteCropping(false)}
+              />
+            ) : (
+              <div className="space-y-3">
+                <img
+                  src={noteFilePreview}
+                  alt="Note preview"
+                  className="max-h-48 w-full object-contain rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950"
+                />
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setNoteCropping(true)}
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200"
+                  >
+                    <Crop className="h-3.5 w-3.5" />
+                    <span>{isUk ? 'Обрізати' : 'Crop'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => noteFileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>{isUk ? 'Інше фото' : 'Change'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={noteLoading}
+                    onClick={() => void runNotePhotoScan()}
+                    className="flex-1 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white py-2 text-xs font-medium"
+                  >
+                    {noteLoading ? (isUk ? 'Оцифровую...' : 'Scanning...') : (isUk ? 'Розпізнати текст' : 'Transcribe')}
+                  </button>
+                </div>
+              </div>
             )}
 
-            {noteDraft && (
-              <div className="space-y-3 rounded-2xl border border-purple-200 bg-purple-50/40 p-3.5 dark:border-purple-900/30 dark:bg-purple-900/10">
-                <p className="text-xs font-semibold text-purple-900 dark:text-purple-200">{noteDraft.summary}</p>
+            <AiErrorCallout
+              error={noteError as string | Error | null}
+              onRetry={() => void runNotePhotoScan()}
+            />
 
-                <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-gray-800 dark:text-gray-200">
+            {noteDraft && (
+              <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs max-h-72 overflow-y-auto">
+                <label className="flex items-center gap-2 cursor-pointer font-medium text-slate-800 dark:text-slate-200">
                   <input
                     type="checkbox"
                     checked={saveAsNote}
                     onChange={e => setSaveAsNote(e.target.checked)}
+                    className="rounded text-blue-600"
                   />
-                  {t('aiModal.saveAsNoteLabel')}
+                  <span>{isUk ? 'Зберегти у Базу знань' : 'Save to Knowledge Notes'}: {noteDraft.noteTitle}</span>
                 </label>
 
-                {saveAsNote && (
-                  <div className="space-y-2">
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                      <input
-                        value={noteDraft.noteTitle}
-                        onChange={e => setNoteDraft(d => (d ? { ...d, noteTitle: e.target.value } : d))}
-                        placeholder={t('aiModal.noteTitlePh')}
-                        className="w-full min-w-0 rounded-xl bg-white p-2.5 text-xs font-semibold outline-none dark:bg-gray-800 sm:col-span-2"
-                      />
-                      <input
-                        type="date"
-                        value={noteDraft.date}
-                        onChange={e => setNoteDraft(d => (d ? { ...d, date: e.target.value } : d))}
-                        className="w-full min-w-0 rounded-xl bg-white p-2.5 text-xs outline-none dark:bg-gray-800"
-                      />
-                    </div>
-                    <textarea
-                      value={noteDraft.transcribedText}
-                      onChange={e => setNoteDraft(d => (d ? { ...d, transcribedText: e.target.value } : d))}
-                      className="min-h-20 w-full resize-none rounded-xl bg-white p-2.5 text-xs outline-none dark:bg-gray-800"
+                <p className="text-slate-600 dark:text-slate-300 whitespace-pre-wrap rounded-lg bg-slate-50 dark:bg-slate-800/50 p-2.5">
+                  {noteDraft.transcribedText || noteDraft.summary}
+                </p>
+
+                {noteDraft.tasks.map((tk, i) => (
+                  <label key={`nt-${i}`} className="flex items-start gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(noteSelectedKeys[`nt-${i}`])}
+                      onChange={e => setNoteSelectedKeys(p => ({ ...p, [`nt-${i}`]: e.target.checked }))}
+                      className="mt-0.5 rounded text-blue-600"
                     />
-                  </div>
-                )}
-
-                {noteDraft.transactions.length > 0 && financeAccounts.length > 0 && (
-                  <select
-                    value={noteAccountId}
-                    onChange={e => setNoteAccountId(e.target.value)}
-                    className="w-full rounded-xl bg-white p-2 text-xs outline-none dark:bg-gray-800"
-                  >
-                    <option value="">{t('aiModal.accountOptional')}</option>
-                    {financeAccounts.map(a => (
-                      <option key={a.id} value={String(a.id)}>
-                        {a.icon || '💳'} {a.name} ({a.currency})
-                      </option>
-                    ))}
-                  </select>
-                )}
-
-                <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
-                  {noteDraft.tasks.map((task, i) => (
-                    <label key={`ntask-${i}`} className="flex cursor-pointer items-start gap-2 rounded-xl bg-white p-2 text-xs dark:bg-gray-800">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(noteSelectedKeys[`task-${i}`])}
-                        onChange={e => setNoteSelectedKeys(s => ({ ...s, [`task-${i}`]: e.target.checked }))}
-                        className="mt-0.5"
-                      />
-                      <div>
-                        <span className="font-bold text-blue-600">[{t('aiModal.tagTask')}]</span> {task.title}
-                        <p className="text-[10px] text-gray-400">{task.date} {task.time || ''}</p>
-                      </div>
-                    </label>
-                  ))}
-
-                  {noteDraft.events.map((ev, i) => (
-                    <label key={`nevent-${i}`} className="flex cursor-pointer items-start gap-2 rounded-xl bg-white p-2 text-xs dark:bg-gray-800">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(noteSelectedKeys[`event-${i}`])}
-                        onChange={e => setNoteSelectedKeys(s => ({ ...s, [`event-${i}`]: e.target.checked }))}
-                        className="mt-0.5"
-                      />
-                      <div>
-                        <span className="font-bold text-purple-600">[{t('aiModal.tagEvent')}]</span> {ev.title}
-                        <p className="text-[10px] text-gray-400">{ev.date} · {ev.time}</p>
-                      </div>
-                    </label>
-                  ))}
-
-                  {noteDraft.transactions.map((tx, i) => {
-                    const isNewCat = Boolean(tx.category && (!categoryExists(tx.category, tx.type) || tx.isNewCategory));
-                    return (
-                      <label key={`ntx-${i}`} className="flex cursor-pointer items-start gap-2 rounded-xl bg-white p-2 text-xs dark:bg-gray-800">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(noteSelectedKeys[`tx-${i}`])}
-                          onChange={e => setNoteSelectedKeys(s => ({ ...s, [`tx-${i}`]: e.target.checked }))}
-                          className="mt-0.5"
-                        />
-                        <div className="flex-1">
-                          <span className={`font-bold ${tx.type === 'income' ? 'text-emerald-600' : 'text-rose-600'}`}>
-                            [{tx.type === 'income' ? t('quickCreate.income') : t('quickCreate.expense')}]
-                          </span>{' '}
-                          {tx.title} — {formatMoney(tx.amount, tx.currency || 'UAH', language)}
-                          <p className="text-[10px] text-gray-400">
-                            {translateBuiltInCategory(tx.category, t)}{isNewCat ? ` · ${t('aiModal.newCatShort')}` : ''}
-                          </p>
-                        </div>
-                      </label>
-                    );
-                  })}
-
-                  {noteDraft.habits.map((h, i) => (
-                    <label key={`nhabit-${i}`} className="flex cursor-pointer items-start gap-2 rounded-xl bg-white p-2 text-xs dark:bg-gray-800">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(noteSelectedKeys[`habit-${i}`])}
-                        onChange={e => setNoteSelectedKeys(s => ({ ...s, [`habit-${i}`]: e.target.checked }))}
-                        className="mt-0.5"
-                      />
-                      <div>
-                        <span className="font-bold text-amber-600">[{t('aiModal.tagHabit')}]</span> {h.icon} {h.name}
-                      </div>
-                    </label>
-                  ))}
-
-                  {noteDraft.goals.map((g, i) => (
-                    <label key={`ngoal-${i}`} className="flex cursor-pointer items-start gap-2 rounded-xl bg-white p-2 text-xs dark:bg-gray-800">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(noteSelectedKeys[`goal-${i}`])}
-                        onChange={e => setNoteSelectedKeys(s => ({ ...s, [`goal-${i}`]: e.target.checked }))}
-                        className="mt-0.5"
-                      />
-                      <div>
-                        <span className="font-bold text-indigo-600">[{t('aiModal.tagGoal')}]</span> {g.title}
-                      </div>
-                    </label>
-                  ))}
-                </div>
+                    <span>✅ {tk.title}</span>
+                  </label>
+                ))}
 
                 <button
                   type="button"
-                  onClick={handleSaveNotePhoto}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-purple-600 py-2.5 text-xs font-bold text-white hover:bg-purple-700"
+                  onClick={saveNotePhotoItems}
+                  className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white py-2 text-xs font-medium"
                 >
-                  <Check size={15} /> {t('aiModal.saveNoteItemsBtn')}
+                  {isUk ? 'Зберегти вибране' : 'Save selected'}
                 </button>
               </div>
             )}

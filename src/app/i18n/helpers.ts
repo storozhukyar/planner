@@ -1,18 +1,6 @@
 import { addDays, format, startOfWeek, type Locale } from 'date-fns';
-import type { AIStyle, CurrencyCode } from '../context/AppContext';
+import type { CurrencyCode } from '../context/AppContext';
 import type { TranslateFn } from './LanguageContext';
-
-export function translateAiStyle(
-  styleId: AIStyle,
-  t: TranslateFn
-): { label: string; shortDesc: string } {
-  const labelKey = `aiStyle.${styleId}.label`;
-  const descKey = `aiStyle.${styleId}.desc`;
-  return {
-    label: t(labelKey),
-    shortDesc: t(descKey),
-  };
-}
 
 export function translateCurrencyLabel(code: CurrencyCode, t: TranslateFn): string {
   return t(`currency.${code}`);

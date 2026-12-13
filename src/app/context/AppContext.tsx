@@ -1,13 +1,45 @@
 import { createContext, useContext, useEffect, useRef, useState, useCallback, useMemo, ReactNode } from 'react';
 import { Backend, useMonthlyTransactions, useSyncedState } from '../data/sync';
-import { setSyncedAiStyle } from '../ai/nexosAi';
 import { showWebNotification } from '../utils/webNotifications';
 import {
+  computeHabitFlexibleStreak,
   isInternalTransfer,
   rollHabit,
   eventMatchesDate,
   isEventCompletedOnDate,
 } from '../utils/domainHelpers';
+import {
+  activateModuleEarly,
+  createInitialEvolution,
+  DEFAULT_AI_PRIVACY,
+  DEFAULT_DASHBOARD_PREFS,
+  DEFAULT_LIFE_AREAS,
+  dismissEvolutionHint,
+  evaluateEvolution,
+  inferInitialEvolutionFromLegacyData,
+  markWeeklyReviewRecorded,
+  normalizeEvolution,
+  reopenEvolutionHint,
+  setModuleEnabledState,
+  setModuleHiddenInNav,
+  type AiPrivacySettings,
+  type DashboardDisplayPrefs,
+  type EvolutionModuleId,
+  type EvolutionSignalsInput,
+  type LifeArea,
+  type LifeAreaId,
+  type UserEvolution,
+} from '../utils/evolution';
+import {
+  emptyNoteLinks,
+  normalizeNote,
+  type KnowledgeNote,
+} from '../utils/notes';
+import {
+  computeAttentionSignals,
+  normalizeStrategicGoal,
+  type AttentionSignal,
+} from '../utils/signals';
 
 export { isInternalTransfer, rollHabit, eventMatchesDate, isEventCompletedOnDate };
 import { Splash } from '../auth/AuthGate';
@@ -51,11 +83,15 @@ export interface Task {
   duration?: number;
   priority?: 'High' | 'Medium' | 'Low';
   goalId?: number;
+  stepId?: number;
   date?: string;
   deadline?: string;
   deadlineTime?: string;
+  createdAt?: string;
   completedAt?: string;
 }
+
+export type HabitScheduleType = 'daily' | 'weekly_target' | 'selected_days';
 
 export interface Habit {
   id: number;
@@ -68,6 +104,16 @@ export interface Habit {
   completedDates?: string[];
   /** Дата (РРРР-ММ-ДД), до якої належить completedToday; потрібна для щоденного скидання */
   day?: string;
+  /** Гнучкий ритм звички: щоденна, N разів на тиждень, або вибрані дні тижня */
+  scheduleType?: HabitScheduleType;
+  /** Цільова кількість виконань на тиждень (для scheduleType === 'weekly_target') */
+  weeklyTarget?: number;
+  /** Дні тижня 0..6 (Нд..Сб) для scheduleType === 'selected_days' */
+  daysOfWeek?: number[];
+  /** Дні відпочинку у форматі YYYY-MM-DD (не вважаються пропуском) */
+  restDates?: string[];
+  /** Опціональний зв'язок з ціллю */
+  linkedGoalId?: number;
 }
 
 export type CurrencyCode = 'UAH' | 'USD' | 'EUR' | 'PLN' | 'GBP';
@@ -165,6 +211,8 @@ export interface StrategicStep {
   comment?: string;
 }
 
+export type StrategicGoalStatus = 'active' | 'paused' | 'completed';
+
 export interface StrategicGoal {
   id: number;
   title: string;
@@ -173,6 +221,11 @@ export interface StrategicGoal {
   scope?: WorkspaceMode;
   approach?: string;
   linkedHabitIds?: number[];
+  lifeAreaId?: LifeAreaId;
+  desiredResult?: string;
+  nextAction?: string;
+  status?: StrategicGoalStatus;
+  isWeeklyActive?: boolean;
 }
 
 export interface BudgetCategory {
@@ -322,26 +375,8 @@ export interface RiskScore {
   indicators: RiskIndicator[];
 }
 
-export type DesignTheme = 'classic' | 'minimal' | 'editorial' | 'festive';
+export type DesignTheme = 'classic' | 'minimal' | 'editorial';
 export type LayoutFormat = 'standard' | 'compact' | 'executive';
-export type AIStyle =
-  | 'friendly'
-  | 'aggressive'
-  | 'instructive'
-  | 'analytical'
-  | 'conversational'
-  | 'gopstop'
-  | 'director';
-
-export const AI_STYLES: Record<AIStyle, { label: string; emoji: string; shortDesc: string }> = {
-  friendly: { label: 'Дружній', emoji: '🤝', shortDesc: 'Тепла підтримка й партнерський тон' },
-  aggressive: { label: 'Агресивний', emoji: '🔥', shortDesc: 'Жорстко, без відмазок і жалю' },
-  instructive: { label: 'Повчальний', emoji: '🎓', shortDesc: 'Мудрий ментор з уроками й порадами' },
-  analytical: { label: 'Аналітичний', emoji: '📊', shortDesc: 'Сухі факти, цифри й логіка' },
-  conversational: { label: 'Розмовний', emoji: '💬', shortDesc: 'Легкий, живий діалог без офіціозу' },
-  gopstop: { label: 'Гоп-стоп', emoji: '😎', shortDesc: 'Зухвалий районний сленг по суті' },
-  director: { label: 'Директорський', emoji: '👔', shortDesc: 'Діловий тон CEO: KPI, чіткі задачі' },
-};
 
 export interface UIPreferences {
   density: 'compact' | 'comfortable' | 'spacious';
@@ -352,8 +387,6 @@ export interface UIPreferences {
   automationLevel: 'manual' | 'assisted' | 'auto';
   designTheme?: DesignTheme;
   layoutFormat?: LayoutFormat;
-  festiveMode?: boolean;
-  aiStyle?: AIStyle;
   workspaceMode?: WorkspaceMode;
 }
 
@@ -382,16 +415,26 @@ export interface UserProfile {
   fopMonthlyExpenseLimit?: number;
   fopMonthlySavingsTarget?: number;
   mainChallenge: string;
-  /** Особисте бачення (сторінка «Стратегія») */
+  /** Особисте бачення (сторінка «Цілі») */
   vision?: string;
   /** Автоматичне формування щоденних ШІ-підсумків дня */
   autoDaySummary?: boolean;
   /** Версія схеми даних профілю */
   schemaVersion?: number;
-  /** Профіль українського ФОП / фрилансера */
+  /** Профіль українського ФОП / фрилансера (опціональний) */
   fopConfig?: FopConfig;
   /** Позначені виконаними ключі дедлайнів ФОП */
   completedFopDeadlines?: string[];
+  /** Еволюційна модель користувача */
+  evolution?: UserEvolution;
+  /** Сфери життя */
+  lifeAreas?: LifeArea[];
+  /** Налаштування приватності ШІ по категоріях */
+  aiPrivacy?: AiPrivacySettings;
+  /** Налаштування видимих блоків головного екрану */
+  dashboardPrefs?: DashboardDisplayPrefs;
+  /** Ознака першого відкриття аналітики */
+  analyticsVisited?: boolean;
   onboardingCompleted: boolean;
 }
 
@@ -404,6 +447,7 @@ export interface NexosFullBackup {
     uiPreferences?: Partial<UIPreferences>;
     tasks?: Task[];
     habits?: Habit[];
+    notes?: KnowledgeNote[];
     transactions?: Transaction[];
     financeAccounts?: FinanceAccount[];
     savingsGoals?: SavingsGoal[];
@@ -430,8 +474,26 @@ interface AppContextType {
   userProfile: UserProfile;
   updateUserProfile: (updates: Partial<UserProfile>) => void;
   toggleFopDeadline: (deadlineKey: string) => void;
+  setEntrepreneurshipEnabled: (enabled: boolean) => void;
   completeOnboarding: (profile: Partial<UserProfile>) => void;
   reopenOnboarding: () => void;
+
+  // Evolution & Personal System Architecture
+  evolution: UserEvolution;
+  lifeAreas: LifeArea[];
+  aiPrivacy: AiPrivacySettings;
+  dashboardPrefs: DashboardDisplayPrefs;
+  activateEvolutionModule: (moduleId: EvolutionModuleId) => void;
+  toggleEvolutionModule: (moduleId: EvolutionModuleId, enabled: boolean) => void;
+  toggleModuleNavVisibility: (moduleId: EvolutionModuleId, hidden: boolean) => void;
+  dismissHint: (hintId: string) => void;
+  reopenHint: (hintId: string) => void;
+  recordWeeklyReview: (weekKey?: string) => void;
+  markAnalyticsVisited: () => void;
+  addLifeArea: (name: string, color?: LifeArea['color']) => LifeArea;
+  removeLifeArea: (id: string) => void;
+  updateAiPrivacy: (updates: Partial<AiPrivacySettings>) => void;
+  updateDashboardPrefs: (updates: Partial<DashboardDisplayPrefs>) => void;
 
   // UI Preferences & Workspace Mode
   uiPreferences: UIPreferences;
@@ -457,9 +519,28 @@ interface AppContextType {
 
   // Habits
   habits: Habit[];
-  toggleHabit: (id: number) => void;
-  addHabit: (name: string, icon: string) => Habit;
+  toggleHabit: (id: number, dateStr?: string) => void;
+  toggleHabitRestDay: (id: number, dateStr?: string) => void;
+  addHabit: (
+    name: string,
+    icon: string,
+    options?: {
+      scheduleType?: HabitScheduleType;
+      weeklyTarget?: number;
+      daysOfWeek?: number[];
+      linkedGoalId?: number;
+    }
+  ) => Habit;
+  updateHabit: (habit: Habit) => void;
   removeHabit: (id: number) => void;
+
+  // Knowledge Notes
+  notes: KnowledgeNote[];
+  addNote: (note: Partial<Omit<KnowledgeNote, 'id' | 'createdAt' | 'updatedAt'>> & { title: string }) => KnowledgeNote;
+  updateNote: (note: KnowledgeNote) => void;
+  removeNote: (id: number) => void;
+  toggleNoteFavorite: (id: number) => void;
+  toggleNoteArchive: (id: number) => void;
 
   // Finance
   transactions: Transaction[];
@@ -517,7 +598,7 @@ interface AppContextType {
   pomodoroLogs: PomodoroSessionLog[];
   recordPomodoroSession: (focusMinutes: number, dateStr?: string) => void;
 
-  // Notes & Daily Summaries
+  // Notes & Daily Summaries (Legacy + Daily reflections)
   dayNotes: DayNote[];
   addDayNote: (note: Omit<DayNote, 'id' | 'createdAt'>) => DayNote;
   updateDayNote: (note: DayNote) => void;
@@ -531,7 +612,7 @@ interface AppContextType {
   removeFeedback: (id: number) => void;
 
   // Data & Backup
-  clearData: (items: { tasks?: boolean; habits?: boolean; transactions?: boolean; goals?: boolean; all?: boolean }) => void;
+  clearData: (items: { tasks?: boolean; habits?: boolean; transactions?: boolean; goals?: boolean; notes?: boolean; all?: boolean }) => void;
   exportFullBackup: () => NexosFullBackup;
   importFullBackup: (raw: unknown) => boolean;
 
@@ -548,7 +629,7 @@ interface AppContextType {
 
   // Computed / Engines
   recommendations: Recommendation[];
-  riskScore: RiskScore;
+  attentionSignals: AttentionSignal[];
 }
 
 // ─── Defaults ─────────────────────────────────────────────────────────────────
@@ -567,8 +648,12 @@ function defaultProfile(user: AppUser): UserProfile {
     monthlyExpenseLimit: 0,
     monthlySavingsTarget: 0,
     mainChallenge: 'productivity',
-    autoDaySummary: true,
+    autoDaySummary: false,
     schemaVersion: SCHEMA_VERSION,
+    evolution: createInitialEvolution(),
+    lifeAreas: DEFAULT_LIFE_AREAS,
+    aiPrivacy: DEFAULT_AI_PRIVACY,
+    dashboardPrefs: DEFAULT_DASHBOARD_PREFS,
     onboardingCompleted: false,
   };
 }
@@ -604,10 +689,8 @@ const DEFAULT_UI: UIPreferences = {
   notificationFrequency: 'normal',
   recommendationType: 'balanced',
   automationLevel: 'assisted',
-  designTheme: 'classic',
+  designTheme: 'minimal',
   layoutFormat: 'standard',
-  festiveMode: false,
-  aiStyle: 'friendly',
   workspaceMode: 'personal',
 };
 
@@ -747,62 +830,7 @@ function generateRecommendations(
   });
 }
 
-// ─── Risk Engine ──────────────────────────────────────────────────────────────
-
-function calculateRiskScore(
-  tasks: Task[],
-  habits: Habit[],
-  transactions: Transaction[],
-  lang: Language = 'uk'
-): RiskScore {
-  const indicators: RiskIndicator[] = [];
-  let total = 0;
-
-  const operatingUah = transactions.filter(t => (t.currency || 'UAH') === 'UAH' && !isInternalTransfer(t));
-  const income = operatingUah.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
-  const expenses = operatingUah.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
-  const savingsRate = income > 0 ? ((income - expenses) / income) * 100 : 0;
-  const finRisk = Math.max(0, Math.min(100, 100 - savingsRate * 2));
-  indicators.push({
-    label: getTranslation(lang, 'riskEng.fin.label'), value: Math.round(finRisk), threshold: 50,
-    status: finRisk < 30 ? 'low' : finRisk < 55 ? 'medium' : finRisk < 75 ? 'high' : 'critical',
-    description: getTranslation(lang, 'riskEng.fin.desc', { rate: Math.round(savingsRate) }),
-  });
-  total += finRisk * 0.35;
-
-  const overdueTasks = tasks.filter(t => !t.completed && t.priority === 'High').length;
-  const prodRisk = Math.min(100, overdueTasks * 20);
-  indicators.push({
-    label: getTranslation(lang, 'riskEng.prod.label'), value: Math.round(prodRisk), threshold: 40,
-    status: prodRisk < 20 ? 'low' : prodRisk < 45 ? 'medium' : prodRisk < 70 ? 'high' : 'critical',
-    description: getTranslation(lang, 'riskEng.prod.desc', { count: overdueTasks }),
-  });
-  total += prodRisk * 0.3;
-
-  const incompHabits = habits.filter(h => !h.completedToday).length;
-  const healthRisk = habits.length > 0 ? (incompHabits / habits.length) * 100 : 0;
-  indicators.push({
-    label: getTranslation(lang, 'riskEng.hab.label'), value: Math.round(healthRisk), threshold: 50,
-    status: healthRisk < 25 ? 'low' : healthRisk < 50 ? 'medium' : healthRisk < 75 ? 'high' : 'critical',
-    description: getTranslation(lang, 'riskEng.hab.desc', { done: incompHabits, total: habits.length }),
-  });
-  total += healthRisk * 0.2;
-
-  const todayStr = toDateStr();
-  const todayTasks = tasks.filter(t => t.date === todayStr).length;
-  const overloadRisk = Math.min(100, (todayTasks / 8) * 100);
-  indicators.push({
-    label: getTranslation(lang, 'riskEng.ovl.label'), value: Math.round(overloadRisk), threshold: 60,
-    status: overloadRisk < 40 ? 'low' : overloadRisk < 65 ? 'medium' : overloadRisk < 85 ? 'high' : 'critical',
-    description: getTranslation(lang, 'riskEng.ovl.desc', { count: todayTasks }),
-  });
-  total += overloadRisk * 0.15;
-
-  const score = Math.round(total);
-  const level: RiskLevel = score < 25 ? 'low' : score < 50 ? 'medium' : score < 75 ? 'high' : 'critical';
-
-  return { total: score, level, indicators };
-}
+// RiskScore removed — replaced cleanly by AttentionSignals in ../utils/signals.ts
 
 // ─── Recurring calendar event helpers imported from ../utils/domainHelpers ────
 
@@ -833,6 +861,7 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
   languageRef.current = language;
   const [pomodoroLogs, setPomodoroLogs, l16] = useSyncedState<PomodoroSessionLog[]>(backend, 'pomodoro-logs', () => []);
   const [dayNotes, setDayNotes, l17] = useSyncedState<DayNote[]>(backend, 'day-notes', () => []);
+  const [notes, setNotes, l19] = useSyncedState<KnowledgeNote[]>(backend, 'notes', () => []);
   const [feedbackEntries, setFeedbackEntries, l18] = useSyncedState<FeedbackEntry[]>(backend, 'feedback', () => []);
 
   const transactionsRef = useRef(transactions);
@@ -846,8 +875,9 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
   const dayNotesRef = useRef(dayNotes);
   dayNotesRef.current = dayNotes;
   const langInitializedRef = useRef(false);
+  const evolutionInitRef = useRef(false);
 
-  const dataLoaded = l1 && l2 && l3 && l4 && l5 && l6 && l7 && l8 && l9 && l10 && l11 && l12 && l13 && l14 && l15 && l16 && l17 && l18;
+  const dataLoaded = l1 && l2 && l3 && l4 && l5 && l6 && l7 && l8 && l9 && l10 && l11 && l12 && l13 && l14 && l15 && l16 && l17 && l18 && l19;
 
   // ── Side effects ─────────────────────────────────────────────────────────────
 
@@ -857,21 +887,15 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
   }, [isDarkMode]);
 
   useEffect(() => {
-    const theme = uiPreferences.designTheme || (uiPreferences.festiveMode ? 'festive' : 'classic');
+    const rawTheme = uiPreferences.designTheme as string | undefined;
+    const theme = rawTheme === 'classic' || rawTheme === 'editorial' ? rawTheme : 'minimal';
     const format = uiPreferences.layoutFormat || 'standard';
     const density = uiPreferences.density || 'comfortable';
-    const style = uiPreferences.aiStyle && uiPreferences.aiStyle in AI_STYLES ? uiPreferences.aiStyle : 'friendly';
     document.documentElement.setAttribute('data-design', theme);
     document.documentElement.setAttribute('data-format', format);
     document.documentElement.setAttribute('data-density', density);
-    document.documentElement.setAttribute('data-festive', String(Boolean(uiPreferences.festiveMode || theme === 'festive')));
-    setSyncedAiStyle(style);
-    try {
-      localStorage.setItem('nexos_ai_style', style);
-    } catch {
-      // ignore storage errors
-    }
-  }, [uiPreferences.designTheme, uiPreferences.layoutFormat, uiPreferences.density, uiPreferences.festiveMode, uiPreferences.aiStyle]);
+    document.documentElement.setAttribute('data-festive', 'false');
+  }, [uiPreferences.designTheme, uiPreferences.layoutFormat, uiPreferences.density]);
 
   useEffect(() => {
     if (!l1) return;
@@ -919,6 +943,120 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', roll); };
   }, [l4]);
 
+  // ── Evolution Signals & State Sync ──────────────────────────────────────────
+
+  const evolution = useMemo(
+    () => normalizeEvolution(userProfile.evolution),
+    [userProfile.evolution]
+  );
+
+  const lifeAreas = useMemo(
+    () => (userProfile.lifeAreas && userProfile.lifeAreas.length > 0 ? userProfile.lifeAreas : DEFAULT_LIFE_AREAS),
+    [userProfile.lifeAreas]
+  );
+
+  const aiPrivacy = useMemo<AiPrivacySettings>(
+    () => ({ ...DEFAULT_AI_PRIVACY, ...(userProfile.aiPrivacy || {}) }),
+    [userProfile.aiPrivacy]
+  );
+
+  const dashboardPrefs = useMemo<DashboardDisplayPrefs>(
+    () => ({ ...DEFAULT_DASHBOARD_PREFS, ...(userProfile.dashboardPrefs || {}) }),
+    [userProfile.dashboardPrefs]
+  );
+
+  const evolutionSignals = useMemo<EvolutionSignalsInput>(() => {
+    const plannedDays = new Set<string>();
+    let completedTasksCount = 0;
+    let inboxTasksCount = 0;
+    tasks.forEach(t => {
+      if (t.date) plannedDays.add(t.date);
+      else if (!t.completed) inboxTasksCount += 1;
+      if (t.completed) completedTasksCount += 1;
+    });
+    const linkedNotesCount = notes.filter(
+      n =>
+        !n.isArchived &&
+        (n.links.goalIds.length > 0 ||
+          n.links.stepIds.length > 0 ||
+          n.links.taskIds.length > 0 ||
+          n.links.eventIds.length > 0)
+    ).length;
+    const weeklyActiveGoalsCount = strategicGoals.filter(g => Boolean(g.isWeeklyActive)).length;
+    const goalIdsWithTasks = new Set(tasks.filter(t => Boolean(t.goalId)).map(t => t.goalId!));
+    const goalsWithTasksCount = strategicGoals.filter(
+      g => goalIdsWithTasks.has(g.id) || g.steps.length > 0 || Boolean(g.nextAction?.trim())
+    ).length;
+    const habitCheckinsCount = habits.reduce(
+      (sum, h) => sum + Math.max((h.completedDates || []).length, h.completedToday ? 1 : 0),
+      0
+    );
+    const budgetsWithLimitCount = budgetCategories.filter(c => (c.limit || 0) > 0).length;
+    const lifeAreasUsed = new Set(strategicGoals.map(g => g.lifeAreaId).filter(Boolean));
+
+    return {
+      plannedDaysCount: plannedDays.size,
+      tasksCount: tasks.length,
+      completedTasksCount,
+      inboxTasksCount,
+      notesCount: notes.filter(n => !n.isArchived).length,
+      linkedNotesCount,
+      dayNotesCount: dayNotes.length,
+      weeklyReviewsCount: evolution.weeklyReviewDates.length,
+      goalsCount: strategicGoals.length,
+      weeklyActiveGoalsCount,
+      goalsWithTasksCount,
+      habitsCount: habits.length,
+      habitCheckinsCount,
+      accountsCount: financeAccounts.length,
+      transactionsCount: transactions.length,
+      budgetsWithLimitCount,
+      savingsGoalsCount: savingsGoals.length,
+      lifeAreasUsedCount: lifeAreasUsed.size,
+      analyticsVisited: Boolean(userProfile.analyticsVisited),
+    };
+  }, [
+    tasks,
+    notes,
+    dayNotes.length,
+    evolution.weeklyReviewDates.length,
+    strategicGoals,
+    habits,
+    budgetCategories,
+    financeAccounts.length,
+    transactions.length,
+    savingsGoals.length,
+    userProfile.analyticsVisited,
+  ]);
+
+  useEffect(() => {
+    if (!dataLoaded) return;
+    if (!evolutionInitRef.current) {
+      evolutionInitRef.current = true;
+      if (!userProfile.evolution) {
+        const inferred = inferInitialEvolutionFromLegacyData(
+          evolutionSignals,
+          Boolean(userProfile.onboardingCompleted)
+        );
+        setUserProfile(p => ({
+          ...p,
+          schemaVersion: SCHEMA_VERSION,
+          evolution: inferred,
+          lifeAreas: p.lifeAreas && p.lifeAreas.length > 0 ? p.lifeAreas : DEFAULT_LIFE_AREAS,
+          aiPrivacy: p.aiPrivacy ?? DEFAULT_AI_PRIVACY,
+          dashboardPrefs: p.dashboardPrefs ?? DEFAULT_DASHBOARD_PREFS,
+        }));
+        return;
+      }
+    }
+
+    const currentEvo = normalizeEvolution(userProfile.evolution);
+    const nextEvo = evaluateEvolution(currentEvo, evolutionSignals);
+    if (JSON.stringify(nextEvo) !== JSON.stringify(currentEvo)) {
+      setUserProfile(p => ({ ...p, evolution: nextEvo }));
+    }
+  }, [dataLoaded, evolutionSignals, userProfile.evolution, userProfile.onboardingCompleted]);
+
   // ── Computed (memoized) ────────────────────────────────────────────────────────
 
   const recommendations = useMemo(
@@ -926,9 +1064,30 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
     [tasks, habits, transactions, savingsGoals, language]
   );
 
-  const riskScore = useMemo(
-    () => calculateRiskScore(tasks, habits, transactions, language),
-    [tasks, habits, transactions, language]
+  const attentionSignals = useMemo(
+    () =>
+      computeAttentionSignals({
+        tasks,
+        events: calendarEvents,
+        habits,
+        transactions,
+        budgetCategories,
+        financeAccounts,
+        todayStr: toDateStr(),
+        weeklyWorkHours: userProfile.weeklyWorkHours,
+        includeFinanceSignals: evolution.enabledModules.includes('finance'),
+        includeHabitSignals: evolution.enabledModules.includes('habits'),
+      }),
+    [
+      tasks,
+      calendarEvents,
+      habits,
+      transactions,
+      budgetCategories,
+      financeAccounts,
+      userProfile.weeklyWorkHours,
+      evolution.enabledModules,
+    ]
   );
 
   const unreadCount = useMemo(
@@ -945,6 +1104,90 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
     []
   );
 
+  const activateEvolutionModule = useCallback((moduleId: EvolutionModuleId) => {
+    setUserProfile(p => ({
+      ...p,
+      evolution: activateModuleEarly(normalizeEvolution(p.evolution), moduleId),
+    }));
+  }, []);
+
+  const toggleEvolutionModule = useCallback((moduleId: EvolutionModuleId, enabled: boolean) => {
+    setUserProfile(p => ({
+      ...p,
+      evolution: setModuleEnabledState(normalizeEvolution(p.evolution), moduleId, enabled),
+    }));
+  }, []);
+
+  const toggleModuleNavVisibility = useCallback((moduleId: EvolutionModuleId, hidden: boolean) => {
+    setUserProfile(p => ({
+      ...p,
+      evolution: setModuleHiddenInNav(normalizeEvolution(p.evolution), moduleId, hidden),
+    }));
+  }, []);
+
+  const dismissHint = useCallback((hintId: string) => {
+    setUserProfile(p => ({
+      ...p,
+      evolution: dismissEvolutionHint(normalizeEvolution(p.evolution), hintId),
+    }));
+  }, []);
+
+  const reopenHint = useCallback((hintId: string) => {
+    setUserProfile(p => ({
+      ...p,
+      evolution: reopenEvolutionHint(normalizeEvolution(p.evolution), hintId),
+    }));
+  }, []);
+
+  const recordWeeklyReview = useCallback((weekKey?: string) => {
+    const key = weekKey || toDateStr();
+    setUserProfile(p => ({
+      ...p,
+      evolution: markWeeklyReviewRecorded(normalizeEvolution(p.evolution), key),
+    }));
+  }, []);
+
+  const markAnalyticsVisited = useCallback(() => {
+    setUserProfile(p => (p.analyticsVisited ? p : { ...p, analyticsVisited: true }));
+  }, []);
+
+  const addLifeArea = useCallback((name: string, color: LifeArea['color'] = 'blue'): LifeArea => {
+    const created: LifeArea = {
+      id: `area_${newId()}`,
+      name: name.trim(),
+      isPreset: false,
+      color,
+    };
+    setUserProfile(p => {
+      const current = p.lifeAreas && p.lifeAreas.length > 0 ? p.lifeAreas : DEFAULT_LIFE_AREAS;
+      return { ...p, lifeAreas: [...current, created] };
+    });
+    return created;
+  }, []);
+
+  const removeLifeArea = useCallback((id: string) => {
+    setUserProfile(p => {
+      const current = p.lifeAreas && p.lifeAreas.length > 0 ? p.lifeAreas : DEFAULT_LIFE_AREAS;
+      const target = current.find(a => a.id === id);
+      if (!target || target.isPreset) return p;
+      return { ...p, lifeAreas: current.filter(a => a.id !== id) };
+    });
+  }, []);
+
+  const updateAiPrivacy = useCallback((updates: Partial<AiPrivacySettings>) => {
+    setUserProfile(p => ({
+      ...p,
+      aiPrivacy: { ...DEFAULT_AI_PRIVACY, ...(p.aiPrivacy || {}), ...updates },
+    }));
+  }, []);
+
+  const updateDashboardPrefs = useCallback((updates: Partial<DashboardDisplayPrefs>) => {
+    setUserProfile(p => ({
+      ...p,
+      dashboardPrefs: { ...DEFAULT_DASHBOARD_PREFS, ...(p.dashboardPrefs || {}), ...updates },
+    }));
+  }, []);
+
   const toggleFopDeadline = useCallback((deadlineKey: string) => {
     setUserProfile(p => {
       const current = p.completedFopDeadlines || [];
@@ -954,7 +1197,19 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
     });
   }, []);
 
-  const workspaceMode: WorkspaceMode = uiPreferences.workspaceMode === 'fop' ? 'fop' : 'personal';
+  const setEntrepreneurshipEnabled = useCallback((enabled: boolean) => {
+    setUserProfile(prev => {
+      const cfg = prev.fopConfig ? { ...prev.fopConfig, enabled } : getDefaultFopConfig(3);
+      cfg.enabled = enabled;
+      return { ...prev, fopConfig: cfg };
+    });
+    if (!enabled) {
+      setUIPreferences(prev => (prev.workspaceMode === 'fop' ? { ...prev, workspaceMode: 'personal' } : prev));
+    }
+  }, []);
+
+  const workspaceMode: WorkspaceMode =
+    userProfile.fopConfig?.enabled && uiPreferences.workspaceMode === 'fop' ? 'fop' : 'personal';
 
   const setWorkspaceMode = useCallback((mode: WorkspaceMode) => {
     setUIPreferences(prev => (prev.workspaceMode === mode ? prev : { ...prev, workspaceMode: mode }));
@@ -993,13 +1248,6 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
     (updates: Partial<UIPreferences>) => {
       if (updates.language && updates.language in LANGUAGES) {
         setLanguage(updates.language);
-      }
-      if (updates.aiStyle && updates.aiStyle in AI_STYLES) {
-        try {
-          localStorage.setItem('nexos_ai_style', updates.aiStyle);
-        } catch {
-          // ignore
-        }
       }
       setUIPreferences(p => ({ ...p, ...updates }));
     },
@@ -1114,7 +1362,11 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
   }, [logActivity]);
 
   const addTask = useCallback((task: Omit<Task, 'id'>) => {
-    const newTask = { ...task, id: newId() };
+    const newTask: Task = {
+      ...task,
+      createdAt: task.createdAt || new Date().toISOString(),
+      id: newId(),
+    };
     setTasks(prev => [...prev, newTask]);
     logActivity({
       type: 'task_added',
@@ -1147,34 +1399,70 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
     });
   }, [logActivity]);
 
-  const toggleHabit = useCallback((id: number) => {
+  const toggleHabit = useCallback((id: number, dateStr?: string) => {
     const today = toDateStr();
+    const targetDate = dateStr || today;
     const lang = languageRef.current;
     setHabits(prev => prev.map(h => {
       if (h.id !== id) return h;
-      const nowDone = !h.completedToday;
-      const existingDates = h.completedDates || [];
-      const nextDates = nowDone
-        ? (existingDates.includes(today) ? existingDates : [...existingDates, today])
-        : existingDates.filter(d => d !== today);
-      const nextStreak = nowDone ? h.streak + 1 : Math.max(0, h.streak - 1);
+      const existingDates = new Set(h.completedDates || []);
+      if (h.day && h.completedToday) existingDates.add(h.day);
+      const wasDone = existingDates.has(targetDate);
+      if (wasDone) existingDates.delete(targetDate);
+      else existingDates.add(targetDate);
+      const nextDates = Array.from(existingDates).sort();
+      const nextCompletedToday = targetDate === today ? !wasDone : existingDates.has(today);
+      const updatedHabitBase: Habit = {
+        ...h,
+        day: today,
+        completedToday: nextCompletedToday,
+        completedDates: nextDates,
+        restDates: (h.restDates || []).filter(d => d !== targetDate),
+      };
+      const nextStreak = computeHabitFlexibleStreak(updatedHabitBase, today);
       logActivity({
-        type: nowDone ? 'habit_checked' : 'habit_unchecked',
-        title: getTranslation(lang, nowDone ? 'sysLog.habitCheckedTitle' : 'sysLog.habitUncheckedTitle', { name: h.name }),
+        type: !wasDone ? 'habit_checked' : 'habit_unchecked',
+        title: getTranslation(lang, !wasDone ? 'sysLog.habitCheckedTitle' : 'sysLog.habitUncheckedTitle', { name: h.name }),
         description: getTranslation(lang, 'sysLog.habitStreakDesc', { days: nextStreak }),
         module: 'habits',
-        status: nowDone ? 'success' : 'info',
+        status: !wasDone ? 'success' : 'info',
       });
       return {
-        ...h,
-        completedToday: nowDone,
+        ...updatedHabitBase,
         streak: nextStreak,
-        completedDates: nextDates,
       };
     }));
   }, [logActivity]);
 
-  const addHabit = useCallback((name: string, icon: string): Habit => {
+  const toggleHabitRestDay = useCallback((id: number, dateStr?: string) => {
+    const today = toDateStr();
+    const targetDate = dateStr || today;
+    setHabits(prev => prev.map(h => {
+      if (h.id !== id) return h;
+      const rests = new Set(h.restDates || []);
+      if (rests.has(targetDate)) rests.delete(targetDate);
+      else rests.add(targetDate);
+      const updated: Habit = {
+        ...h,
+        restDates: Array.from(rests).sort(),
+      };
+      return {
+        ...updated,
+        streak: computeHabitFlexibleStreak(updated, today),
+      };
+    }));
+  }, []);
+
+  const addHabit = useCallback((
+    name: string,
+    icon: string,
+    options?: {
+      scheduleType?: HabitScheduleType;
+      weeklyTarget?: number;
+      daysOfWeek?: number[];
+      linkedGoalId?: number;
+    }
+  ): Habit => {
     const newHabit: Habit = {
       id: newId(),
       name,
@@ -1184,6 +1472,11 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
       history: [false, false, false, false, false, false, false],
       completedDates: [],
       day: toDateStr(),
+      scheduleType: options?.scheduleType || 'daily',
+      weeklyTarget: options?.weeklyTarget,
+      daysOfWeek: options?.daysOfWeek,
+      restDates: [],
+      linkedGoalId: options?.linkedGoalId,
     };
     setHabits(prev => [...prev, newHabit]);
     const lang = languageRef.current;
@@ -1196,6 +1489,15 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
     });
     return newHabit;
   }, [logActivity]);
+
+  const updateHabit = useCallback((habit: Habit) => {
+    const today = toDateStr();
+    setHabits(prev => prev.map(h => (
+      h.id === habit.id
+        ? { ...habit, streak: computeHabitFlexibleStreak(habit, today) }
+        : h
+    )));
+  }, []);
 
   const removeHabit = useCallback((id: number) => {
     const lang = languageRef.current;
@@ -1213,6 +1515,52 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
       return prev.filter(h => h.id !== id);
     });
   }, [logActivity]);
+
+  // ── Knowledge Notes CRUD ──
+
+  const addNote = useCallback((
+    note: Partial<Omit<KnowledgeNote, 'id' | 'createdAt' | 'updatedAt'>> & { title: string }
+  ): KnowledgeNote => {
+    const now = new Date().toISOString();
+    const created = normalizeNote({
+      ...note,
+      id: newId(),
+      links: note.links || emptyNoteLinks(),
+      createdAt: now,
+      updatedAt: now,
+    });
+    setNotes(prev => [created, ...prev]);
+    logActivity({
+      type: 'system',
+      title: getTranslation(languageRef.current, 'sysLog.noteAddedTitle', { title: created.title || '—' }),
+      description: created.category,
+      module: 'analytics',
+      status: 'info',
+    });
+    return created;
+  }, [logActivity]);
+
+  const updateNote = useCallback((note: KnowledgeNote) => {
+    const updated = normalizeNote({ ...note, updatedAt: new Date().toISOString() });
+    setNotes(prev => prev.map(item => (item.id === updated.id ? updated : item)));
+  }, []);
+
+  const removeNote = useCallback((id: number) => {
+    setNotes(prev => prev.filter(item => item.id !== id));
+    setStrategicGoals(prev => prev);
+  }, []);
+
+  const toggleNoteFavorite = useCallback((id: number) => {
+    setNotes(prev => prev.map(item => (
+      item.id === id ? { ...item, isFavorite: !item.isFavorite, updatedAt: new Date().toISOString() } : item
+    )));
+  }, []);
+
+  const toggleNoteArchive = useCallback((id: number) => {
+    setNotes(prev => prev.map(item => (
+      item.id === id ? { ...item, isArchived: !item.isArchived, updatedAt: new Date().toISOString() } : item
+    )));
+  }, []);
 
   const addTransaction = useCallback((t: Omit<Transaction, 'id'>) => {
     const lang = languageRef.current;
@@ -1488,7 +1836,7 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
   }, [addTransaction, logActivity]);
 
   const addStrategicGoal = useCallback((goal: Omit<StrategicGoal, 'id'>): StrategicGoal => {
-    const created: StrategicGoal = { ...goal, id: newId() };
+    const created = normalizeStrategicGoal({ ...goal, id: newId() });
     setStrategicGoals(prev => [...prev, created]);
     logActivity({
       type: 'okr_updated',
@@ -1501,7 +1849,8 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
   }, [logActivity]);
 
   const updateStrategicGoal = useCallback((goal: StrategicGoal) => {
-    setStrategicGoals(prev => prev.map(item => item.id === goal.id ? goal : item));
+    const normalized = normalizeStrategicGoal(goal);
+    setStrategicGoals(prev => prev.map(item => item.id === normalized.id ? normalized : item));
   }, []);
 
   const removeStrategicGoal = useCallback((id: number) => {
@@ -1725,11 +2074,12 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
     setFeedbackEntries(prev => prev.filter(item => item.id !== id));
   }, []);
 
-  const clearData = useCallback((items: { tasks?: boolean; habits?: boolean; transactions?: boolean; goals?: boolean; all?: boolean }) => {
+  const clearData = useCallback((items: { tasks?: boolean; habits?: boolean; transactions?: boolean; goals?: boolean; notes?: boolean; all?: boolean }) => {
     if (items.all || items.tasks) { setTasks([]); setCalendarEvents([]); }
     if (items.all || items.habits) setHabits([]);
     if (items.all || items.transactions) { setTransactions([]); if (items.all) setFinanceAccounts([]); }
     if (items.all || items.goals) { setSavingsGoals([]); setStrategicGoals([]); }
+    if (items.all || items.notes) { setNotes([]); }
     if (items.all) {
       setActivityLog([]);
       setNotifications([]);
@@ -1750,6 +2100,7 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
         uiPreferences,
         tasks,
         habits,
+        notes,
         transactions,
         financeAccounts,
         savingsGoals,
@@ -1769,6 +2120,7 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
     uiPreferences,
     tasks,
     habits,
+    notes,
     transactions,
     financeAccounts,
     savingsGoals,
@@ -1791,7 +2143,14 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
       const d = obj.data as NexosFullBackup['data'];
 
       if (d.userProfile && typeof d.userProfile === 'object') {
-        setUserProfile(prev => ({ ...prev, ...d.userProfile, schemaVersion: SCHEMA_VERSION }));
+        setUserProfile(prev => ({
+          ...prev,
+          ...d.userProfile,
+          schemaVersion: SCHEMA_VERSION,
+          evolution: d.userProfile?.evolution
+            ? normalizeEvolution(d.userProfile.evolution)
+            : prev.evolution,
+        }));
       }
       if (d.uiPreferences && typeof d.uiPreferences === 'object') {
         setUIPreferences(prev => ({ ...prev, ...d.uiPreferences }));
@@ -1801,6 +2160,7 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
       }
       if (Array.isArray(d.tasks)) setTasks(d.tasks);
       if (Array.isArray(d.habits)) setHabits(d.habits);
+      if (Array.isArray(d.notes)) setNotes(d.notes.map(n => normalizeNote(n)));
       if (Array.isArray(d.transactions)) {
         transactionsRef.current = d.transactions;
         setTransactions(d.transactions);
@@ -1810,7 +2170,7 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
         setFinanceAccounts(d.financeAccounts);
       }
       if (Array.isArray(d.savingsGoals)) setSavingsGoals(d.savingsGoals);
-      if (Array.isArray(d.strategicGoals)) setStrategicGoals(d.strategicGoals);
+      if (Array.isArray(d.strategicGoals)) setStrategicGoals(d.strategicGoals.map(normalizeStrategicGoal));
       if (Array.isArray(d.budgetCategories) && d.budgetCategories.length > 0) {
         const normalizedCats = d.budgetCategories.map(c => ({ ...c, type: c.type || 'expense' }));
         categoriesRef.current = normalizedCats;
@@ -1966,12 +2326,17 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
   return (
     <AppContext.Provider value={{
       isDarkMode, toggleDarkMode,
-      userProfile, updateUserProfile, toggleFopDeadline, completeOnboarding, reopenOnboarding,
+      userProfile, updateUserProfile, toggleFopDeadline, setEntrepreneurshipEnabled, completeOnboarding, reopenOnboarding,
+      evolution, lifeAreas, aiPrivacy, dashboardPrefs,
+      activateEvolutionModule, toggleEvolutionModule, toggleModuleNavVisibility,
+      dismissHint, reopenHint, recordWeeklyReview, markAnalyticsVisited,
+      addLifeArea, removeLifeArea, updateAiPrivacy, updateDashboardPrefs,
       uiPreferences, updateUIPreferences, workspaceMode, setWorkspaceMode,
       analyticsConfig, updateAnalyticsConfig,
       notificationPreferences, updateNotificationPreferences,
       tasks, toggleTask, completeTaskWithTime, addTask, updateTask, removeTask,
-      habits, toggleHabit, addHabit, removeHabit,
+      habits, toggleHabit, toggleHabitRestDay, addHabit, updateHabit, removeHabit,
+      notes, addNote, updateNote, removeNote, toggleNoteFavorite, toggleNoteArchive,
       transactions, addTransaction, updateTransaction, removeTransaction,
       financeAccounts, addFinanceAccount, updateFinanceAccount, removeFinanceAccount, transferBetweenAccounts, getAccountBalance,
       savingsGoals, addSavingsGoal, updateSavingsGoal, removeSavingsGoal, transferSavingsFunds,
@@ -1986,7 +2351,7 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
       importFullBackup,
       activityLog, logActivity,
       notifications, markNotificationRead, markAllRead, dismissNotification, unreadCount,
-      recommendations, riskScore,
+      recommendations, attentionSignals,
     }}>
       {children}
     </AppContext.Provider>

@@ -113,7 +113,8 @@ export async function generateAnalyticsDocxBlob(
     budgetCategories,
     savingsGoals,
     strategicGoals,
-    riskScore,
+    attentionSignals,
+    evolutionStage = 'organizer',
     todayStr,
   } = snapshot;
 
@@ -161,7 +162,7 @@ export async function generateAnalyticsDocxBlob(
         new TextRun({
           text:
             `${L.userPrefix}: ${`${userProfile.firstName} ${userProfile.lastName}`.trim()}` +
-            `  ·  ${L.datePrefix}: ${todayStr}  ·  ${L.riskPrefix}: ${riskScore.total}/100 (${L.risk[riskScore.level] || riskScore.level})`,
+            `  ·  ${L.datePrefix}: ${todayStr}  ·  ${evolutionStage}`,
           size: 20,
           color: '64748B',
         }),
@@ -172,7 +173,6 @@ export async function generateAnalyticsDocxBlob(
   // ── 1. AI Audit ──
   if (aiAudit) {
     children.push(heading(L.s1AiTitle, HeadingLevel.HEADING_1));
-    children.push(bodyParagraph(`${aiAudit.healthScore}/100`, L.aiHealthPrefix));
     children.push(bodyParagraph(aiAudit.executiveSummary));
 
     if (aiAudit.historicalAnalysis && aiAudit.historicalAnalysis.length > 0) {
@@ -251,9 +251,13 @@ export async function generateAnalyticsDocxBlob(
   } else {
     children.push(heading(L.s1RiskTitle, HeadingLevel.HEADING_1));
     children.push(bodyParagraph(L.noAuditNote));
-    riskScore.indicators.forEach(ind => {
-      children.push(bulletParagraph(`${ind.value}% (${ind.description})`, `${ind.label}: `));
-    });
+    if (attentionSignals.length === 0) {
+      children.push(bulletParagraph('OK'));
+    } else {
+      attentionSignals.forEach(sig => {
+        children.push(bulletParagraph(`${sig.metricValue} / ${sig.thresholdValue} (${sig.actionPath})`, `[${L.severity[sig.severity] || sig.severity}] ${sig.kind}: `));
+      });
+    }
   }
 
   // ── 1B. Month comparison ──

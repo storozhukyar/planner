@@ -148,7 +148,23 @@ export function habitAnalytics(habits: Habit[], now = new Date(), todayLabel?: s
     const last7Count = last7Flags.filter(Boolean).length;
     const prev7Count = prev7Dates.filter(d => isHabitDoneOnDate(h, d, todayStr, now)).length;
     const delta = last7Count - prev7Count;
-    const rate7d = Math.round((last7Count / 7) * 100);
+    const scheduleType = h.scheduleType || 'daily';
+    let targetDays = 7;
+    if (scheduleType === 'weekly_target') {
+      targetDays = Math.max(1, Math.min(7, Number(h.weeklyTarget) || 3));
+    } else if (scheduleType === 'selected_days') {
+      const days = h.daysOfWeek && h.daysOfWeek.length > 0 ? h.daysOfWeek : [1, 3, 5];
+      targetDays = Math.max(
+        1,
+        last7Dates.filter(d => {
+          const dt = new Date(d + 'T00:00:00');
+          return days.includes(dt.getDay()) && !(h.restDates || []).includes(d);
+        }).length
+      );
+    } else if (h.restDates && h.restDates.length > 0) {
+      targetDays = Math.max(1, last7Dates.filter(d => !h.restDates!.includes(d)).length);
+    }
+    const rate7d = Math.min(100, Math.round((last7Count / targetDays) * 100));
     return {
       id: h.id,
       name: h.name,
@@ -165,9 +181,16 @@ export function habitAnalytics(habits: Habit[], now = new Date(), todayLabel?: s
 
   const totalCheckins7d = perHabit.reduce((sum, h) => sum + h.last7Count, 0);
   const prevCheckins7d = perHabit.reduce((sum, h) => sum + h.prev7Count, 0);
-  const possible = habits.length * 7;
-  const overallRate7d = possible > 0 ? Math.round((totalCheckins7d / possible) * 100) : 0;
-  const prevRate7d = possible > 0 ? Math.round((prevCheckins7d / possible) * 100) : 0;
+  const possible = habits.reduce((sum, h) => {
+    if (h.scheduleType === 'weekly_target') return sum + Math.max(1, Math.min(7, Number(h.weeklyTarget) || 3));
+    if (h.scheduleType === 'selected_days') {
+      const days = h.daysOfWeek && h.daysOfWeek.length > 0 ? h.daysOfWeek : [1, 3, 5];
+      return sum + Math.max(1, last7Dates.filter(d => days.includes(new Date(d + 'T00:00:00').getDay())).length);
+    }
+    return sum + 7;
+  }, 0);
+  const overallRate7d = possible > 0 ? Math.min(100, Math.round((totalCheckins7d / possible) * 100)) : 0;
+  const prevRate7d = possible > 0 ? Math.min(100, Math.round((prevCheckins7d / possible) * 100)) : 0;
   const deltaPercent = overallRate7d - prevRate7d;
 
   return {

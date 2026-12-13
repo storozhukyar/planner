@@ -1,20 +1,46 @@
-import { Outlet, NavLink, useNavigate, Navigate } from 'react-router';
+import { Outlet, NavLink, useNavigate, Navigate, useLocation } from 'react-router';
 import {
-  LayoutDashboard, CalendarDays, Crosshair, Wallet, LineChart, Bell, Plus,
-  ArrowLeft, CheckSquare, Repeat2, ReceiptText, Target, Settings as SettingsIcon,
-  History as HistoryIcon, Trash2, Sparkles, SlidersHorizontal, MessageSquarePlus,
-  Compass, CheckCircle2, Circle, Flame, ArrowDownRight, ArrowUpRight, Copy, Check,
-  Download, Snowflake, Bug, Lightbulb, MessageCircle, Search
+  LayoutDashboard,
+  CalendarDays,
+  FileText,
+  Target,
+  Wallet,
+  LineChart,
+  Bell,
+  Plus,
+  ArrowLeft,
+  CheckSquare,
+  Repeat2,
+  ReceiptText,
+  Compass,
+  Settings as SettingsIcon,
+  History as HistoryIcon,
+  Trash2,
+  Sparkles,
+  SlidersHorizontal,
+  MessageSquarePlus,
+  CheckCircle2,
+  Circle,
+  ArrowDownRight,
+  ArrowUpRight,
+  Copy,
+  Check,
+  Bug,
+  Lightbulb,
+  MessageCircle,
+  Search,
+  MoreHorizontal,
+  X,
+  ChevronRight,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { toast } from 'sonner';
 import { Modal } from './Modal';
 import { AIAssistantModal } from './AIAssistantModal';
 import { NexosLogo } from './NexosLogo';
-import { FestiveOverlay } from './FestiveOverlay';
-import { SystemGuideModal } from './SystemGuideModal';
 import { SyncStatusBadge } from './SyncStatusBadge';
 import { CommandSearchModal } from './CommandSearchModal';
-import { HelpTip } from './HelpTip';
+import { EmojiPicker } from './EmojiPicker';
 import {
   CURRENCY_META,
   formatMoney,
@@ -23,22 +49,27 @@ import {
   useAppContext,
   type CurrencyCode,
   type FeedbackEntry,
+  type HabitScheduleType,
 } from '../context/AppContext';
 import { useLanguage } from '../i18n/LanguageContext';
 import { translateBuiltInCategory } from '../i18n/helpers';
-import { EmojiPicker } from './EmojiPicker';
-import { WorkspaceModeSwitch } from './WorkspaceModeSwitch';
 import { toDateStr } from '../utils/date';
+import {
+  STAGE_DEFINITIONS,
+  isModuleEnabled,
+  isModuleVisibleInNav,
+  type LifeAreaId,
+} from '../utils/evolution';
+import { NOTE_CATEGORIES, type NoteCategory } from '../utils/notes';
 import {
   getAccountScope,
   getTransactionScope,
   matchesCategoryScope,
-  matchesGoalScope,
   toUahAmount,
   type WorkspaceMode,
 } from '../utils/fop';
 
-type CreateAction = 'task' | 'habit' | 'transaction' | 'goal' | null;
+type CreateAction = 'task' | 'note' | 'habit' | 'transaction' | 'goal' | null;
 type CommandTab = 'create' | 'control' | 'feedback';
 
 interface DraftStep {
@@ -50,7 +81,6 @@ interface DraftStep {
 interface DraftGoalTask {
   title: string;
   deadline: string;
-  time: string;
 }
 
 export function Layout() {
@@ -58,16 +88,21 @@ export function Layout() {
     unreadCount,
     userProfile,
     uiPreferences,
+    evolution,
+    lifeAreas,
     workspaceMode,
     tasks,
     habits,
+    notes,
     transactions,
     toggleTask,
     toggleHabit,
     addTask,
+    addNote,
     addHabit,
     addTransaction,
     addStrategicGoal,
+    activateEvolutionModule,
     budgetCategories,
     financeAccounts,
     strategicGoals,
@@ -78,26 +113,15 @@ export function Layout() {
   } = useAppContext();
   const { t, language } = useLanguage();
   const navigate = useNavigate();
-
-  const feedbackAreas = useMemo(
-    () => [
-      { id: 'Головна', label: t('nav.dashboard') },
-      { id: 'Планер', label: t('nav.planner') },
-      { id: 'Стратегія', label: t('nav.strategy') },
-      { id: 'Фінанси', label: t('nav.finance') },
-      { id: 'Аналітика', label: t('nav.analytics') },
-      { id: 'Дизайн і мова', label: t('layout.areaDesignLang') },
-      { id: 'Загальне', label: t('layout.areaGeneral') },
-    ],
-    [t]
-  );
+  const location = useLocation();
+  const isUk = language === 'uk';
 
   const [createOpen, setCreateOpen] = useState(false);
   const [commandTab, setCommandTab] = useState<CommandTab>('create');
   const [createAction, setCreateAction] = useState<CreateAction>(null);
   const [aiOpen, setAiOpen] = useState(false);
-  const [guideOpen, setGuideOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [moreSheetOpen, setMoreSheetOpen] = useState(false);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -110,9 +134,37 @@ export function Layout() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  useEffect(() => {
+    setMoreSheetOpen(false);
+  }, [location.pathname]);
+
+  const today = toDateStr();
+
   // Quick create form state
-  const [task, setTask] = useState({ title: '', priority: 'Medium' as 'High' | 'Medium' | 'Low', time: '09:00', deadline: toDateStr(), deadlineTime: '', desc: '', goalId: '' });
-  const [habit, setHabit] = useState({ name: '', icon: '⭐' });
+  const [task, setTask] = useState({
+    title: '',
+    priority: 'Medium' as 'High' | 'Medium' | 'Low',
+    placement: 'inbox' as 'inbox' | 'today' | 'date',
+    date: today,
+    time: '',
+    duration: 30,
+    desc: '',
+    goalId: '',
+  });
+  const [noteForm, setNoteForm] = useState({
+    title: '',
+    category: 'quick' as NoteCategory,
+    tagsText: '',
+    content: '',
+    goalId: '',
+  });
+  const [habit, setHabit] = useState({
+    name: '',
+    icon: '✓',
+    scheduleType: 'daily' as HabitScheduleType,
+    weeklyTarget: 3,
+    daysOfWeek: [1, 3, 5] as number[],
+  });
   const [transaction, setTransaction] = useState({
     title: '',
     amount: '',
@@ -121,46 +173,78 @@ export function Layout() {
     currency: 'UAH' as CurrencyCode,
     accountId: '',
     goalId: '',
-    scope: workspaceMode as WorkspaceMode,
-    isFopIncome: workspaceMode === 'fop',
+    scope: 'personal' as WorkspaceMode,
+    isFopIncome: false,
   });
-  const [goal, setGoal] = useState({ title: '', deadline: '', scope: workspaceMode as WorkspaceMode });
+  const [goal, setGoal] = useState({
+    title: '',
+    lifeAreaId: 'personal_growth' as LifeAreaId,
+    desiredResult: '',
+    nextAction: '',
+    deadline: '',
+    isWeeklyActive: true,
+    scope: 'personal' as WorkspaceMode,
+  });
   const [goalSteps, setGoalSteps] = useState<DraftStep[]>([{ title: '', deadline: '', comment: '' }]);
-  const [goalTasks, setGoalTasks] = useState<DraftGoalTask[]>([{ title: '', deadline: toDateStr(), time: '09:00' }]);
+  const [goalTasks, setGoalTasks] = useState<DraftGoalTask[]>([{ title: '', deadline: '' }]);
 
-  // Quick control inline tx state
+  // Fast inline tx state
   const [fastTxTitle, setFastTxTitle] = useState('');
   const [fastTxAmount, setFastTxAmount] = useState('');
   const [fastTxType, setFastTxType] = useState<'expense' | 'income'>('expense');
   const [fastTxAccountId, setFastTxAccountId] = useState('');
   const [fastTxCurrency, setFastTxCurrency] = useState<CurrencyCode>('UAH');
 
-  // Feedback form & filter state
+  // Feedback state
   const [fbKind, setFbKind] = useState<'comment' | 'suggestion' | 'bug'>('comment');
-  const [fbArea, setFbArea] = useState('Головна');
+  const [fbArea, setFbArea] = useState('Сьогодні');
   const [fbTitle, setFbTitle] = useState('');
   const [fbMessage, setFbMessage] = useState('');
   const [fbFilter, setFbFilter] = useState<'all' | 'open' | 'resolved'>('all');
   const [fbJustSaved, setFbJustSaved] = useState(false);
   const [fbCopied, setFbCopied] = useState(false);
 
-  const today = toDateStr();
-  const todayTasks = useMemo(() => tasks.filter(item => !item.date || item.date === today), [tasks, today]);
-  const pendingTasksCount = useMemo(() => todayTasks.filter(item => !item.completed).length, [todayTasks]);
+  const feedbackAreas = useMemo(
+    () => [
+      { id: 'Сьогодні', label: t('nav.today') },
+      { id: 'Планер', label: t('nav.planner') },
+      { id: 'Нотатки', label: t('nav.notes') },
+      { id: 'Цілі', label: t('nav.goals') },
+      { id: 'Фінанси', label: t('nav.finance') },
+      { id: 'Аналітика', label: t('nav.analytics') },
+      { id: 'Загальне', label: t('layout.areaGeneral') },
+    ],
+    [t]
+  );
+
+  const fopEnabled = Boolean(userProfile.fopConfig?.enabled);
+  const notesEnabled = isModuleEnabled(evolution, 'notes');
+  const goalsEnabled = isModuleEnabled(evolution, 'goals');
+  const habitsEnabled = isModuleEnabled(evolution, 'habits');
+  const financeEnabled = isModuleEnabled(evolution, 'finance');
+
+  const todayTasks = useMemo(() => tasks.filter(item => item.date === today), [tasks, today]);
+  const inboxCount = useMemo(() => tasks.filter(item => !item.date && !item.completed).length, [tasks]);
+  const pendingTodayCount = useMemo(() => todayTasks.filter(item => !item.completed).length, [todayTasks]);
 
   const scopedQuickAccounts = useMemo(
-    () => financeAccounts.filter(a => getAccountScope(a) === workspaceMode),
-    [financeAccounts, workspaceMode]
+    () => (fopEnabled ? financeAccounts : financeAccounts.filter(a => getAccountScope(a) === 'personal')),
+    [financeAccounts, fopEnabled]
   );
 
   const operatingUahNet = useMemo(() => {
+    const scopeFilter: WorkspaceMode = fopEnabled ? workspaceMode : 'personal';
     const uahTx = transactions.filter(
-      tx => !isInternalTransfer(tx) && getTransactionScope(tx, financeAccounts) === workspaceMode
+      tx => !isInternalTransfer(tx) && getTransactionScope(tx, financeAccounts) === scopeFilter
     );
-    const inc = uahTx.filter(tx => tx.type === 'income').reduce((s, tx) => s + toUahAmount(tx.amount, tx.currency, userProfile.fopConfig?.fxRates), 0);
-    const exp = uahTx.filter(tx => tx.type === 'expense').reduce((s, tx) => s + toUahAmount(tx.amount, tx.currency, userProfile.fopConfig?.fxRates), 0);
+    const inc = uahTx
+      .filter(tx => tx.type === 'income')
+      .reduce((s, tx) => s + toUahAmount(tx.amount, tx.currency, userProfile.fopConfig?.fxRates), 0);
+    const exp = uahTx
+      .filter(tx => tx.type === 'expense')
+      .reduce((s, tx) => s + toUahAmount(tx.amount, tx.currency, userProfile.fopConfig?.fxRates), 0);
     return Math.round(inc - exp);
-  }, [transactions, financeAccounts, workspaceMode, userProfile.fopConfig?.fxRates]);
+  }, [transactions, financeAccounts, fopEnabled, workspaceMode, userProfile.fopConfig?.fxRates]);
 
   const openFeedbackCount = useMemo(
     () => feedbackEntries.filter(entry => !entry.resolved).length,
@@ -173,6 +257,80 @@ export function Layout() {
     return feedbackEntries;
   }, [feedbackEntries, fbFilter]);
 
+  const navItems = useMemo(() => {
+    const items: { id: string; to: string; icon: ReactNode; label: string; meta?: string }[] = [
+      {
+        id: 'today',
+        to: '/',
+        icon: <LayoutDashboard size={18} strokeWidth={1.9} />,
+        label: t('nav.today'),
+        meta: pendingTodayCount > 0 ? String(pendingTodayCount) : undefined,
+      },
+      {
+        id: 'planner',
+        to: '/planner',
+        icon: <CalendarDays size={18} strokeWidth={1.9} />,
+        label: t('nav.planner'),
+        meta: inboxCount > 0 ? String(inboxCount) : undefined,
+      },
+    ];
+
+    if (isModuleVisibleInNav(evolution, 'notes')) {
+      items.push({
+        id: 'notes',
+        to: '/notes',
+        icon: <FileText size={18} strokeWidth={1.9} />,
+        label: t('nav.notes'),
+        meta: notes.filter(n => !n.isArchived).length > 0 ? String(notes.filter(n => !n.isArchived).length) : undefined,
+      });
+    }
+
+    if (isModuleVisibleInNav(evolution, 'goals')) {
+      items.push({
+        id: 'goals',
+        to: '/strategy',
+        icon: <Target size={18} strokeWidth={1.9} />,
+        label: t('nav.goals'),
+      });
+    }
+
+    if (isModuleVisibleInNav(evolution, 'finance')) {
+      items.push({
+        id: 'finance',
+        to: '/finance',
+        icon: <Wallet size={18} strokeWidth={1.9} />,
+        label: t('nav.finance'),
+      });
+    }
+
+    if (
+      isModuleVisibleInNav(evolution, 'basic_review') ||
+      isModuleVisibleInNav(evolution, 'advanced_analytics') ||
+      isModuleVisibleInNav(evolution, 'life_architecture')
+    ) {
+      items.push({
+        id: 'analytics',
+        to: '/analytics',
+        icon: <LineChart size={18} strokeWidth={1.9} />,
+        label: t('nav.analytics'),
+      });
+    }
+
+    return items;
+  }, [evolution, t, pendingTodayCount, inboxCount, notes]);
+
+  // Mobile bottom bar stays strict max 4 primary tabs + 1 "More" button
+  const mobilePrimaryTabs = navItems.slice(0, 4);
+  const mobileOverflowNav = navItems.slice(4);
+
+  const stageDef = STAGE_DEFINITIONS[evolution.currentStage];
+  const stageMilestonesTotal = stageDef.milestonesToAdvance.length;
+  const stageMilestonesDone = stageDef.milestonesToAdvance.filter(m =>
+    evolution.completedMilestones.includes(m)
+  ).length;
+  const stagePct =
+    stageMilestonesTotal > 0 ? Math.round((stageMilestonesDone / stageMilestonesTotal) * 100) : 100;
+
   const closeCreate = () => {
     setCreateOpen(false);
     setCreateAction(null);
@@ -181,12 +339,11 @@ export function Layout() {
   const openQuickCreate = (action: CreateAction = null, tab: CommandTab = 'create') => {
     setTransaction(current => ({
       ...current,
-      scope: workspaceMode,
+      scope: 'personal',
       accountId: '',
       category: '',
-      isFopIncome: workspaceMode === 'fop',
+      isFopIncome: false,
     }));
-    setGoal(current => ({ ...current, scope: workspaceMode }));
     setFastTxAccountId('');
     setCommandTab(tab);
     setCreateAction(action);
@@ -197,6 +354,8 @@ export function Layout() {
     const todayDate = toDateStr();
 
     if (createAction === 'task' && task.title.trim()) {
+      const targetDate =
+        task.placement === 'today' ? todayDate : task.placement === 'date' ? task.date || todayDate : '';
       addTask({
         title: task.title.trim(),
         priority: task.priority,
@@ -204,35 +363,92 @@ export function Layout() {
         progress: 0,
         desc: task.desc.trim(),
         time: task.time || undefined,
-        date: task.deadline || todayDate,
-        deadline: task.deadline || todayDate,
-        deadlineTime: task.deadlineTime || undefined,
+        duration: task.duration || 30,
+        date: targetDate,
+        deadline: targetDate || undefined,
         goalId: task.goalId ? Number(task.goalId) : undefined,
       });
-      setTask({ title: '', priority: 'Medium', time: '09:00', deadline: todayDate, deadlineTime: '', desc: '', goalId: '' });
+      setTask({
+        title: '',
+        priority: 'Medium',
+        placement: 'inbox',
+        date: todayDate,
+        time: '',
+        duration: 30,
+        desc: '',
+        goalId: '',
+      });
+      toast.success(targetDate ? t('planner.taskAddedToast', { title: task.title.trim() }) : (isUk ? 'Додано у Вхідні (Inbox)' : 'Added to Inbox'));
+    } else if (createAction === 'note' && (noteForm.title.trim() || noteForm.content.trim())) {
+      const tags = noteForm.tagsText
+        .split(',')
+        .map(s => s.trim())
+        .filter(Boolean);
+      addNote({
+        title: noteForm.title.trim() || (isUk ? 'Швидка нотатка' : 'Quick note'),
+        content: noteForm.content.trim(),
+        category: noteForm.category,
+        tags,
+        links: {
+          goalIds: noteForm.goalId ? [Number(noteForm.goalId)] : [],
+          stepIds: [],
+          taskIds: [],
+          eventIds: [],
+        },
+      });
+      setNoteForm({ title: '', category: 'quick', tagsText: '', content: '', goalId: '' });
+      toast.success(isUk ? 'Нотатку збережено' : 'Note saved');
     } else if (createAction === 'habit' && habit.name.trim()) {
-      addHabit(habit.name.trim(), habit.icon || '⭐');
-      setHabit({ name: '', icon: '⭐' });
+      addHabit(habit.name.trim(), habit.icon || '✓', {
+        scheduleType: habit.scheduleType,
+        weeklyTarget: habit.scheduleType === 'weekly_target' ? habit.weeklyTarget : undefined,
+        daysOfWeek: habit.scheduleType === 'selected_days' ? habit.daysOfWeek : undefined,
+      });
+      setHabit({ name: '', icon: '✓', scheduleType: 'daily', weeklyTarget: 3, daysOfWeek: [1, 3, 5] });
     } else if (createAction === 'transaction' && transaction.title.trim() && Number(transaction.amount) > 0) {
-      const acc = transaction.accountId ? financeAccounts.find(a => String(a.id) === transaction.accountId) : undefined;
+      const acc = transaction.accountId
+        ? financeAccounts.find(a => String(a.id) === transaction.accountId)
+        : undefined;
+      const effectiveScope: WorkspaceMode = fopEnabled ? transaction.scope : 'personal';
       addTransaction({
         title: transaction.title.trim(),
         amount: Number(transaction.amount),
         type: transaction.type,
-        category: transaction.category || (transaction.type === 'income' ? (transaction.scope === 'fop' ? 'Дохід ФОП' : 'Інший дохід') : 'Без категорії'),
+        category:
+          transaction.category ||
+          (transaction.type === 'income'
+            ? effectiveScope === 'fop'
+              ? 'Дохід ФОП'
+              : 'Інший дохід'
+            : 'Без категорії'),
         date: todayDate,
         currency: transaction.currency || acc?.currency || 'UAH',
         accountId: acc?.id,
         goalId: transaction.goalId ? Number(transaction.goalId) : undefined,
-        scope: transaction.scope,
-        isFopIncome: transaction.type === 'income' && transaction.scope === 'fop' ? transaction.isFopIncome : false,
+        scope: effectiveScope,
+        isFopIncome: transaction.type === 'income' && effectiveScope === 'fop' ? transaction.isFopIncome : false,
       });
-      setTransaction({ title: '', amount: '', type: 'expense', category: '', currency: 'UAH', accountId: '', goalId: '', scope: workspaceMode, isFopIncome: workspaceMode === 'fop' });
+      setTransaction({
+        title: '',
+        amount: '',
+        type: 'expense',
+        category: '',
+        currency: 'UAH',
+        accountId: '',
+        goalId: '',
+        scope: 'personal',
+        isFopIncome: false,
+      });
     } else if (createAction === 'goal' && goal.title.trim()) {
       const created = addStrategicGoal({
         title: goal.title.trim(),
+        lifeAreaId: goal.lifeAreaId,
+        desiredResult: goal.desiredResult.trim() || undefined,
+        nextAction: goal.nextAction.trim() || undefined,
+        isWeeklyActive: goal.isWeeklyActive,
+        status: 'active',
         deadline: goal.deadline,
-        scope: goal.scope,
+        scope: fopEnabled ? goal.scope : 'personal',
         steps: goalSteps
           .filter(s => s.title.trim())
           .map(s => ({
@@ -254,14 +470,22 @@ export function Layout() {
             desc: t('layout.taskForGoalDesc', { title: created.title }),
             priority: 'Medium',
             goalId: created.id,
-            time: gt.time || undefined,
-            date: gt.deadline || todayDate,
-            deadline: gt.deadline || todayDate,
+            // Never auto-force today's date onto goal tasks
+            date: gt.deadline || '',
+            deadline: gt.deadline || undefined,
           });
         });
-      setGoal({ title: '', deadline: '', scope: workspaceMode });
+      setGoal({
+        title: '',
+        lifeAreaId: 'personal_growth',
+        desiredResult: '',
+        nextAction: '',
+        deadline: '',
+        isWeeklyActive: true,
+        scope: 'personal',
+      });
       setGoalSteps([{ title: '', deadline: '', comment: '' }]);
-      setGoalTasks([{ title: '', deadline: todayDate, time: '09:00' }]);
+      setGoalTasks([{ title: '', deadline: '' }]);
     } else {
       return;
     }
@@ -273,7 +497,7 @@ export function Layout() {
     const amount = Number(fastTxAmount);
     if (!fastTxTitle.trim() || !amount || amount <= 0) return;
     const acc = fastTxAccountId ? financeAccounts.find(a => String(a.id) === fastTxAccountId) : undefined;
-    const txScope: WorkspaceMode = acc ? getAccountScope(acc) : workspaceMode;
+    const txScope: WorkspaceMode = fopEnabled && acc ? getAccountScope(acc) : 'personal';
     const defaultCat =
       budgetCategories.find(c => (c.type || 'expense') === fastTxType && matchesCategoryScope(c, txScope))?.name ||
       (fastTxType === 'income' ? (txScope === 'fop' ? 'Дохід ФОП' : 'Інший дохід') : 'Без категорії');
@@ -332,28 +556,7 @@ export function Layout() {
     return <Navigate to="/onboarding" replace />;
   }
 
-  const navItems = [
-    { to: '/', icon: <LayoutDashboard size={20} strokeWidth={2.2} />, label: t('nav.dashboard') },
-    { to: '/planner', icon: <CalendarDays size={20} strokeWidth={2.2} />, label: t('nav.planner') },
-    { to: '/strategy', icon: <Crosshair size={20} strokeWidth={2.2} />, label: t('nav.strategy') },
-    { to: '/finance', icon: <Wallet size={20} strokeWidth={2.2} />, label: t('nav.finance') },
-    { to: '/analytics', icon: <LineChart size={20} strokeWidth={2.2} />, label: t('nav.analytics') },
-  ];
-
-  const isFestiveActive = Boolean(uiPreferences.festiveMode || uiPreferences.designTheme === 'festive');
-  const designTheme = uiPreferences.designTheme || 'classic';
   const layoutFormat = uiPreferences.layoutFormat || 'standard';
-
-  const shellBgClass =
-    designTheme === 'classic'
-      ? 'bg-[#f8fafc] text-gray-900 dark:bg-[#121212] dark:text-gray-100'
-      : 'bg-background text-foreground';
-
-  const sidebarBgClass =
-    designTheme === 'classic'
-      ? 'md:bg-white dark:md:bg-[#18181b]'
-      : 'md:bg-card';
-
   const maxContainerWidth =
     layoutFormat === 'compact'
       ? 'max-w-4xl'
@@ -362,130 +565,153 @@ export function Layout() {
         : 'max-w-6xl';
 
   return (
-    <div className={`flex h-dvh w-full overflow-hidden ${shellBgClass}`}>
-      <FestiveOverlay />
-
-      {/* Desktop / Tablet Sidebar */}
-      <aside className={`hidden md:flex md:w-56 lg:w-64 xl:w-72 md:flex-col md:border-r md:border-gray-200/70 dark:md:border-gray-800 md:p-4 lg:p-5 shrink-0 ${sidebarBgClass}`}>
-        <div className="mb-5 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <NexosLogo size={36} />
-            <div>
-              <div className="flex items-center gap-1.5">
-                <h2 className="text-lg font-black tracking-widest text-gray-900 dark:text-white leading-none">NEXOS</h2>
-                {isFestiveActive && (
-                  <span title={t('settings.festive_mode')} className="text-sky-500">
-                    <Snowflake size={14} />
-                  </span>
-                )}
-              </div>
-              <div className="mt-0.5 flex items-center gap-1.5">
-                <p className="text-[11px] text-gray-400">
-                  {isFestiveActive ? t('layout.festiveMode') : t('layout.personalOs')}
-                </p>
-                <SyncStatusBadge compact />
-              </div>
+    <div className="flex h-dvh w-full overflow-hidden bg-[#F8F9FB] text-slate-900 dark:bg-[#0B1120] dark:text-slate-100">
+      {/* Desktop Left Sidebar */}
+      <aside className="hidden md:flex md:w-60 lg:w-64 md:flex-col md:border-r md:border-slate-200 dark:md:border-slate-800 md:bg-white dark:md:bg-[#111827] md:p-4 shrink-0">
+        {/* Zone 1: Clean Brand Header */}
+        <div className="mb-4 flex items-center justify-between gap-2 px-1">
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="flex items-center gap-2.5 min-w-0 text-left"
+          >
+            <NexosLogo size={32} />
+            <div className="min-w-0">
+              <span className="block text-base font-bold tracking-wider text-slate-900 dark:text-slate-100 leading-none whitespace-nowrap">
+                NEXOS
+              </span>
+              <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap truncate">
+                {t(`evo.stage.${evolution.currentStage}.title`)}
+              </span>
             </div>
-          </div>
-          <HelpTip
-            title={t('layout.navHelpTitle')}
-            description={t('layout.navHelpDesc')}
-            tips={[t('layout.navHelpTip')]}
-          />
+          </button>
+          <SyncStatusBadge compact />
         </div>
 
-        {/* Workspace Mode Switch (Personal vs FOP) */}
-        <WorkspaceModeSwitch fullWidth className="mb-3" />
-
-        {/* Unified + Menu trigger */}
+        {/* Primary Quick Add CTA */}
         <button
           type="button"
           onClick={() => openQuickCreate(null, 'create')}
-          className="mb-2.5 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-blue-600 py-2.5 text-sm font-bold text-white shadow-lg shadow-blue-600/25 transition-all hover:bg-blue-700 active:scale-[0.98]"
+          className="mb-2 flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 whitespace-nowrap shrink-0"
         >
-          <Plus size={18} />
-          <span>{t('quick.menu')}</span>
-          {pendingTasksCount > 0 && (
-            <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-black">
-              {pendingTasksCount}
-            </span>
-          )}
+          <Plus size={16} />
+          <span>{t('common.add')}</span>
         </button>
 
-        {/* Unified AI Assistant & Quick Search entries */}
-        <div className="mb-5 flex gap-1.5">
+        {/* Secondary Assistant & Search Actions */}
+        <div className="mb-4 flex gap-1.5">
           <button
             type="button"
             onClick={() => setAiOpen(true)}
-            className="flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-2xl border border-indigo-200 bg-gradient-to-r from-indigo-50 via-blue-50 to-purple-50 py-2 text-xs font-bold text-indigo-700 transition-colors hover:from-indigo-100 hover:to-purple-100 dark:border-indigo-900/50 dark:from-indigo-900/25 dark:via-blue-900/20 dark:to-purple-900/25 dark:text-indigo-300"
+            className="flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
           >
-            <Sparkles size={15} />
-            <span>{t('nav.ai')}</span>
+            <Sparkles size={14} className="text-blue-600 dark:text-blue-400 shrink-0" />
+            <span className="truncate">{t('nav.ai')}</span>
           </button>
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
             title={`${t('cmdk.openBtn')} (Ctrl+K)`}
             aria-label={t('cmdk.openBtn')}
-            className="flex min-h-[42px] items-center justify-center gap-1 rounded-2xl border border-gray-200 bg-gray-50 px-3 text-xs font-bold text-gray-600 transition-colors hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
+            className="flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-2.5 text-xs font-medium text-slate-600 dark:text-slate-300 transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
           >
-            <Search size={15} />
-            <span className="hidden xl:inline text-[10px] text-gray-400">⌘K</span>
+            <Search size={14} />
+            <span className="hidden lg:inline text-[11px] font-mono text-slate-400">⌘K</span>
           </button>
         </div>
 
-        <nav className="flex-1 space-y-1.5 overflow-y-auto">
+        {/* Adaptive Main Navigation */}
+        <nav className="flex-1 space-y-1 overflow-y-auto" aria-label="Main Navigation">
           {navItems.map(item => (
             <NavLink
               key={item.to}
               to={item.to}
               end={item.to === '/'}
               className={({ isActive }) =>
-                `flex items-center gap-3 rounded-2xl px-3.5 py-3 text-sm font-semibold transition-all ${
+                `flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
                   isActive
-                    ? 'bg-blue-50 text-blue-600 dark:bg-blue-900/25 dark:text-blue-400'
-                    : 'text-gray-600 hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800/60'
+                    ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                    : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100'
                 }`
               }
             >
-              {item.icon}
-              <span>{item.label}</span>
+              <span className="flex items-center gap-2.5 min-w-0">
+                {item.icon}
+                <span className="truncate">{item.label}</span>
+              </span>
+              {item.meta && (
+                <span className="text-xs font-mono tabular-nums text-slate-400 dark:text-slate-500">
+                  {item.meta}
+                </span>
+              )}
             </NavLink>
           ))}
         </nav>
 
-        <div className="mt-auto space-y-1.5 border-t border-gray-100 pt-3.5 dark:border-gray-800">
+        {/* Evolution Progress Strip */}
+        <div className="mt-3 mb-3">
           <button
             type="button"
-            onClick={() => setGuideOpen(true)}
-            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-semibold text-blue-600 hover:bg-blue-50/70 dark:text-blue-400 dark:hover:bg-blue-900/20"
+            onClick={() => navigate('/evolution')}
+            className={`w-full rounded-xl border p-3 text-left transition-colors ${
+              location.pathname === '/evolution'
+                ? 'border-blue-300 bg-blue-50/70 dark:border-blue-800 dark:bg-blue-950/40'
+                : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 hover:bg-slate-100/70 dark:hover:bg-slate-800/60'
+            }`}
           >
-            <Compass size={18} />
-            <span>{t('nav.guide')}</span>
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
+                <Compass size={14} className="text-blue-600 dark:text-blue-400 shrink-0" />
+                <span className="truncate">{t('nav.evolution')}</span>
+              </span>
+              <span className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
+                {t('evo.levelShort', { num: stageDef.levelNumber })}
+              </span>
+            </div>
+            <div className="mt-2 h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-blue-600 transition-all duration-300"
+                style={{ width: `${stagePct}%` }}
+              />
+            </div>
+            <p className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+              <span className="truncate">{t(`evo.stage.${evolution.currentStage}.title`)}</span>
+              <span className="font-mono tabular-nums shrink-0">{stagePct}%</span>
+            </p>
           </button>
+        </div>
+
+        {/* Footer System Links */}
+        <div className="space-y-1 border-t border-slate-200 dark:border-slate-800 pt-3">
           <button
             type="button"
             onClick={() => navigate('/notifications')}
-            className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-800/60"
+            className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100/80 dark:text-slate-300 dark:hover:bg-slate-800/60 transition-colors"
           >
-            <span className="flex items-center gap-2.5"><Bell size={18} /> {t('notif.title')}</span>
+            <span className="flex items-center gap-2.5">
+              <Bell size={17} />
+              <span>{t('notif.title')}</span>
+            </span>
             {unreadCount > 0 && (
-              <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-black text-white">{unreadCount}</span>
+              <span className="font-mono text-xs font-semibold tabular-nums text-blue-600 dark:text-blue-400">
+                {unreadCount}
+              </span>
             )}
           </button>
           <button
             type="button"
             onClick={() => navigate('/history')}
-            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-800/60"
+            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100/80 dark:text-slate-300 dark:hover:bg-slate-800/60 transition-colors"
           >
-            <HistoryIcon size={18} /> {t('history.title')}
+            <HistoryIcon size={17} />
+            <span>{t('history.title')}</span>
           </button>
           <button
             type="button"
             onClick={() => navigate('/settings')}
-            className="flex w-full items-center gap-3 rounded-2xl bg-gray-50 p-2.5 text-left transition-colors hover:bg-gray-100 dark:bg-gray-800/60 dark:hover:bg-gray-800"
+            className="mt-1 flex w-full items-center gap-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-2 text-left transition-colors hover:bg-slate-100 dark:hover:bg-slate-800"
           >
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 text-sm font-bold text-white">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-900 dark:bg-slate-700 text-xs font-semibold text-white">
               {userProfile.avatar ? (
                 <img src={userProfile.avatar} alt={t('settings.avatar')} className="h-full w-full object-cover" />
               ) : (
@@ -493,117 +719,214 @@ export function Layout() {
               )}
             </div>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-bold text-gray-900 dark:text-white">{userProfile.firstName} {userProfile.lastName}</p>
-              <p className="truncate text-[10px] text-gray-400">{t('nav.settings')}</p>
+              <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+                {userProfile.firstName} {userProfile.lastName}
+              </p>
+              <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">{t('nav.settings')}</p>
             </div>
-            <SettingsIcon size={15} className="text-gray-400" />
+            <SettingsIcon size={14} className="text-slate-400 shrink-0" />
           </button>
         </div>
       </aside>
 
-      {/* Main Content */}
-      <main className="flex-1 flex flex-col overflow-y-auto overflow-x-hidden pb-32 md:pb-8">
-        {/* Mobile Top Utility Bar (1-tap access to AI, Guide, Notifications, History, Settings) */}
-        <div className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-gray-200/60 bg-white/90 px-3.5 py-2 pt-safe backdrop-blur-xl dark:border-gray-800 dark:bg-[#18181b]/90 md:hidden">
-          <div className="flex items-center gap-2 min-w-0">
-            <button
-              type="button"
-              onClick={() => navigate('/')}
-              className="flex items-center gap-2 min-w-0"
-            >
-              <NexosLogo size={26} />
-              <span className="text-sm font-black tracking-widest text-gray-900 dark:text-white">NEXOS</span>
-              {isFestiveActive && <Snowflake size={12} className="text-sky-500 shrink-0" />}
-            </button>
-            <SyncStatusBadge compact />
-          </div>
+      {/* Main Content Viewport */}
+      <main className="flex-1 flex flex-col overflow-y-auto overflow-x-hidden pb-20 md:pb-6">
+        {/* Mobile Top Bar (compact <= 52px) */}
+        <header className="sticky top-0 z-30 flex h-[52px] items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#111827]/95 px-3.5 backdrop-blur-md md:hidden shrink-0">
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="flex items-center gap-2 min-w-0 whitespace-nowrap shrink-0"
+          >
+            <NexosLogo size={24} />
+            <span className="text-sm font-bold tracking-wider text-slate-900 dark:text-slate-100">NEXOS</span>
+          </button>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <SyncStatusBadge compact />
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
               aria-label={t('cmdk.openBtn')}
-              className="flex h-9 w-9 items-center justify-center rounded-xl bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
             >
-              <Search size={16} />
+              <Search size={15} />
             </button>
             <button
               type="button"
               onClick={() => setAiOpen(true)}
               aria-label={t('nav.ai')}
-              className="flex h-9 items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 text-[11px] font-bold text-indigo-700 dark:border-indigo-900/50 dark:bg-indigo-900/30 dark:text-indigo-300"
+              className="flex h-9 items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
             >
-              <Sparkles size={13} />
+              <Sparkles size={13} className="text-blue-600 dark:text-blue-400" />
               <span>{t('layout.aiShort')}</span>
             </button>
             <button
               type="button"
-              onClick={() => setGuideOpen(true)}
-              aria-label={t('nav.guide')}
-              className="flex h-9 w-9 items-center justify-center rounded-xl bg-gray-100 text-blue-600 dark:bg-gray-800 dark:text-blue-400"
+              onClick={() => openQuickCreate(null, 'create')}
+              aria-label={t('common.add')}
+              className="flex h-9 items-center gap-1 rounded-lg bg-blue-600 px-2.5 text-xs font-medium text-white hover:bg-blue-700 whitespace-nowrap"
             >
-              <Compass size={16} />
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/notifications')}
-              aria-label={t('notif.title')}
-              className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"
-            >
-              <Bell size={16} />
-              {unreadCount > 0 && (
-                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-black text-white">
-                  {unreadCount > 9 ? '9+' : unreadCount}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/settings')}
-              aria-label={t('nav.settings')}
-              className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl border border-blue-200 dark:border-blue-800"
-            >
-              {userProfile.avatar ? (
-                <img src={userProfile.avatar} alt={t('settings.avatar')} className="h-full w-full object-cover" />
-              ) : (
-                <span className="flex h-full w-full items-center justify-center bg-gradient-to-br from-blue-500 to-indigo-600 text-xs font-bold text-white">
-                  {userProfile.firstName.charAt(0)}
-                </span>
-              )}
+              <Plus size={14} />
+              <span>{t('common.add')}</span>
             </button>
           </div>
-        </div>
+        </header>
 
-        <div className={`mx-auto min-h-full w-full flex-1 ${maxContainerWidth}`}>
+        <div className={`mx-auto w-full flex-1 ${maxContainerWidth}`}>
           <Outlet />
         </div>
       </main>
 
-      {/* Mobile Tab Bar */}
-      <nav className="fixed bottom-0 left-0 right-0 z-50 border-t border-gray-200/60 bg-white/95 shadow-[0_-8px_30px_rgba(0,0,0,0.05)] backdrop-blur-xl pb-safe dark:border-gray-800 dark:bg-[#18181b]/95 md:hidden">
-        <div className="mx-auto flex h-[64px] max-w-lg items-center justify-around px-1">
-          {navItems.map(item => (
-            <NavItem key={item.to} to={item.to} icon={item.icon} label={item.label} />
+      {/* Mobile Bottom Tab Bar (max 4 primary + More sheet) */}
+      <nav
+        aria-label="Mobile Navigation"
+        className="fixed bottom-0 left-0 right-0 z-40 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#111827]/95 backdrop-blur-md pb-safe md:hidden"
+      >
+        <div className="mx-auto flex h-[56px] max-w-lg items-center justify-around px-1">
+          {mobilePrimaryTabs.map(item => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.to === '/'}
+              className={({ isActive }) =>
+                `flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap min-w-0 ${
+                  isActive ? 'text-blue-600 dark:text-blue-400' : 'text-slate-500 dark:text-slate-400'
+                }`
+              }
+            >
+              {item.icon}
+              <span className="max-w-[72px] truncate">{item.label}</span>
+            </NavLink>
           ))}
+          <button
+            type="button"
+            onClick={() => setMoreSheetOpen(true)}
+            className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+              moreSheetOpen ? 'text-blue-600 dark:text-blue-400' : 'text-slate-500 dark:text-slate-400'
+            }`}
+          >
+            <MoreHorizontal size={18} strokeWidth={1.9} />
+            <span>{t('nav.more')}</span>
+            {unreadCount > 0 && (
+              <span className="absolute top-1 right-4 h-2 w-2 rounded-full bg-blue-600" aria-hidden="true" />
+            )}
+          </button>
         </div>
       </nav>
 
-      {/* Mobile Unified + Command Button (docked bottom-right above tab bar) */}
-      <button
-        type="button"
-        onClick={() => openQuickCreate(null, 'create')}
-        aria-label={t('quick.menu')}
-        className="fixed bottom-[calc(76px+env(safe-area-inset-bottom,0px))] right-4 z-50 flex h-13 w-13 items-center justify-center rounded-2xl bg-blue-600 text-white shadow-xl shadow-blue-600/35 transition-transform active:scale-95 md:hidden"
-      >
-        <Plus size={24} />
-        {pendingTasksCount > 0 && (
-          <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-white bg-amber-500 px-1 text-[10px] font-black text-white dark:border-gray-900">
-            {pendingTasksCount > 9 ? '9+' : pendingTasksCount}
-          </span>
-        )}
-      </button>
+      {/* Mobile Slide-Up More Sheet */}
+      {moreSheetOpen && (
+        <div className="fixed inset-0 z-50 md:hidden">
+          <div
+            className="absolute inset-0 bg-slate-950/40 backdrop-blur-[2px]"
+            onClick={() => setMoreSheetOpen(false)}
+          />
+          <div className="absolute bottom-0 left-0 right-0 rounded-t-2xl border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 pb-safe shadow-xl">
+            <div className="mb-3 flex items-center justify-between">
+              <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                {t('nav.more')}
+              </span>
+              <button
+                type="button"
+                onClick={() => setMoreSheetOpen(false)}
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                aria-label={t('common.close')}
+              >
+                <X size={16} />
+              </button>
+            </div>
 
-      {/* Unified Command Menu Modal (+ / Керування / Відгуки) */}
+            <div className="space-y-1.5 max-h-[65dvh] overflow-y-auto">
+              {mobileOverflowNav.map(item => (
+                <button
+                  key={item.to}
+                  type="button"
+                  onClick={() => {
+                    setMoreSheetOpen(false);
+                    navigate(item.to);
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl border border-slate-200 dark:border-slate-800 px-3.5 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                >
+                  <span className="flex items-center gap-2.5">
+                    {item.icon}
+                    <span>{item.label}</span>
+                  </span>
+                  <ChevronRight size={15} className="text-slate-400" />
+                </button>
+              ))}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreSheetOpen(false);
+                  navigate('/evolution');
+                }}
+                className="flex w-full items-center justify-between rounded-xl border border-slate-200 dark:border-slate-800 px-3.5 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/60"
+              >
+                <span className="flex items-center gap-2.5">
+                  <Compass size={18} className="text-blue-600 dark:text-blue-400" />
+                  <span>{t('nav.evolution')}</span>
+                </span>
+                <span className="text-xs font-mono text-slate-500">
+                  {t('evo.levelShort', { num: stageDef.levelNumber })}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreSheetOpen(false);
+                  navigate('/notifications');
+                }}
+                className="flex w-full items-center justify-between rounded-xl border border-slate-200 dark:border-slate-800 px-3.5 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/60"
+              >
+                <span className="flex items-center gap-2.5">
+                  <Bell size={18} />
+                  <span>{t('notif.title')}</span>
+                </span>
+                {unreadCount > 0 && (
+                  <span className="font-mono text-xs font-semibold text-blue-600 dark:text-blue-400">
+                    {unreadCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreSheetOpen(false);
+                  navigate('/history');
+                }}
+                className="flex w-full items-center justify-between rounded-xl border border-slate-200 dark:border-slate-800 px-3.5 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/60"
+              >
+                <span className="flex items-center gap-2.5">
+                  <HistoryIcon size={18} />
+                  <span>{t('history.title')}</span>
+                </span>
+                <ChevronRight size={15} className="text-slate-400" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreSheetOpen(false);
+                  navigate('/settings');
+                }}
+                className="flex w-full items-center justify-between rounded-xl border border-slate-200 dark:border-slate-800 px-3.5 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/60"
+              >
+                <span className="flex items-center gap-2.5">
+                  <SettingsIcon size={18} />
+                  <span>{t('nav.settings')}</span>
+                </span>
+                <ChevronRight size={15} className="text-slate-400" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Unified Quick Add / Control / Feedback Modal */}
       <Modal
         isOpen={createOpen}
         onClose={closeCreate}
@@ -612,15 +935,14 @@ export function Layout() {
       >
         {!createAction ? (
           <div className="space-y-4">
-            {/* 3-Tab Switcher */}
-            <div className="grid grid-cols-3 gap-1 rounded-2xl bg-gray-100 p-1 dark:bg-gray-800">
+            <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
               <button
                 type="button"
                 onClick={() => setCommandTab('create')}
-                className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-bold transition-all ${
+                className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                   commandTab === 'create'
-                    ? 'bg-white text-blue-600 shadow-xs dark:bg-gray-700 dark:text-blue-400'
-                    : 'text-gray-500 hover:text-gray-800 dark:text-gray-400'
+                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
                 }`}
               >
                 <Plus size={14} />
@@ -629,293 +951,318 @@ export function Layout() {
               <button
                 type="button"
                 onClick={() => setCommandTab('control')}
-                className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-bold transition-all ${
+                className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                   commandTab === 'control'
-                    ? 'bg-white text-blue-600 shadow-xs dark:bg-gray-700 dark:text-blue-400'
-                    : 'text-gray-500 hover:text-gray-800 dark:text-gray-400'
+                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
                 }`}
               >
                 <SlidersHorizontal size={14} />
                 <span className="truncate">{t('quick.control')}</span>
-                {pendingTasksCount > 0 && (
-                  <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9px] font-black text-white">
-                    {pendingTasksCount}
-                  </span>
-                )}
               </button>
               <button
                 type="button"
                 onClick={() => setCommandTab('feedback')}
-                className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-bold transition-all ${
+                className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                   commandTab === 'feedback'
-                    ? 'bg-white text-blue-600 shadow-xs dark:bg-gray-700 dark:text-blue-400'
-                    : 'text-gray-500 hover:text-gray-800 dark:text-gray-400'
+                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
                 }`}
               >
                 <MessageSquarePlus size={14} />
                 <span className="truncate">{t('quick.feedback')}</span>
                 {openFeedbackCount > 0 && (
-                  <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[9px] font-black text-white">
+                  <span className="font-mono text-[11px] tabular-nums text-blue-600 dark:text-blue-400">
                     {openFeedbackCount}
                   </span>
                 )}
               </button>
             </div>
 
-            {/* TAB 1: Unified Create & AI */}
             {commandTab === 'create' && (
               <div className="space-y-3">
-                {/* Single unified AI Assistant entry */}
                 <button
                   type="button"
                   onClick={() => {
                     closeCreate();
                     setAiOpen(true);
                   }}
-                  className="flex w-full items-center gap-3 rounded-2xl border border-indigo-200 bg-gradient-to-r from-indigo-50 via-blue-50 to-purple-50 p-3.5 text-left transition-all hover:from-indigo-100 hover:to-purple-100 dark:border-indigo-900/50 dark:from-indigo-900/25 dark:via-blue-900/20 dark:to-purple-900/25"
+                  className="flex w-full items-center gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-3.5 text-left transition-colors hover:bg-slate-100/80 dark:hover:bg-slate-800"
                 >
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">
-                    <Sparkles size={20} />
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white">
+                    <Sparkles size={18} />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-bold text-indigo-900 dark:text-indigo-200">{t('nav.ai')}</p>
-                    <p className="text-[11px] text-indigo-700/80 dark:text-indigo-300/80">
-                      {t('layout.aiBannerDesc')}
-                    </p>
+                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{t('nav.ai')}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">{t('layout.aiBannerDesc')}</p>
                   </div>
                 </button>
 
-                <div className="grid grid-cols-2 gap-3">
-                  {[
-                    { key: 'task' as const, title: t('quickCreate.task'), description: t('layout.createTaskDesc'), icon: <CheckSquare size={21} />, color: 'bg-blue-50 text-blue-600 dark:bg-blue-900/20' },
-                    { key: 'habit' as const, title: t('quickCreate.habit'), description: t('layout.createHabitDesc'), icon: <Repeat2 size={21} />, color: 'bg-amber-50 text-amber-600 dark:bg-amber-900/20' },
-                    { key: 'transaction' as const, title: t('quickCreate.finance'), description: t('layout.createTxDesc'), icon: <ReceiptText size={21} />, color: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20' },
-                    { key: 'goal' as const, title: t('quickCreate.goal'), description: t('layout.createGoalDesc'), icon: <Target size={21} />, color: 'bg-purple-50 text-purple-600 dark:bg-purple-900/20' },
-                  ].map(item => (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setCreateAction('task')}
+                    className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                  >
+                    <CheckSquare size={18} className="mb-2 text-blue-600 dark:text-blue-400" />
+                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{t('quickCreate.task')}</p>
+                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                      {isUk ? 'У Вхідні (Inbox) або на конкретний день' : 'To Inbox or a specific date'}
+                    </p>
+                  </button>
+
+                  {notesEnabled && (
                     <button
-                      key={item.key}
                       type="button"
-                      onClick={() => setCreateAction(item.key)}
-                      className="rounded-2xl border border-gray-100 p-4 text-left transition-colors hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800"
+                      onClick={() => setCreateAction('note')}
+                      className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60"
                     >
-                      <span className={`mb-3 flex h-10 w-10 items-center justify-center rounded-xl ${item.color}`}>{item.icon}</span>
-                      <p className="text-sm font-bold text-gray-900 dark:text-white">{item.title}</p>
-                      <p className="mt-1 text-[11px] text-gray-400">{item.description}</p>
+                      <FileText size={18} className="mb-2 text-blue-600 dark:text-blue-400" />
+                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        {isUk ? 'Нотатка знань' : 'Knowledge Note'}
+                      </p>
+                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                        {isUk ? 'Думка, рішення, конспект чи прив’язка' : 'Thought, decision, reference, or link'}
+                      </p>
                     </button>
-                  ))}
+                  )}
+
+                  {goalsEnabled ? (
+                    <button
+                      type="button"
+                      onClick={() => setCreateAction('goal')}
+                      className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                    >
+                      <Target size={18} className="mb-2 text-blue-600 dark:text-blue-400" />
+                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{t('quickCreate.goal')}</p>
+                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{t('layout.createGoalDesc')}</p>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        activateEvolutionModule('goals');
+                        setCreateAction('goal');
+                      }}
+                      className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                    >
+                      <Target size={18} className="mb-2 text-slate-400" />
+                      <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                        {t('quickCreate.goal')} · {isUk ? 'Активувати' : 'Enable'}
+                      </p>
+                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                        {isUk ? 'Відкривається на Рівні 2 або зараз' : 'Unlocks at Level 2 or now'}
+                      </p>
+                    </button>
+                  )}
+
+                  {habitsEnabled && (
+                    <button
+                      type="button"
+                      onClick={() => setCreateAction('habit')}
+                      className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                    >
+                      <Repeat2 size={18} className="mb-2 text-blue-600 dark:text-blue-400" />
+                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{t('quickCreate.habit')}</p>
+                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{t('layout.createHabitDesc')}</p>
+                    </button>
+                  )}
+
+                  {financeEnabled ? (
+                    <button
+                      type="button"
+                      onClick={() => setCreateAction('transaction')}
+                      className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                    >
+                      <ReceiptText size={18} className="mb-2 text-blue-600 dark:text-blue-400" />
+                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{t('quickCreate.finance')}</p>
+                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{t('layout.createTxDesc')}</p>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        activateEvolutionModule('finance');
+                        setCreateAction('transaction');
+                      }}
+                      className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                    >
+                      <ReceiptText size={18} className="mb-2 text-slate-400" />
+                      <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                        {t('quickCreate.finance')} · {isUk ? 'Активувати' : 'Enable'}
+                      </p>
+                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                        {isUk ? 'Відкривається на Рівні 3 або зараз' : 'Unlocks at Level 3 or now'}
+                      </p>
+                    </button>
+                  )}
                 </div>
               </div>
             )}
 
-            {/* TAB 2: Quick Control (migrated from QuickControlWidget) */}
             {commandTab === 'control' && (
               <div className="space-y-4">
-                {/* Quick Navigation & System Guide */}
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => { closeCreate(); navigate('/planner'); }}
-                    className="flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-2xl bg-purple-50 p-2.5 text-purple-700 dark:bg-purple-900/20 dark:text-purple-300"
-                  >
-                    <CalendarDays size={16} />
-                    <span className="text-[11px] font-bold">{t('nav.planner')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { closeCreate(); navigate('/finance'); }}
-                    className="flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-2xl bg-emerald-50 p-2.5 text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-300"
-                  >
-                    <Wallet size={16} />
-                    <span className="text-[11px] font-bold">{t('nav.finance')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { closeCreate(); navigate('/analytics'); }}
-                    className="flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-2xl bg-rose-50 p-2.5 text-rose-700 dark:bg-rose-900/20 dark:text-rose-300"
-                  >
-                    <LineChart size={16} />
-                    <span className="text-[11px] font-bold">{t('nav.analytics')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { closeCreate(); setGuideOpen(true); }}
-                    className="flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-2xl bg-blue-50 p-2.5 text-blue-700 dark:bg-blue-900/20 dark:text-blue-300"
-                  >
-                    <Compass size={16} />
-                    <span className="text-[11px] font-bold">{t('nav.guide')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { closeCreate(); navigate('/export'); }}
-                    className="flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-2xl bg-indigo-50 p-2.5 text-indigo-700 dark:bg-indigo-900/20 dark:text-indigo-300"
-                  >
-                    <Download size={16} />
-                    <span className="text-[11px] font-bold">.docx</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { closeCreate(); navigate('/settings'); }}
-                    className="flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-2xl bg-gray-100 p-2.5 text-gray-700 dark:bg-gray-800 dark:text-gray-200"
-                  >
-                    <SettingsIcon size={16} />
-                    <span className="text-[11px] font-bold">{t('nav.settings')}</span>
-                  </button>
-                </div>
-
-                {/* Fast Inline Transaction */}
-                <div className="rounded-2xl border border-gray-100 bg-gray-50 p-3 dark:border-gray-800 dark:bg-gray-800/50">
-                  <div className="mb-2 flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
-                      {t('layout.fastOpTitle')} · {workspaceMode === 'fop' ? t('mode.fop') : t('mode.personal')}
-                    </span>
-                    <span className="text-[11px] font-bold tabular-nums text-gray-700 dark:text-gray-300">
-                      {t('layout.operUah')}: {formatMoney(operatingUahNet, 'UAH', language)}
-                    </span>
-                  </div>
-                  <div className="mb-2 flex gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setFastTxType('expense')}
-                      className={`flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-xl py-1.5 text-xs font-bold ${fastTxType === 'expense' ? 'bg-rose-500 text-white' : 'bg-white text-gray-500 dark:bg-gray-800'}`}
-                    >
-                      <ArrowUpRight size={13} /> {t('quickCreate.expense')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setFastTxType('income')}
-                      className={`flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-xl py-1.5 text-xs font-bold ${fastTxType === 'income' ? 'bg-emerald-500 text-white' : 'bg-white text-gray-500 dark:bg-gray-800'}`}
-                    >
-                      <ArrowDownRight size={13} /> {t('quickCreate.income')}
-                    </button>
-                  </div>
-                  {scopedQuickAccounts.length > 0 && (
-                    <div className="mb-2 flex gap-2">
-                      <select
-                        value={fastTxAccountId}
-                        onChange={e => {
-                          const val = e.target.value;
-                          setFastTxAccountId(val);
-                          const acc = scopedQuickAccounts.find(a => String(a.id) === val);
-                          if (acc) setFastTxCurrency(acc.currency);
-                        }}
-                        className="min-w-0 flex-1 rounded-xl bg-white px-2.5 py-2 text-xs outline-none dark:bg-gray-900 dark:text-white"
-                      >
-                        <option value="">{t('layout.noAccount')}</option>
-                        {scopedQuickAccounts.map(a => (
-                          <option key={a.id} value={String(a.id)}>{a.icon || '💳'} {a.name} ({a.currency})</option>
-                        ))}
-                      </select>
-                      <select
-                        value={fastTxCurrency}
-                        onChange={e => setFastTxCurrency(e.target.value as CurrencyCode)}
-                        className="rounded-xl bg-white px-2 py-2 text-xs font-bold outline-none dark:bg-gray-900 dark:text-white"
-                      >
-                        {(['UAH', 'USD', 'EUR', 'PLN', 'GBP'] as CurrencyCode[]).map(cur => (
-                          <option key={cur} value={cur}>{cur}</option>
-                        ))}
-                      </select>
+                {financeEnabled && (
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 p-3.5">
+                    <div className="mb-2 flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-slate-700 dark:text-slate-300">
+                        {t('layout.fastOpTitle')}
+                      </span>
+                      <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                        {formatMoney(operatingUahNet, 'UAH', language)}
+                      </span>
                     </div>
-                  )}
-                  <div className="flex gap-2">
-                    <input
-                      value={fastTxTitle}
-                      onChange={e => setFastTxTitle(e.target.value)}
-                      placeholder={t('layout.descShort')}
-                      className="min-w-0 flex-1 rounded-xl bg-white px-3 py-2 text-xs outline-none dark:bg-gray-900 dark:text-white"
-                    />
-                    <input
-                      type="number"
-                      min="0"
-                      value={fastTxAmount}
-                      onChange={e => setFastTxAmount(e.target.value)}
-                      placeholder={CURRENCY_META[fastTxCurrency].symbol}
-                      className="w-20 rounded-xl bg-white px-2.5 py-2 text-xs outline-none dark:bg-gray-900 dark:text-white"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleFastTx}
-                      className="min-h-[40px] rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-700"
-                    >
-                      OK
-                    </button>
+                    <div className="mb-2 flex gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setFastTxType('expense')}
+                        className={`flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded-lg py-1 text-xs font-medium ${
+                          fastTxType === 'expense'
+                            ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                            : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        <ArrowUpRight size={13} /> {t('quickCreate.expense')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFastTxType('income')}
+                        className={`flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded-lg py-1 text-xs font-medium ${
+                          fastTxType === 'income'
+                            ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                            : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        <ArrowDownRight size={13} /> {t('quickCreate.income')}
+                      </button>
+                    </div>
+                    {scopedQuickAccounts.length > 0 && (
+                      <div className="mb-2 flex gap-2">
+                        <select
+                          value={fastTxAccountId}
+                          onChange={e => {
+                            const val = e.target.value;
+                            setFastTxAccountId(val);
+                            const acc = scopedQuickAccounts.find(a => String(a.id) === val);
+                            if (acc) setFastTxCurrency(acc.currency);
+                          }}
+                          className="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                        >
+                          <option value="">{t('layout.noAccount')}</option>
+                          {scopedQuickAccounts.map(a => (
+                            <option key={a.id} value={String(a.id)}>
+                              {a.name} ({a.currency})
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          value={fastTxCurrency}
+                          onChange={e => setFastTxCurrency(e.target.value as CurrencyCode)}
+                          className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-2 text-xs font-medium text-slate-900 dark:text-slate-100 outline-none"
+                        >
+                          {(['UAH', 'USD', 'EUR', 'PLN', 'GBP'] as CurrencyCode[]).map(cur => (
+                            <option key={cur} value={cur}>{cur}</option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                    <div className="flex gap-2">
+                      <input
+                        value={fastTxTitle}
+                        onChange={e => setFastTxTitle(e.target.value)}
+                        placeholder={t('layout.descShort')}
+                        className="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                      />
+                      <input
+                        type="number"
+                        min="0"
+                        value={fastTxAmount}
+                        onChange={e => setFastTxAmount(e.target.value)}
+                        placeholder={CURRENCY_META[fastTxCurrency].symbol}
+                        className="w-24 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs font-mono tabular-nums text-slate-900 dark:text-slate-100 outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleFastTx}
+                        className="min-h-[36px] rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
+                      >
+                        OK
+                      </button>
+                    </div>
                   </div>
-                </div>
+                )}
 
-                {/* Today's Tasks Quick Toggle */}
                 <div>
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
-                      {t('layout.tasksTodayCount', {
-                        done: todayTasks.filter(item => item.completed).length,
-                        total: todayTasks.length,
-                      })}
-                    </span>
-                  </div>
+                  <p className="mb-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    {t('layout.tasksTodayCount', {
+                      done: todayTasks.filter(item => item.completed).length,
+                      total: todayTasks.length,
+                    })}
+                  </p>
                   {todayTasks.length === 0 ? (
-                    <p className="rounded-xl bg-gray-50 p-3 text-center text-xs text-gray-400 dark:bg-gray-800/50">
+                    <p className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 text-center text-xs text-slate-500">
                       {t('layout.noTasksToday')}
                     </p>
                   ) : (
-                    <div className="max-h-36 space-y-1.5 overflow-y-auto">
+                    <div className="max-h-40 space-y-1.5 overflow-y-auto">
                       {todayTasks.slice(0, 6).map(item => (
                         <button
                           key={item.id}
                           type="button"
                           onClick={() => toggleTask(item.id)}
-                          className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl bg-gray-50 px-3 py-2 text-left dark:bg-gray-800/50"
+                          className="flex min-h-[40px] w-full items-center gap-2.5 rounded-xl border border-slate-200 dark:border-slate-800 px-3 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800/60"
                         >
                           {item.completed ? (
-                            <CheckCircle2 size={17} className="shrink-0 text-emerald-500" />
+                            <CheckCircle2 size={16} className="shrink-0 text-emerald-600" />
                           ) : (
-                            <Circle size={17} className="shrink-0 text-gray-300" />
+                            <Circle size={16} className="shrink-0 text-slate-400" />
                           )}
-                          <span className={`flex-1 truncate text-xs font-medium ${item.completed ? 'line-through text-gray-400' : 'text-gray-800 dark:text-gray-200'}`}>
+                          <span
+                            className={`flex-1 truncate text-xs font-medium ${
+                              item.completed ? 'line-through text-slate-400' : 'text-slate-800 dark:text-slate-200'
+                            }`}
+                          >
                             {item.title}
                           </span>
-                          {item.time && <span className="text-[10px] text-gray-400">{item.time}</span>}
+                          {item.time && (
+                            <span className="font-mono text-[11px] tabular-nums text-slate-400">{item.time}</span>
+                          )}
                         </button>
                       ))}
                     </div>
                   )}
                 </div>
 
-                {/* Today's Habits Quick Toggle */}
-                <div>
-                  <span className="mb-2 block text-[11px] font-bold uppercase tracking-wider text-gray-500">{t('layout.habitsToday')}</span>
-                  {habits.length === 0 ? (
-                    <p className="rounded-xl bg-gray-50 p-3 text-center text-xs text-gray-400 dark:bg-gray-800/50">{t('layout.noHabitsYet')}</p>
-                  ) : (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {habitsEnabled && habits.length > 0 && (
+                  <div>
+                    <p className="mb-2 text-xs font-semibold text-slate-600 dark:text-slate-300">{t('layout.habitsToday')}</p>
+                    <div className="grid grid-cols-2 gap-2">
                       {habits.map(h => (
                         <button
                           key={h.id}
                           type="button"
                           onClick={() => toggleHabit(h.id)}
-                          className={`flex min-h-[44px] items-center gap-1.5 rounded-xl border p-2 text-left transition-all ${
+                          className={`flex min-h-[42px] items-center gap-2 rounded-xl border p-2 text-left transition-colors ${
                             h.completedToday
-                              ? 'border-blue-400 bg-blue-50 dark:border-blue-700 dark:bg-blue-900/30'
-                              : 'border-gray-100 bg-gray-50 dark:border-gray-800 dark:bg-gray-800/40'
+                              ? 'border-blue-300 bg-blue-50/70 dark:border-blue-800 dark:bg-blue-950/40'
+                              : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60'
                           }`}
                         >
                           <span className="text-base">{h.icon}</span>
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-[11px] font-bold text-gray-800 dark:text-gray-200">{h.name}</p>
-                            <p className="flex items-center gap-0.5 text-[9px] font-bold text-amber-500">
-                              <Flame size={9} />{h.streak}{t('common.daysShort')}
-                            </p>
-                          </div>
+                          <span className="min-w-0 flex-1 truncate text-xs font-medium text-slate-800 dark:text-slate-200">
+                            {h.name}
+                          </span>
                         </button>
                       ))}
                     </div>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
             )}
 
-            {/* TAB 3: Feedback (Comments, Suggestions, Issues/Bugs) */}
             {commandTab === 'feedback' && (
               <div className="space-y-4">
-                <div className="space-y-3 rounded-2xl border border-gray-100 bg-gray-50/80 p-3.5 dark:border-gray-800 dark:bg-gray-800/50">
+                <div className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 p-3.5">
                   <div className="grid grid-cols-3 gap-1.5">
                     {([
                       { key: 'comment', label: t('feedback.typeComment'), icon: MessageCircle },
@@ -929,14 +1276,10 @@ export function Layout() {
                           key={item.key}
                           type="button"
                           onClick={() => setFbKind(item.key)}
-                          className={`flex min-h-[40px] items-center justify-center gap-1 rounded-xl py-2 text-xs font-bold transition-all ${
+                          className={`flex min-h-[38px] items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-medium transition-colors ${
                             active
-                              ? item.key === 'bug'
-                                ? 'bg-rose-600 text-white'
-                                : item.key === 'suggestion'
-                                  ? 'bg-amber-500 text-white'
-                                  : 'bg-blue-600 text-white'
-                              : 'bg-white text-gray-600 dark:bg-gray-900 dark:text-gray-300'
+                              ? 'bg-blue-600 text-white'
+                              : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
                           }`}
                         >
                           <KindIcon size={13} />
@@ -946,450 +1289,590 @@ export function Layout() {
                     })}
                   </div>
 
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <select
                       value={fbArea}
                       onChange={e => setFbArea(e.target.value)}
-                      className="rounded-xl bg-white px-3 py-2.5 text-xs font-semibold outline-none dark:bg-gray-900 dark:text-white"
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 outline-none"
                     >
                       {feedbackAreas.map(area => (
-                        <option key={area.id} value={area.id}>{t('layout.feedbackAreaPrefix', { area: area.label })}</option>
+                        <option key={area.id} value={area.id}>
+                          {t('layout.feedbackAreaPrefix', { area: area.label })}
+                        </option>
                       ))}
                     </select>
                     <input
                       value={fbTitle}
                       onChange={e => setFbTitle(e.target.value)}
                       placeholder={t('layout.feedbackSubjectPh')}
-                      className="rounded-xl bg-white px-3 py-2.5 text-xs outline-none dark:bg-gray-900 dark:text-white"
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 outline-none"
                     />
                   </div>
-
                   <textarea
                     value={fbMessage}
                     onChange={e => setFbMessage(e.target.value)}
-                    placeholder={t('feedback.placeholder')}
-                    className="min-h-20 w-full resize-none rounded-xl bg-white p-3 text-xs outline-none focus:ring-2 focus:ring-blue-500/20 dark:bg-gray-900 dark:text-white"
+                    placeholder={t('layout.feedbackDetailPh')}
+                    rows={3}
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 outline-none resize-none"
                   />
-
                   <div className="flex items-center justify-between gap-2">
-                    {fbJustSaved ? (
-                      <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">{t('layout.feedbackSavedJournal')}</span>
-                    ) : (
-                      <span className="text-[11px] text-gray-400">{t('layout.feedbackStoredInProfile')}</span>
-                    )}
                     <button
                       type="button"
                       onClick={handleSubmitFeedback}
-                      disabled={!fbTitle.trim() && !fbMessage.trim()}
-                      className="min-h-[40px] rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-blue-700 disabled:opacity-40"
+                      className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700"
                     >
-                      {t('feedback.submit')}
+                      {t('layout.feedbackSaveBtn')}
                     </button>
+                    {fbJustSaved && (
+                      <span className="text-xs font-medium text-emerald-600">{t('layout.feedbackSavedInline')}</span>
+                    )}
                   </div>
                 </div>
 
-                {/* Feedback history & export */}
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex gap-1">
-                      {([
-                        ['all', t('common.all')],
-                        ['open', t('feedback.statusOpen')],
-                        ['resolved', t('feedback.statusResolved')],
-                      ] as const).map(([key, label]) => (
-                        <button
-                          key={key}
-                          type="button"
-                          onClick={() => setFbFilter(key)}
-                          className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
-                            fbFilter === key
-                              ? 'bg-blue-600 text-white'
-                              : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300'
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-
-                    {feedbackEntries.length > 0 && (
+                {feedbackEntries.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex gap-1">
+                        {(['all', 'open', 'resolved'] as const).map(f => (
+                          <button
+                            key={f}
+                            type="button"
+                            onClick={() => setFbFilter(f)}
+                            className={`rounded-lg px-2.5 py-1 text-xs font-medium ${
+                              fbFilter === f
+                                ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                                : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-100'
+                            }`}
+                          >
+                            {f === 'all' ? t('common.all') : f === 'open' ? t('feedback.statusOpen') : t('feedback.statusResolved')}
+                          </button>
+                        ))}
+                      </div>
                       <button
                         type="button"
                         onClick={handleCopyFeedbackReport}
-                        className="flex items-center gap-1 rounded-lg bg-gray-100 px-2.5 py-1 text-[11px] font-bold text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
                       >
-                        {fbCopied ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
-                        <span>{fbCopied ? t('layout.feedbackCopiedBtn') : t('layout.feedbackCopyBtn')}</span>
+                        {fbCopied ? <Check size={13} /> : <Copy size={13} />}
+                        <span>{fbCopied ? t('common.copied') : t('layout.feedbackCopyBtn')}</span>
                       </button>
-                    )}
-                  </div>
-
-                  {filteredFeedback.length === 0 ? (
-                    <p className="rounded-xl bg-gray-50 p-4 text-center text-xs text-gray-400 dark:bg-gray-800/40">
-                      {t('feedback.empty')}
-                    </p>
-                  ) : (
-                    <div className="max-h-52 space-y-2 overflow-y-auto">
-                      {filteredFeedback.map(entry => (
+                    </div>
+                    <div className="max-h-44 space-y-1.5 overflow-y-auto">
+                      {filteredFeedback.map((entry: FeedbackEntry) => (
                         <div
                           key={entry.id}
-                          className={`rounded-xl border p-3 transition-opacity ${
-                            entry.resolved
-                              ? 'border-gray-100 bg-gray-50/50 opacity-65 dark:border-gray-800 dark:bg-gray-800/30'
-                              : 'border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800/70'
-                          }`}
+                          className="flex items-start justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800 p-2.5 text-xs"
                         >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0 flex-1">
-                              <div className="mb-1 flex flex-wrap items-center gap-1.5">
-                                <span
-                                  className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
-                                    entry.kind === 'bug'
-                                      ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300'
-                                      : entry.kind === 'suggestion'
-                                        ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'
-                                        : 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
-                                  }`}
-                                >
-                                  {entry.kind === 'bug' ? t('feedback.typeBug') : entry.kind === 'suggestion' ? t('feedback.typeSuggestion') : t('feedback.typeComment')}
-                                </span>
-                                <span className="rounded-md bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-600 dark:bg-gray-700 dark:text-gray-300">
-                                  {feedbackAreas.find(a => a.id === entry.area)?.label || entry.area}
-                                </span>
-                              </div>
-                              <p className={`text-xs font-bold text-gray-900 dark:text-white ${entry.resolved ? 'line-through' : ''}`}>
-                                {entry.title}
-                              </p>
-                              {entry.message && entry.message !== entry.title && (
-                                <p className="mt-0.5 text-[11px] leading-relaxed text-gray-500 dark:text-gray-400">
-                                  {entry.message}
-                                </p>
-                              )}
-                            </div>
-
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => toggleFeedbackResolved(entry.id)}
-                                title={entry.resolved ? t('layout.feedbackReturnWork') : t('layout.feedbackMarkResolved')}
-                                className="rounded-lg p-1.5 text-gray-400 hover:bg-emerald-50 hover:text-emerald-600 dark:hover:bg-emerald-900/20"
-                              >
-                                <CheckCircle2 size={15} className={entry.resolved ? 'text-emerald-500' : ''} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => removeFeedback(entry.id)}
-                                title={t('common.delete')}
-                                className="rounded-lg p-1.5 text-gray-400 hover:bg-rose-50 hover:text-rose-500 dark:hover:bg-rose-900/20"
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            </div>
+                          <div className="min-w-0 flex-1">
+                            <p className={`font-medium ${entry.resolved ? 'line-through text-slate-400' : 'text-slate-900 dark:text-slate-100'}`}>
+                              {entry.title}
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                              {entry.area} · {entry.message}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => toggleFeedbackResolved(entry.id)}
+                              className="rounded px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                            >
+                              {entry.resolved ? t('common.reopen') : t('common.done')}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => removeFeedback(entry.id)}
+                              className="rounded p-1 text-slate-400 hover:text-red-600"
+                              aria-label={t('common.delete')}
+                            >
+                              <Trash2 size={13} />
+                            </button>
                           </div>
                         </div>
                       ))}
                     </div>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
         ) : (
           <div className="space-y-4">
-            <button onClick={() => setCreateAction(null)} className="flex items-center gap-1 text-xs font-bold text-blue-600">
-              <ArrowLeft size={14} /> {t('layout.backToMenu')}
+            <button
+              type="button"
+              onClick={() => setCreateAction(null)}
+              className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+            >
+              <ArrowLeft size={14} /> {t('common.back')}
             </button>
 
-            {createAction === 'task' && <>
-              <input autoFocus value={task.title} onChange={event => setTask(current => ({ ...current, title: event.target.value }))} placeholder={t('dashboard.task_title')} className="w-full rounded-xl bg-gray-50 p-3 outline-none focus:ring-2 focus:ring-blue-500/20 dark:bg-gray-800" />
-              <div className="grid grid-cols-2 gap-3">
+            {createAction === 'task' && (
+              <div className="space-y-3">
+                <input
+                  autoFocus
+                  value={task.title}
+                  onChange={e => setTask(c => ({ ...c, title: e.target.value }))}
+                  placeholder={t('dashboard.task_title')}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-sm text-slate-900 dark:text-slate-100 outline-none focus:border-blue-500"
+                />
+
                 <div>
-                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-500">{t('layout.startTime')}</label>
-                  <input type="time" value={task.time} onChange={event => setTask(current => ({ ...current, time: event.target.value }))} className="w-full rounded-xl bg-gray-50 p-3 dark:bg-gray-800" />
+                  <p className="mb-1.5 text-xs font-medium text-slate-600 dark:text-slate-400">
+                    {isUk ? 'Куди додати' : 'Where to place'}
+                  </p>
+                  <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
+                    {([
+                      { id: 'inbox', label: isUk ? 'Вхідні (Inbox)' : 'Inbox' },
+                      { id: 'today', label: t('nav.today') },
+                      { id: 'date', label: isUk ? 'Вибрати дату' : 'Pick date' },
+                    ] as const).map(opt => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setTask(c => ({ ...c, placement: opt.id }))}
+                        className={`rounded-lg py-1.5 text-xs font-medium transition-colors ${
+                          task.placement === opt.id
+                            ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-500">{t('dashboard.task_priority')}</label>
-                  <select value={task.priority} onChange={event => setTask(current => ({ ...current, priority: event.target.value as typeof current.priority }))} className="w-full rounded-xl bg-gray-50 p-3 dark:bg-gray-800">
-                    <option value="High">🔴 {t('common.high')}</option>
-                    <option value="Medium">🟡 {t('common.medium')}</option>
-                    <option value="Low">🟢 {t('common.low')}</option>
+
+                {task.placement === 'date' && (
+                  <input
+                    type="date"
+                    value={task.date}
+                    onChange={e => setTask(c => ({ ...c, date: e.target.value }))}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-sm text-slate-900 dark:text-slate-100 outline-none"
+                  />
+                )}
+
+                <div className="grid grid-cols-3 gap-2">
+                  <select
+                    value={task.priority}
+                    onChange={e => setTask(c => ({ ...c, priority: e.target.value as 'High' | 'Medium' | 'Low' }))}
+                    className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                  >
+                    <option value="High">{t('common.high')}</option>
+                    <option value="Medium">{t('common.medium')}</option>
+                    <option value="Low">{t('common.low')}</option>
+                  </select>
+                  <input
+                    type="time"
+                    value={task.time}
+                    onChange={e => setTask(c => ({ ...c, time: e.target.value }))}
+                    placeholder={t('planner.startTime')}
+                    className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                  />
+                  <select
+                    value={task.duration}
+                    onChange={e => setTask(c => ({ ...c, duration: Number(e.target.value) }))}
+                    className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                  >
+                    {[15, 30, 45, 60, 90, 120].map(m => (
+                      <option key={m} value={m}>{m} {t('common.min')}</option>
+                    ))}
                   </select>
                 </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-500">{t('layout.deadlineDate')}</label>
-                  <input type="date" value={task.deadline} onChange={event => setTask(current => ({ ...current, deadline: event.target.value }))} className="w-full rounded-xl bg-gray-50 p-3 dark:bg-gray-800" />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-500">{t('layout.deadlineTime')}</label>
-                  <input type="time" value={task.deadlineTime} onChange={event => setTask(current => ({ ...current, deadlineTime: event.target.value }))} className="w-full rounded-xl bg-gray-50 p-3 dark:bg-gray-800" />
-                </div>
-              </div>
-              <textarea value={task.desc} onChange={event => setTask(current => ({ ...current, desc: event.target.value }))} placeholder={t('layout.taskDetailsPh')} className="min-h-20 w-full resize-none rounded-xl bg-gray-50 p-3 outline-none focus:ring-2 focus:ring-blue-500/20 dark:bg-gray-800" />
-              {strategicGoals.length > 0 && (
-                <select value={task.goalId} onChange={event => setTask(current => ({ ...current, goalId: event.target.value }))} className="w-full rounded-xl bg-gray-50 p-3 text-sm dark:bg-gray-800">
-                  <option value="">{t('hub.noGoalOption')}</option>
-                  {strategicGoals.map(g => (
-                    <option key={g.id} value={String(g.id)}>🎯 {g.title}</option>
-                  ))}
-                </select>
-              )}
-            </>}
 
-            {createAction === 'habit' && <>
-              <input autoFocus value={habit.name} onChange={event => setHabit(current => ({ ...current, name: event.target.value }))} placeholder={t('dashboard.habit_name')} className="w-full rounded-xl bg-gray-50 p-3 outline-none focus:ring-2 focus:ring-blue-500/20 dark:bg-gray-800" />
-              <EmojiPicker value={habit.icon} onChange={(icon: string) => setHabit(current => ({ ...current, icon }))} />
-            </>}
+                {goalsEnabled && strategicGoals.length > 0 && (
+                  <select
+                    value={task.goalId}
+                    onChange={e => setTask(c => ({ ...c, goalId: e.target.value }))}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                  >
+                    <option value="">{t('hub.noGoalOption')}</option>
+                    {strategicGoals.map(g => (
+                      <option key={g.id} value={g.id}>{g.title}</option>
+                    ))}
+                  </select>
+                )}
 
-            {createAction === 'transaction' && <>
-              <div className="grid grid-cols-2 gap-2">
-                <div className="flex rounded-xl bg-gray-100 p-1 dark:bg-gray-700">
-                  {([['expense', t('quickCreate.expense')], ['income', t('quickCreate.income')]] as const).map(([key, label]) => (
-                    <button key={key} type="button" onClick={() => setTransaction(current => ({ ...current, type: key }))} className={`flex-1 rounded-lg py-2 text-xs font-bold ${transaction.type === key ? 'bg-white shadow-sm dark:bg-gray-600' : 'text-gray-500'}`}>{label}</button>
-                  ))}
+                <textarea
+                  value={task.desc}
+                  onChange={e => setTask(c => ({ ...c, desc: e.target.value }))}
+                  placeholder={t('planner.details')}
+                  rows={2}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-sm text-slate-900 dark:text-slate-100 outline-none resize-none"
+                />
+              </div>
+            )}
+
+            {createAction === 'note' && (
+              <div className="space-y-3">
+                <input
+                  autoFocus
+                  value={noteForm.title}
+                  onChange={e => setNoteForm(c => ({ ...c, title: e.target.value }))}
+                  placeholder={isUk ? 'Заголовок нотатки' : 'Note title'}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-sm text-slate-900 dark:text-slate-100 outline-none"
+                />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <select
+                    value={noteForm.category}
+                    onChange={e => setNoteForm(c => ({ ...c, category: e.target.value as NoteCategory }))}
+                    className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                  >
+                    {NOTE_CATEGORIES.map(cat => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
+                  </select>
+                  <input
+                    value={noteForm.tagsText}
+                    onChange={e => setNoteForm(c => ({ ...c, tagsText: e.target.value }))}
+                    placeholder={isUk ? 'Теги через кому' : 'Tags (comma separated)'}
+                    className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                  />
                 </div>
-                <div className="flex rounded-xl bg-gray-100 p-1 dark:bg-gray-700">
-                  {([['personal', t('mode.personal')], ['fop', t('mode.fop')]] as const).map(([key, label]) => (
+                {goalsEnabled && strategicGoals.length > 0 && (
+                  <select
+                    value={noteForm.goalId}
+                    onChange={e => setNoteForm(c => ({ ...c, goalId: e.target.value }))}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                  >
+                    <option value="">{t('hub.noGoalOption')}</option>
+                    {strategicGoals.map(g => (
+                      <option key={g.id} value={g.id}>{g.title}</option>
+                    ))}
+                  </select>
+                )}
+                <textarea
+                  value={noteForm.content}
+                  onChange={e => setNoteForm(c => ({ ...c, content: e.target.value }))}
+                  placeholder={isUk ? 'Запишіть думку, конспект або рішення...' : 'Write your thought, summary, or decision...'}
+                  rows={4}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-sm text-slate-900 dark:text-slate-100 outline-none resize-none"
+                />
+              </div>
+            )}
+
+            {createAction === 'habit' && (
+              <div className="space-y-3">
+                <input
+                  autoFocus
+                  value={habit.name}
+                  onChange={e => setHabit(c => ({ ...c, name: e.target.value }))}
+                  placeholder={t('dashboard.habit_placeholder')}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-sm text-slate-900 dark:text-slate-100 outline-none"
+                />
+                <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
+                  {([
+                    { id: 'daily', label: isUk ? 'Щодня' : 'Daily' },
+                    { id: 'weekly_target', label: isUk ? 'N / тиждень' : 'N / week' },
+                    { id: 'selected_days', label: isUk ? 'Дні тижня' : 'Specific days' },
+                  ] as const).map(s => (
                     <button
-                      key={key}
+                      key={s.id}
                       type="button"
-                      onClick={() => setTransaction(current => ({ ...current, scope: key, accountId: '', category: '', isFopIncome: key === 'fop' }))}
-                      className={`flex-1 rounded-lg py-2 text-xs font-bold ${
-                        transaction.scope === key
-                          ? key === 'fop'
-                            ? 'bg-emerald-600 text-white shadow-sm'
-                            : 'bg-white text-gray-900 shadow-sm dark:bg-gray-600 dark:text-white'
-                          : 'text-gray-500'
+                      onClick={() => setHabit(c => ({ ...c, scheduleType: s.id }))}
+                      className={`rounded-lg py-1.5 text-xs font-medium ${
+                        habit.scheduleType === s.id
+                          ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400'
                       }`}
                     >
-                      {label}
+                      {s.label}
                     </button>
                   ))}
                 </div>
+                {habit.scheduleType === 'weekly_target' && (
+                  <label className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
+                    <span>{isUk ? 'Разів на тиждень' : 'Times per week'}</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={7}
+                      value={habit.weeklyTarget}
+                      onChange={e => setHabit(c => ({ ...c, weeklyTarget: Math.max(1, Math.min(7, Number(e.target.value) || 1)) }))}
+                      className="w-20 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-center font-mono"
+                    />
+                  </label>
+                )}
+                {habit.scheduleType === 'selected_days' && (
+                  <div className="grid grid-cols-7 gap-1">
+                    {[
+                      { d: 1, l: isUk ? 'Пн' : 'M' },
+                      { d: 2, l: isUk ? 'Вт' : 'T' },
+                      { d: 3, l: isUk ? 'Ср' : 'W' },
+                      { d: 4, l: isUk ? 'Чт' : 'T' },
+                      { d: 5, l: isUk ? 'Пт' : 'F' },
+                      { d: 6, l: isUk ? 'Сб' : 'S' },
+                      { d: 0, l: isUk ? 'Нд' : 'S' },
+                    ].map(item => {
+                      const active = habit.daysOfWeek.includes(item.d);
+                      return (
+                        <button
+                          key={item.d}
+                          type="button"
+                          onClick={() =>
+                            setHabit(c => ({
+                              ...c,
+                              daysOfWeek: active
+                                ? c.daysOfWeek.filter(x => x !== item.d)
+                                : [...c.daysOfWeek, item.d],
+                            }))
+                          }
+                          className={`rounded-lg py-2 text-xs font-medium ${
+                            active
+                              ? 'bg-blue-600 text-white'
+                              : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {item.l}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <EmojiPicker value={habit.icon} onChange={icon => setHabit(c => ({ ...c, icon }))} />
               </div>
-              <input autoFocus value={transaction.title} onChange={event => setTransaction(current => ({ ...current, title: event.target.value }))} placeholder={t('finance.title_label')} className="w-full rounded-xl bg-gray-50 p-3 outline-none focus:ring-2 focus:ring-blue-500/20 dark:bg-gray-800" />
-              <div className="grid grid-cols-3 gap-2">
-                <input type="number" min="0" value={transaction.amount} onChange={event => setTransaction(current => ({ ...current, amount: event.target.value }))} placeholder={t('finance.amount')} className="col-span-2 rounded-xl bg-gray-50 p-3 dark:bg-gray-800" />
-                <select value={transaction.currency} onChange={event => setTransaction(current => ({ ...current, currency: event.target.value as CurrencyCode }))} className="rounded-xl bg-gray-50 p-3 text-xs font-bold dark:bg-gray-800">
-                  {(['UAH', 'USD', 'EUR', 'PLN', 'GBP'] as CurrencyCode[]).map(cur => (
-                    <option key={cur} value={cur}>{CURRENCY_META[cur].symbol} {cur}</option>
-                  ))}
-                </select>
-              </div>
-              {financeAccounts.some(a => getAccountScope(a) === transaction.scope) && (
-                <select
-                  value={transaction.accountId}
-                  onChange={event => {
-                    const val = event.target.value;
-                    const acc = financeAccounts.find(a => String(a.id) === val);
-                    setTransaction(current => ({
-                      ...current,
-                      accountId: val,
-                      currency: acc ? acc.currency : current.currency,
-                    }));
-                  }}
-                  className="w-full rounded-xl bg-gray-50 p-3 text-sm dark:bg-gray-800"
-                >
-                  <option value="">{t('layout.accountBindingNone')}</option>
-                  {financeAccounts
-                    .filter(a => getAccountScope(a) === transaction.scope)
-                    .map(a => (
-                      <option key={a.id} value={String(a.id)}>{a.icon || '💳'} {a.name} ({a.currency})</option>
-                    ))}
-                </select>
-              )}
-              <select value={transaction.category} onChange={event => setTransaction(current => ({ ...current, category: event.target.value }))} className="w-full rounded-xl bg-gray-50 p-3 dark:bg-gray-800">
-                <option value="">{transaction.type === 'income' ? t('layout.otherIncome') : t('layout.noCategory')}</option>
-                {budgetCategories
-                  .filter(category => (category.type || 'expense') === transaction.type && matchesCategoryScope(category, transaction.scope))
-                  .map(category => <option key={category.id} value={category.name}>{category.emoji} {translateBuiltInCategory(category.name, t)}</option>)}
-              </select>
-              {strategicGoals.some(g => matchesGoalScope(g, transaction.scope)) && (
-                <select value={transaction.goalId} onChange={event => setTransaction(current => ({ ...current, goalId: event.target.value }))} className="w-full rounded-xl bg-gray-50 p-3 text-sm dark:bg-gray-800">
-                  <option value="">{t('hub.noGoalOption')}</option>
-                  {strategicGoals
-                    .filter(g => matchesGoalScope(g, transaction.scope))
-                    .map(g => (
-                      <option key={g.id} value={String(g.id)}>🎯 {g.title}</option>
-                    ))}
-                </select>
-              )}
-              {transaction.scope === 'fop' && transaction.type === 'income' && (
-                <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs font-semibold text-emerald-900 dark:border-emerald-900/40 dark:bg-emerald-900/15 dark:text-emerald-200">
-                  <input
-                    type="checkbox"
-                    checked={transaction.isFopIncome}
-                    onChange={e => setTransaction(c => ({ ...c, isFopIncome: e.target.checked }))}
-                    className="h-4 w-4 rounded accent-emerald-600"
-                  />
-                  <span>{t('fop.includeInFopIncome')}</span>
-                </label>
-              )}
-            </>}
+            )}
 
-            {createAction === 'goal' && <>
-              <div className="flex rounded-xl bg-gray-100 p-1 dark:bg-gray-700">
-                {([['personal', t('mode.personal')], ['fop', t('mode.fop')]] as const).map(([key, label]) => (
+            {createAction === 'transaction' && (
+              <div className="space-y-3">
+                {fopEnabled && (
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
+                    <button
+                      type="button"
+                      onClick={() => setTransaction(c => ({ ...c, scope: 'personal', isFopIncome: false, accountId: '', category: '' }))}
+                      className={`rounded-lg py-1.5 text-xs font-medium ${
+                        transaction.scope === 'personal'
+                          ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {t('mode.personal')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTransaction(c => ({ ...c, scope: 'fop', isFopIncome: c.type === 'income', accountId: '', category: '' }))}
+                      className={`rounded-lg py-1.5 text-xs font-medium ${
+                        transaction.scope === 'fop'
+                          ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {t('mode.fop')}
+                    </button>
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-2">
                   <button
-                    key={key}
                     type="button"
-                    onClick={() => setGoal(current => ({ ...current, scope: key }))}
-                    className={`flex-1 rounded-lg py-2 text-xs font-bold ${
-                      goal.scope === key
-                        ? key === 'fop'
-                          ? 'bg-emerald-600 text-white shadow-sm'
-                          : 'bg-white text-gray-900 shadow-sm dark:bg-gray-600 dark:text-white'
-                        : 'text-gray-500'
+                    onClick={() => setTransaction(c => ({ ...c, type: 'expense', category: '', isFopIncome: false }))}
+                    className={`rounded-xl py-2.5 text-xs font-medium ${
+                      transaction.type === 'expense'
+                        ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                        : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
                     }`}
                   >
-                    {label}
+                    {t('quickCreate.expense')}
                   </button>
-                ))}
-              </div>
-              <input autoFocus value={goal.title} onChange={event => setGoal(current => ({ ...current, title: event.target.value }))} placeholder={t('quickCreate.goalPlaceholder')} className="w-full rounded-xl bg-gray-50 p-3 outline-none focus:ring-2 focus:ring-blue-500/20 dark:bg-gray-800" />
-              <div>
-                <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-500">{t('layout.totalTerm')}</label>
-                <input type="month" value={goal.deadline} onChange={event => setGoal(current => ({ ...current, deadline: event.target.value }))} className="w-full rounded-xl bg-gray-50 p-3 dark:bg-gray-800" />
-              </div>
-
-              <div className="space-y-2 rounded-2xl border border-gray-100 bg-gray-50/70 p-3 dark:border-gray-800 dark:bg-gray-800/40">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-gray-500">{t('layout.goalStepsHeading')}</span>
                   <button
                     type="button"
-                    onClick={() => setGoalSteps(prev => [...prev, { title: '', deadline: '', comment: '' }])}
-                    className="flex items-center gap-1 text-xs font-bold text-blue-600"
+                    onClick={() => setTransaction(c => ({ ...c, type: 'income', category: '', isFopIncome: c.scope === 'fop' }))}
+                    className={`rounded-xl py-2.5 text-xs font-medium ${
+                      transaction.type === 'income'
+                        ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                        : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}
                   >
-                    <Plus size={13} /> {t('layout.addElement')}
+                    {t('quickCreate.income')}
                   </button>
                 </div>
-                <div className="max-h-48 space-y-2 overflow-y-auto">
-                  {goalSteps.map((st, idx) => (
-                    <div key={idx} className="space-y-1.5 rounded-xl bg-white p-2.5 dark:bg-gray-800">
-                      <div className="flex items-center gap-2">
-                        <input
-                          value={st.title}
-                          onChange={e => setGoalSteps(prev => prev.map((it, i) => i === idx ? { ...it, title: e.target.value } : it))}
-                          placeholder={t('layout.elementNum', { num: idx + 1 })}
-                          className="min-w-0 flex-1 rounded-lg bg-gray-50 px-2.5 py-2 text-xs outline-none dark:bg-gray-900"
-                        />
-                        {goalSteps.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => setGoalSteps(prev => prev.filter((_, i) => i !== idx))}
-                            className="p-1 text-gray-400 hover:text-rose-500"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        )}
-                      </div>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <input
-                          type="date"
-                          value={st.deadline}
-                          onChange={e => setGoalSteps(prev => prev.map((it, i) => i === idx ? { ...it, deadline: e.target.value } : it))}
-                          className="rounded-lg bg-gray-50 px-2 py-1.5 text-[11px] outline-none dark:bg-gray-900"
-                        />
-                        <input
-                          value={st.comment}
-                          onChange={e => setGoalSteps(prev => prev.map((it, i) => i === idx ? { ...it, comment: e.target.value } : it))}
-                          placeholder={t('layout.commentPh')}
-                          className="rounded-lg bg-gray-50 px-2 py-1.5 text-[11px] outline-none dark:bg-gray-900"
-                        />
-                      </div>
+                <input
+                  autoFocus
+                  value={transaction.title}
+                  onChange={e => setTransaction(c => ({ ...c, title: e.target.value }))}
+                  placeholder={t('finance.title_label')}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-sm text-slate-900 dark:text-slate-100 outline-none"
+                />
+                <div className="grid grid-cols-3 gap-2">
+                  <input
+                    type="number"
+                    min="0"
+                    value={transaction.amount}
+                    onChange={e => setTransaction(c => ({ ...c, amount: e.target.value }))}
+                    placeholder={t('finance.amount')}
+                    className="col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-sm font-mono tabular-nums text-slate-900 dark:text-slate-100 outline-none"
+                  />
+                  <select
+                    value={transaction.currency}
+                    onChange={e => setTransaction(c => ({ ...c, currency: e.target.value as CurrencyCode }))}
+                    className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-xs font-medium text-slate-900 dark:text-slate-100 outline-none"
+                  >
+                    {(['UAH', 'USD', 'EUR', 'PLN', 'GBP'] as CurrencyCode[]).map(cur => (
+                      <option key={cur} value={cur}>{cur}</option>
+                    ))}
+                  </select>
+                </div>
+                <select
+                  value={transaction.category}
+                  onChange={e => setTransaction(c => ({ ...c, category: e.target.value }))}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-sm text-slate-900 dark:text-slate-100 outline-none"
+                >
+                  <option value="">{t('layout.chooseCat')}</option>
+                  {budgetCategories
+                    .filter(c => (c.type || 'expense') === transaction.type && matchesCategoryScope(c, transaction.scope))
+                    .map(c => (
+                      <option key={c.id} value={c.name}>
+                        {c.emoji} {translateBuiltInCategory(c.name, t)}
+                      </option>
+                    ))}
+                </select>
+                {financeAccounts.filter(a => getAccountScope(a) === transaction.scope).length > 0 && (
+                  <select
+                    value={transaction.accountId}
+                    onChange={e => {
+                      const val = e.target.value;
+                      const acc = financeAccounts.find(a => String(a.id) === val);
+                      setTransaction(c => ({ ...c, accountId: val, currency: acc ? acc.currency : c.currency }));
+                    }}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-sm text-slate-900 dark:text-slate-100 outline-none"
+                  >
+                    <option value="">{t('layout.noAccount')}</option>
+                    {financeAccounts
+                      .filter(a => getAccountScope(a) === transaction.scope)
+                      .map(a => (
+                        <option key={a.id} value={String(a.id)}>
+                          {a.name} ({a.currency})
+                        </option>
+                      ))}
+                  </select>
+                )}
+              </div>
+            )}
+
+            {createAction === 'goal' && (
+              <div className="space-y-3">
+                <input
+                  autoFocus
+                  value={goal.title}
+                  onChange={e => setGoal(c => ({ ...c, title: e.target.value }))}
+                  placeholder={t('strategy.obj_name')}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-sm text-slate-900 dark:text-slate-100 outline-none"
+                />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <select
+                    value={goal.lifeAreaId}
+                    onChange={e => setGoal(c => ({ ...c, lifeAreaId: e.target.value }))}
+                    className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                  >
+                    {lifeAreas.map(a => (
+                      <option key={a.id} value={a.id}>{a.name}</option>
+                    ))}
+                  </select>
+                  <input
+                    type="month"
+                    value={goal.deadline}
+                    onChange={e => setGoal(c => ({ ...c, deadline: e.target.value }))}
+                    className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                  />
+                </div>
+                <input
+                  value={goal.desiredResult}
+                  onChange={e => setGoal(c => ({ ...c, desiredResult: e.target.value }))}
+                  placeholder={isUk ? 'Бажаний результат (як зрозумієте, що досягли)' : 'Desired outcome'}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                />
+                <input
+                  value={goal.nextAction}
+                  onChange={e => setGoal(c => ({ ...c, nextAction: e.target.value }))}
+                  placeholder={isUk ? 'Наступна конкретна дія' : 'Immediate Next Action'}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                />
+                <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={goal.isWeeklyActive}
+                    onChange={e => setGoal(c => ({ ...c, isWeeklyActive: e.target.checked }))}
+                  />
+                  <span>{isUk ? 'Зробити активною ціллю тижня' : 'Mark as weekly active goal'}</span>
+                </label>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-slate-600 dark:text-slate-400">{t('layout.goalStepsOptional')}</span>
+                    <button
+                      type="button"
+                      onClick={() => setGoalSteps(c => [...c, { title: '', deadline: '', comment: '' }])}
+                      className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                    >
+                      + {t('common.add')}
+                    </button>
+                  </div>
+                  {goalSteps.map((stepItem, i) => (
+                    <input
+                      key={i}
+                      value={stepItem.title}
+                      onChange={e =>
+                        setGoalSteps(c => c.map((s, idx) => (idx === i ? { ...s, title: e.target.value } : s)))
+                      }
+                      placeholder={t('layout.goalStepTitlePh', { num: i + 1 })}
+                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                    />
+                  ))}
+                </div>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                      {isUk ? 'Задачі цілі (потраплять у беклог без нав’язаної дати)' : 'Goal tasks (saved to Inbox unless dated)'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setGoalTasks(c => [...c, { title: '', deadline: '' }])}
+                      className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                    >
+                      + {t('common.add')}
+                    </button>
+                  </div>
+                  {goalTasks.map((gt, i) => (
+                    <div key={i} className="flex gap-2">
+                      <input
+                        value={gt.title}
+                        onChange={e =>
+                          setGoalTasks(c => c.map((x, idx) => (idx === i ? { ...x, title: e.target.value } : x)))
+                        }
+                        placeholder={t('layout.taskPh', { num: i + 1 })}
+                        className="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                      />
+                      <input
+                        type="date"
+                        value={gt.deadline}
+                        onChange={e =>
+                          setGoalTasks(c => c.map((x, idx) => (idx === i ? { ...x, deadline: e.target.value } : x)))
+                        }
+                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                      />
                     </div>
                   ))}
                 </div>
               </div>
+            )}
 
-              <div className="space-y-2 rounded-2xl border border-blue-100 bg-blue-50/50 p-3 dark:border-blue-900/30 dark:bg-blue-900/10">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">{t('layout.goalTasksHeading')}</span>
-                  <button
-                    type="button"
-                    onClick={() => setGoalTasks(prev => [...prev, { title: '', deadline: toDateStr(), time: '09:00' }])}
-                    className="flex items-center gap-1 text-xs font-bold text-blue-600"
-                  >
-                    <Plus size={13} /> {t('layout.addGoalTask')}
-                  </button>
-                </div>
-                <div className="max-h-48 space-y-2 overflow-y-auto">
-                  {goalTasks.map((gt, idx) => (
-                    <div key={idx} className="space-y-1.5 rounded-xl bg-white p-2.5 dark:bg-gray-800">
-                      <div className="flex items-center gap-2">
-                        <input
-                          value={gt.title}
-                          onChange={e => setGoalTasks(prev => prev.map((it, i) => i === idx ? { ...it, title: e.target.value } : it))}
-                          placeholder={t('layout.goalTaskNum', { num: idx + 1 })}
-                          className="min-w-0 flex-1 rounded-lg bg-gray-50 px-2.5 py-2 text-xs outline-none dark:bg-gray-900"
-                        />
-                        {goalTasks.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => setGoalTasks(prev => prev.filter((_, i) => i !== idx))}
-                            className="p-1 text-gray-400 hover:text-rose-500"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        )}
-                      </div>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <input
-                          type="date"
-                          value={gt.deadline}
-                          onChange={e => setGoalTasks(prev => prev.map((it, i) => i === idx ? { ...it, deadline: e.target.value } : it))}
-                          className="rounded-lg bg-gray-50 px-2 py-1.5 text-[11px] outline-none dark:bg-gray-900"
-                        />
-                        <input
-                          type="time"
-                          value={gt.time}
-                          onChange={e => setGoalTasks(prev => prev.map((it, i) => i === idx ? { ...it, time: e.target.value } : it))}
-                          className="rounded-lg bg-gray-50 px-2 py-1.5 text-[11px] outline-none dark:bg-gray-900"
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </>}
-
-            <button onClick={saveQuickAction} className="w-full rounded-xl bg-blue-600 py-3.5 font-bold text-white hover:bg-blue-700">
-              {t('common.create')}
+            <button
+              type="button"
+              onClick={saveQuickAction}
+              className="w-full rounded-xl bg-blue-600 py-3 text-sm font-medium text-white hover:bg-blue-700 transition-colors"
+            >
+              {t('common.save')}
             </button>
           </div>
         )}
       </Modal>
 
-      <AIAssistantModal isOpen={aiOpen} onClose={() => setAiOpen(false)} initialTab="agent" />
-      <SystemGuideModal isOpen={guideOpen} onClose={() => setGuideOpen(false)} />
-      <CommandSearchModal isOpen={searchOpen} onClose={() => setSearchOpen(false)} onOpenAi={() => setAiOpen(true)} />
+      <AIAssistantModal isOpen={aiOpen} onClose={() => setAiOpen(false)} />
+      <CommandSearchModal
+        isOpen={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        onOpenAi={() => {
+          setSearchOpen(false);
+          setAiOpen(true);
+        }}
+      />
     </div>
-  );
-}
-
-function NavItem({ to, icon, label }: { to: string; icon: React.ReactNode; label: string }) {
-  return (
-    <NavLink
-      to={to}
-      end={to === '/'}
-      className={({ isActive }) =>
-        `relative flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1 transition-all duration-300 ${isActive ? 'text-blue-600 dark:text-blue-400' : 'text-gray-400 hover:text-gray-600 dark:text-gray-500'}`
-      }
-    >
-      {({ isActive }) => (
-        <>
-          {isActive && (
-            <div className="absolute left-1/2 top-0 h-1 w-8 -translate-x-1/2 rounded-b-full bg-blue-600 shadow-[0_2px_8px_rgba(37,99,235,0.4)] dark:bg-blue-400" />
-          )}
-          <div className={`mt-0.5 transition-transform duration-300 ${isActive ? '-translate-y-0.5' : ''}`}>
-            {icon}
-          </div>
-          <span className={`w-full truncate text-center text-[10px] font-semibold tracking-wide ${isActive ? 'opacity-100' : 'opacity-80'}`}>
-            {label}
-          </span>
-        </>
-      )}
-    </NavLink>
   );
 }

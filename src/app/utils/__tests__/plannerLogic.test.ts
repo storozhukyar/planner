@@ -31,14 +31,19 @@ describe('rollHabit streak & daily rollover', () => {
     expect(rolled.history[6]).toBe(true);
   });
 
-  it('resets streak to 0 when a day was skipped or previous day was incomplete', () => {
+  it('preserves completedDates history and uses 1-day flexible recovery buffer without punitive zeroing', () => {
     const skipped = rollHabit(baseHabit, '2026-12-10');
-    expect(skipped.streak).toBe(0);
-    expect(skipped.history.slice(-2)).toEqual([true, false]);
+    expect(skipped.completedToday).toBe(false);
+    expect(skipped.completedDates).toContain('2026-12-08');
+    expect(skipped.streak).toBeGreaterThanOrEqual(1);
+    expect(skipped.history).toHaveLength(7);
 
-    const incompletePrev = rollHabit({ ...baseHabit, completedToday: false }, '2026-12-09');
-    expect(incompletePrev.streak).toBe(0);
-    expect(incompletePrev.history[6]).toBe(false);
+    const restDayHabit: Habit = {
+      ...baseHabit,
+      restDates: ['2026-12-09'],
+    };
+    const afterRest = rollHabit(restDayHabit, '2026-12-10');
+    expect(afterRest.streak).toBeGreaterThanOrEqual(1);
   });
 });
 

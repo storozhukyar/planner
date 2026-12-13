@@ -34,11 +34,13 @@ export interface SyncStatus {
   inflightCount: number;
   lastError: string | null;
   lastSyncedAt: number | null;
+  deniedKeys: string[];
 }
 
 const syncListeners = new Set<() => void>();
 const dirtyKeys = new Set<string>();
 const inflightKeys = new Set<string>();
+const deniedKeysSet = new Set<string>();
 let syncLastError: string | null = null;
 let syncLastSyncedAt: number | null = null;
 let lastErrorToastAt = 0;
@@ -73,9 +75,31 @@ function markKeyInflight(key: string, active: boolean) {
   if (inflightKeys.size !== prevSize) emitSyncChange();
 }
 
+function markKeyDenied(key: string, denied: boolean) {
+  const had = deniedKeysSet.has(key);
+  if (denied && !had) {
+    deniedKeysSet.add(key);
+    emitSyncChange();
+  } else if (!denied && had) {
+    deniedKeysSet.delete(key);
+    emitSyncChange();
+  }
+}
+
+function isPermissionDeniedError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = (err as { code?: unknown }).code;
+  const msg = (err as { message?: unknown }).message;
+  return (
+    code === 'permission-denied' ||
+    (typeof msg === 'string' && msg.toLowerCase().includes('missing or insufficient permissions'))
+  );
+}
+
 function recordWriteSuccess(key: string) {
   markKeyInflight(key, false);
   markKeyDirty(key, false);
+  markKeyDenied(key, false);
   syncLastError = null;
   syncLastSyncedAt = Date.now();
   emitSyncChange();
@@ -83,12 +107,15 @@ function recordWriteSuccess(key: string) {
 
 function recordWriteError(key: string, err: unknown) {
   markKeyInflight(key, false);
+  if (isPermissionDeniedError(err)) {
+    markKeyDenied(key, true);
+  }
   const msg = err instanceof Error ? err.message : String(err);
   syncLastError = msg;
   emitSyncChange();
   console.error('Помилка запису', key, err);
   const now = Date.now();
-  if (now - lastErrorToastAt > 8000) {
+  if (now - lastErrorToastAt > 8000 && !isPermissionDeniedError(err)) {
     lastErrorToastAt = now;
     const lang = getStoredLanguage();
     toast.error(getTranslation(lang, 'sync.writeError'));
@@ -102,6 +129,7 @@ export function getSyncStatusSnapshot(): SyncStatus {
     inflightCount: inflightKeys.size,
     lastError: syncLastError,
     lastSyncedAt: syncLastSyncedAt,
+    deniedKeys: Array.from(deniedKeysSet),
   };
 }
 
@@ -123,12 +151,30 @@ export function useSyncStatus(): SyncStatus {
 // ─── Backends ─────────────────────────────────────────────────────────────────
 
 export function cloudBackend(uid: string): Backend {
+  const fallbackKey = (key: string) => `nexos_cloud_fallback_${uid}_${key}`;
+
   return {
     subscribe(key, cb) {
       return onSnapshot(
         doc(db!, 'users', uid, 'store', key),
-        snap => cb(snap.exists() ? (snap.data().json as string) : null, snap.metadata.hasPendingWrites, snap.metadata.fromCache),
-        err => console.error('Помилка читання', key, err)
+        snap => {
+          markKeyDenied(key, false);
+          cb(snap.exists() ? (snap.data().json as string) : null, snap.metadata.hasPendingWrites, snap.metadata.fromCache);
+        },
+        err => {
+          console.error('Помилка читання', key, err);
+          if (isPermissionDeniedError(err)) {
+            markKeyDenied(key, true);
+            try {
+              const localFallback = localStorage.getItem(fallbackKey(key));
+              cb(localFallback, false, false);
+              return;
+            } catch {
+              // ignore storage errors
+            }
+          }
+          cb(null, false, false);
+        }
       );
     },
     subscribePrefix(prefix, cb) {
@@ -151,7 +197,23 @@ export function cloudBackend(uid: string): Backend {
       );
     },
     async write(key, json) {
-      await setDoc(doc(db!, 'users', uid, 'store', key), { json, updatedAt: serverTimestamp() });
+      try {
+        await setDoc(doc(db!, 'users', uid, 'store', key), { json, updatedAt: serverTimestamp() });
+        try {
+          localStorage.removeItem(fallbackKey(key));
+        } catch {
+          // ignore
+        }
+      } catch (err) {
+        if (isPermissionDeniedError(err)) {
+          try {
+            localStorage.setItem(fallbackKey(key), json);
+          } catch {
+            // ignore
+          }
+        }
+        throw err;
+      }
     },
   };
 }

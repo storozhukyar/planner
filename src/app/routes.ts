@@ -25,9 +25,11 @@ const Layout = lazyRoute(() => import('./components/Layout'), 'Layout');
 const Onboarding = lazyRoute(() => import('./pages/Onboarding'), 'Onboarding');
 const Dashboard = lazyRoute(() => import('./pages/Dashboard'), 'Dashboard');
 const Planner = lazyRoute(() => import('./pages/Planner'), 'Planner');
+const Notes = lazyRoute(() => import('./pages/Notes'), 'Notes');
 const Strategy = lazyRoute(() => import('./pages/Strategy'), 'Strategy');
 const Finance = lazyRoute(() => import('./pages/Finance'), 'Finance');
 const Analytics = lazyRoute(() => import('./pages/Analytics'), 'Analytics');
+const Evolution = lazyRoute(() => import('./pages/Evolution'), 'Evolution');
 const History = lazyRoute(() => import('./pages/History'), 'History');
 const Notifications = lazyRoute(() => import('./pages/Notifications'), 'Notifications');
 const Settings = lazyRoute(() => import('./pages/Settings'), 'Settings');
@@ -45,10 +47,12 @@ export const router = createHashRouter([
     children: [
       { index: true, Component: Dashboard },
       { path: 'planner', Component: Planner },
+      { path: 'notes', Component: Notes },
       { path: 'strategy', Component: Strategy },
       { path: 'finance', Component: Finance },
       { path: 'analytics', Component: Analytics },
-      { path: 'about', loader: () => redirect('/') },
+      { path: 'evolution', Component: Evolution },
+      { path: 'about', loader: () => redirect('/evolution') },
     ],
   },
 ]);

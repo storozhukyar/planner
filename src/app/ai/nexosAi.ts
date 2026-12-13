@@ -8,7 +8,6 @@ import {
   type FinanceAccount,
   type Habit,
   type PomodoroSessionLog,
-  type RiskScore,
   type SavingsGoal,
   type StrategicGoal,
   type Task,
@@ -28,30 +27,86 @@ import {
   getTransactionScope,
   type WorkspaceMode,
 } from '../utils/fop';
+import type { AiPrivacySettings, EvolutionStage } from '../utils/evolution';
+import { DEFAULT_AI_PRIVACY } from '../utils/evolution';
+import type { KnowledgeNote } from '../utils/notes';
+import type { AttentionSignal } from '../utils/signals';
 
 export class AIConfigError extends Error {
-  constructor(message: string) {
+  code?: string;
+  runtimeTarget?: string;
+  status?: number;
+
+  constructor(message: string, opts?: { code?: string; runtimeTarget?: string; status?: number }) {
     super(message);
     this.name = 'AIConfigError';
+    this.code = opts?.code;
+    this.runtimeTarget = opts?.runtimeTarget;
+    this.status = opts?.status;
   }
+}
+
+export interface AiServerHealth {
+  reachable: boolean;
+  ok: boolean;
+  aiConfigured: boolean;
+  authEnforced: boolean;
+  firebaseProjectResolved: boolean;
+  projectIdSource?: string;
+  runtimeTarget?: string;
+  primaryModel?: string;
+  corsConfigured?: boolean;
+  error?: string;
 }
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
 
-let syncedAiStyleCache: string | null = null;
-
-export function setSyncedAiStyle(style?: string) {
-  if (style) {
-    syncedAiStyleCache = style;
-  }
-}
-
-function getStoredAiStyle(): string {
-  if (syncedAiStyleCache) return syncedAiStyleCache;
+export async function checkAiServerHealth(): Promise<AiServerHealth> {
+  const url = `${API_BASE}/api/health`;
   try {
-    return localStorage.getItem('nexos_ai_style') || 'friendly';
-  } catch {
-    return 'friendly';
+    const resp = await fetch(url, { method: 'GET' });
+    if (!resp.ok) {
+      return {
+        reachable: true,
+        ok: false,
+        aiConfigured: false,
+        authEnforced: false,
+        firebaseProjectResolved: false,
+        error: `HTTP ${resp.status}`,
+      };
+    }
+    const contentType = resp.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return {
+        reachable: false,
+        ok: false,
+        aiConfigured: false,
+        authEnforced: false,
+        firebaseProjectResolved: false,
+        error: 'Non-JSON /api/health response (API base URL or proxy misconfigured)',
+      };
+    }
+    const data = (await resp.json()) as Partial<AiServerHealth>;
+    return {
+      reachable: true,
+      ok: Boolean(data.ok),
+      aiConfigured: Boolean(data.aiConfigured),
+      authEnforced: Boolean(data.authEnforced),
+      firebaseProjectResolved: Boolean(data.firebaseProjectResolved),
+      projectIdSource: data.projectIdSource,
+      runtimeTarget: data.runtimeTarget,
+      primaryModel: data.primaryModel,
+      corsConfigured: Boolean(data.corsConfigured),
+    };
+  } catch (err) {
+    return {
+      reachable: false,
+      ok: false,
+      aiConfigured: false,
+      authEnforced: false,
+      firebaseProjectResolved: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
   }
 }
 
@@ -59,7 +114,6 @@ async function postAiJson<T>(endpoint: string, payload: Record<string, unknown>)
   const url = `${API_BASE}${endpoint}`;
   const language = getStoredLanguage();
   const bodyPayload = {
-    aiStyle: getStoredAiStyle(),
     language,
     ...payload,
   };
@@ -82,7 +136,9 @@ async function postAiJson<T>(endpoint: string, payload: Record<string, unknown>)
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    throw new Error(`${getTranslation(language, 'aiErr.generic')} (${msg})`);
+    throw new AIConfigError(`${getTranslation(language, 'aiErr.generic')} (${msg})`, {
+      code: 'NETWORK_UNREACHABLE',
+    });
   }
 
   let data: unknown = null;
@@ -94,14 +150,20 @@ async function postAiJson<T>(endpoint: string, payload: Record<string, unknown>)
 
   if (!response.ok) {
     if (response.status === 405) {
-      throw new AIConfigError(getTranslation(language, 'aiErr.htmlProxy'));
+      throw new AIConfigError(getTranslation(language, 'aiErr.htmlProxy'), {
+        code: 'STATIC_HOST_PROXY',
+        status: 405,
+      });
     }
+    const obj = data && typeof data === 'object' ? (data as Record<string, unknown>) : null;
     const errMessage =
-      data && typeof data === 'object' && 'error' in data && typeof (data as { error: unknown }).error === 'string'
-        ? (data as { error: string }).error
+      obj && typeof obj.error === 'string'
+        ? obj.error
         : `${getTranslation(language, 'aiErr.generic')} (${response.status})`;
+    const code = obj && typeof obj.code === 'string' ? obj.code : undefined;
+    const runtimeTarget = obj && typeof obj.runtimeTarget === 'string' ? obj.runtimeTarget : undefined;
     if (response.status === 503 || response.status === 403 || response.status === 401) {
-      throw new AIConfigError(errMessage);
+      throw new AIConfigError(errMessage, { code, runtimeTarget, status: response.status });
     }
     throw new Error(errMessage);
   }
@@ -109,12 +171,30 @@ async function postAiJson<T>(endpoint: string, payload: Record<string, unknown>)
   return data as T;
 }
 
-function compactNotes(notes?: DayNote[]) {
-  return (notes || []).slice(0, 6).map(n => ({
+function compactNotesForAi(
+  dayNotes?: DayNote[],
+  knowledgeNotes?: KnowledgeNote[],
+  allowNotes = true
+) {
+  if (!allowNotes) return [];
+  const kList = (knowledgeNotes || [])
+    .filter(n => !n.isArchived)
+    .slice(0, 10)
+    .map(n => ({
+      id: n.id,
+      title: n.title,
+      category: n.category,
+      tags: n.tags,
+      content: n.content.slice(0, 500),
+      checklist: n.checklist.slice(0, 8).map(c => ({ text: c.text, done: c.done })),
+    }));
+  const dList = (dayNotes || []).slice(0, 4).map(n => ({
+    id: n.id,
     date: n.date,
     title: n.title,
-    content: n.content.slice(0, 500),
+    content: n.content.slice(0, 350),
   }));
+  return [...kList, ...dList];
 }
 
 // ─── 1. Парсер природної мови / голосу ───────────────────────────────────────
@@ -181,17 +261,28 @@ export async function parseNaturalLanguageInput(
   text: string,
   categories: BudgetCategory[],
   todayStr: string,
-  dayNotes?: DayNote[]
+  opts?: {
+    dayNotes?: DayNote[];
+    knowledgeNotes?: KnowledgeNote[];
+    evolutionStage?: EvolutionStage;
+    aiPrivacy?: AiPrivacySettings;
+  }
 ): Promise<NaturalLanguageParseResult> {
-  const expenseCats = categories.filter(c => (c.type || 'expense') === 'expense').map(c => c.name);
-  const incomeCats = categories.filter(c => c.type === 'income').map(c => c.name);
+  const privacy = opts?.aiPrivacy ?? DEFAULT_AI_PRIVACY;
+  const expenseCats = privacy.allowFinance
+    ? categories.filter(c => (c.type || 'expense') === 'expense').map(c => c.name)
+    : [];
+  const incomeCats = privacy.allowFinance
+    ? categories.filter(c => c.type === 'income').map(c => c.name)
+    : [];
 
   return postAiJson<NaturalLanguageParseResult>('/api/ai/parse', {
     text,
     expenseCats,
     incomeCats,
     todayStr,
-    notesContext: compactNotes(dayNotes),
+    evolutionStage: opts?.evolutionStage || 'organizer',
+    notesContext: compactNotesForAi(opts?.dayNotes, opts?.knowledgeNotes, privacy.allowNotes),
   });
 }
 
@@ -263,11 +354,10 @@ export async function scanNotePhotoImage(
 
 export interface AIAnalyticsAudit {
   generatedAt: string;
-  healthScore: number;
   executiveSummary: string;
   criticalPoints: {
     title: string;
-    area: 'finance' | 'tasks' | 'habits' | 'strategy';
+    area: 'finance' | 'tasks' | 'habits' | 'strategy' | 'notes';
     severity: 'critical' | 'warning' | 'info';
     details: string;
     action: string;
@@ -289,6 +379,8 @@ export interface AIAnalyticsAudit {
   actionPlan7Days: string[];
   historicalAnalysis?: string[];
   systemProposals?: string[];
+  crossAreaInsights?: string[];
+  citedNotes?: { id?: number; title: string }[];
   strategicDirections?: {
     title: string;
     horizon: string;
@@ -313,26 +405,45 @@ export interface SystemSnapshotInput {
   savingsGoals: SavingsGoal[];
   strategicGoals: StrategicGoal[];
   calendarEvents: CalendarEvent[];
-  riskScore: RiskScore;
+  attentionSignals: AttentionSignal[];
   todayStr: string;
   dayNotes?: DayNote[];
+  knowledgeNotes?: KnowledgeNote[];
   pomodoroLogs?: PomodoroSessionLog[];
   financeAccounts?: FinanceAccount[];
   activeWorkspaceMode?: WorkspaceMode;
+  evolutionStage?: EvolutionStage;
+  aiPrivacy?: AiPrivacySettings;
 }
 
 export function buildCompactSystemSummary(input: SystemSnapshotInput) {
   const {
-    userProfile, tasks, habits, transactions, budgetCategories,
-    savingsGoals, strategicGoals, calendarEvents, riskScore, todayStr,
-    dayNotes = [], pomodoroLogs = [], financeAccounts = [], activeWorkspaceMode = 'personal',
+    userProfile,
+    tasks,
+    habits,
+    transactions,
+    budgetCategories,
+    savingsGoals,
+    strategicGoals,
+    calendarEvents,
+    attentionSignals,
+    todayStr,
+    dayNotes = [],
+    knowledgeNotes = [],
+    pomodoroLogs = [],
+    financeAccounts = [],
+    activeWorkspaceMode = 'personal',
+    evolutionStage = 'organizer',
+    aiPrivacy = DEFAULT_AI_PRIVACY,
   } = input;
 
   const currentMonthPrefix = todayStr.slice(0, 7);
   const prevMonthDate = subMonths(new Date(`${todayStr}T12:00:00`), 1);
   const prevMonthPrefix = `${prevMonthDate.getFullYear()}-${String(prevMonthDate.getMonth() + 1).padStart(2, '0')}`;
 
-  const uahOperating = transactions.filter(t => (t.currency || 'UAH') === 'UAH' && !isInternalTransfer(t));
+  const uahOperating = aiPrivacy.allowFinance
+    ? transactions.filter(t => (t.currency || 'UAH') === 'UAH' && !isInternalTransfer(t))
+    : [];
   const monthTx = uahOperating.filter(t => t.date?.startsWith(currentMonthPrefix));
   const prevMonthTx = uahOperating.filter(t => t.date?.startsWith(prevMonthPrefix));
 
@@ -343,167 +454,236 @@ export function buildCompactSystemSummary(input: SystemSnapshotInput) {
   const prevMonthIncome = prevMonthTx.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
   const prevMonthExpenses = prevMonthTx.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
 
-  const foreignCurrencies = (['USD', 'EUR', 'PLN', 'GBP'] as CurrencyCode[])
-    .map(cur => {
-      const curOps = transactions.filter(t => (t.currency || 'UAH') === cur && !isInternalTransfer(t));
-      const inc = curOps.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
-      const exp = curOps.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
-      return { currency: cur, income: inc, expenses: exp, net: inc - exp };
-    })
-    .filter(c => c.income > 0 || c.expenses > 0);
+  const foreignCurrencies = aiPrivacy.allowFinance
+    ? (['USD', 'EUR', 'PLN', 'GBP'] as CurrencyCode[])
+        .map(cur => {
+          const curOps = transactions.filter(t => (t.currency || 'UAH') === cur && !isInternalTransfer(t));
+          const inc = curOps.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+          const exp = curOps.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+          return { currency: cur, income: inc, expenses: exp, net: inc - exp };
+        })
+        .filter(c => c.income > 0 || c.expenses > 0)
+    : [];
 
-  const categoryBreakdown = budgetCategories.map(cat => {
-    const spentAll = uahOperating
-      .filter(t => t.type === (cat.type || 'expense') && t.category === cat.name)
-      .reduce((s, t) => s + t.amount, 0);
-    const spentMonth = monthTx
-      .filter(t => t.type === (cat.type || 'expense') && t.category === cat.name)
-      .reduce((s, t) => s + t.amount, 0);
-    const spentPrevMonth = prevMonthTx
-      .filter(t => t.type === (cat.type || 'expense') && t.category === cat.name)
-      .reduce((s, t) => s + t.amount, 0);
-    return {
-      id: cat.id,
-      name: cat.name,
-      type: cat.type || 'expense',
-      limit: cat.limit,
-      spentMonth,
-      spentPrevMonth,
-      spentAll,
-    };
-  });
+  const categoryBreakdown = aiPrivacy.allowFinance
+    ? budgetCategories.map(cat => {
+        const spentAll = uahOperating
+          .filter(t => t.type === (cat.type || 'expense') && t.category === cat.name)
+          .reduce((s, t) => s + t.amount, 0);
+        const spentMonth = monthTx
+          .filter(t => t.type === (cat.type || 'expense') && t.category === cat.name)
+          .reduce((s, t) => s + t.amount, 0);
+        const spentPrevMonth = prevMonthTx
+          .filter(t => t.type === (cat.type || 'expense') && t.category === cat.name)
+          .reduce((s, t) => s + t.amount, 0);
+        return {
+          id: cat.id,
+          name: cat.name,
+          type: cat.type || 'expense',
+          limit: cat.limit,
+          spentMonth,
+          spentPrevMonth,
+          spentAll,
+        };
+      })
+    : [];
 
-  const overdueTasks = tasks.filter(t => !t.completed && t.deadline && t.deadline < todayStr);
-  const completedTasks = tasks.filter(t => t.completed);
-  const currentMonthTasksDone = tasks.filter(t => t.completed && (t.date || '').startsWith(currentMonthPrefix)).length;
-  const prevMonthTasksDone = tasks.filter(t => t.completed && (t.date || '').startsWith(prevMonthPrefix)).length;
-  const hSummary = habitAnalytics(habits);
-  const weekSummary = weeklyStats(tasks);
-  const monthSummary = monthlyStats(tasks);
-  const goalFlow = buildGoalFlowMetrics(
-    strategicGoals,
-    tasks,
-    transactions,
-    savingsGoals,
-    userProfile.fopConfig
-  ).map(item => ({
-    goalTitle: item.goal.title,
-    deadline: item.goal.deadline,
-    progressPct: item.progressPct,
-    tasksDone: item.tasksDone,
-    tasksTotal: item.tasksTotal,
-    focusHours: item.focusHours,
-    incomeUah: item.incomeUah,
-    expenseUah: item.expenseUah,
-    netMoneyUah: item.netMoneyUah,
-    reservedUah: item.reservedUah,
-    effectiveHourlyRateUah: item.effectiveHourlyRateUah,
-  }));
-  const fopSummary = userProfile.fopConfig?.enabled
-    ? calculateFopSummary(transactions, financeAccounts, userProfile.fopConfig, new Date(`${todayStr}T12:00:00`))
-    : null;
+  const safeTasks = aiPrivacy.allowTasks ? tasks : [];
+  const safeHabits = aiPrivacy.allowHabits ? habits : [];
+  const safeGoals = aiPrivacy.allowGoals ? strategicGoals : [];
+
+  const overdueTasks = safeTasks.filter(t => !t.completed && t.deadline && t.deadline < todayStr);
+  const completedTasks = safeTasks.filter(t => t.completed);
+  const currentMonthTasksDone = safeTasks.filter(t => t.completed && (t.date || '').startsWith(currentMonthPrefix)).length;
+  const prevMonthTasksDone = safeTasks.filter(t => t.completed && (t.date || '').startsWith(prevMonthPrefix)).length;
+  const hSummary = habitAnalytics(safeHabits);
+  const weekSummary = weeklyStats(safeTasks);
+  const monthSummary = monthlyStats(safeTasks);
+
+  const goalFlow = aiPrivacy.allowGoals
+    ? buildGoalFlowMetrics(
+        safeGoals,
+        safeTasks,
+        aiPrivacy.allowFinance ? transactions : [],
+        aiPrivacy.allowFinance ? savingsGoals : [],
+        userProfile.fopConfig
+      ).map(item => ({
+        goalTitle: item.goal.title,
+        deadline: item.goal.deadline,
+        progressPct: item.progressPct,
+        tasksDone: item.tasksDone,
+        tasksTotal: item.tasksTotal,
+        focusHours: item.focusHours,
+        incomeUah: item.incomeUah,
+        expenseUah: item.expenseUah,
+        netMoneyUah: item.netMoneyUah,
+        reservedUah: item.reservedUah,
+        effectiveHourlyRateUah: item.effectiveHourlyRateUah,
+      }))
+    : [];
+
+  const fopSummary =
+    aiPrivacy.allowFinance && userProfile.fopConfig?.enabled
+      ? calculateFopSummary(transactions, financeAccounts, userProfile.fopConfig, new Date(`${todayStr}T12:00:00`))
+      : null;
+
   const personalUahOps = uahOperating.filter(t => getTransactionScope(t, financeAccounts) === 'personal');
   const fopUahOps = uahOperating.filter(t => getTransactionScope(t, financeAccounts) === 'fop');
   const personalMonthTx = personalUahOps.filter(t => t.date?.startsWith(currentMonthPrefix));
   const fopMonthTx = fopUahOps.filter(t => t.date?.startsWith(currentMonthPrefix));
-  const personalCashUah = computeTotalCashUah(transactions, financeAccounts, userProfile.fopConfig?.fxRates, 'personal');
-  const fopCashUah = computeTotalCashUah(transactions, financeAccounts, userProfile.fopConfig?.fxRates, 'fop');
+  const personalCashUah = aiPrivacy.allowFinance
+    ? computeTotalCashUah(transactions, financeAccounts, userProfile.fopConfig?.fxRates, 'personal')
+    : 0;
+  const fopCashUah =
+    aiPrivacy.allowFinance && userProfile.fopConfig?.enabled
+      ? computeTotalCashUah(transactions, financeAccounts, userProfile.fopConfig?.fxRates, 'fop')
+      : 0;
 
   return {
     todayStr,
+    evolutionStage,
     activeWorkspaceMode,
+    permittedCategories: aiPrivacy,
     profile: {
       name: `${userProfile.firstName} ${userProfile.lastName}`.trim(),
       primaryFocus: userProfile.primaryFocus,
       weeklyWorkHours: userProfile.weeklyWorkHours,
-      monthlyIncomeTarget: userProfile.monthlyIncome,
-      monthlyExpenseLimit: userProfile.monthlyExpenseLimit,
-      monthlySavingsTarget: userProfile.monthlySavingsTarget,
-      fopMonthlyIncomeTarget: userProfile.fopMonthlyIncome ?? 0,
-      fopMonthlyExpenseLimit: userProfile.fopMonthlyExpenseLimit ?? 0,
-      fopMonthlySavingsTarget: userProfile.fopMonthlySavingsTarget ?? 0,
-      vision: userProfile.vision || '',
+      vision: aiPrivacy.allowGoals ? userProfile.vision || '' : '',
     },
     historicalComparison: {
       currentMonthPrefix,
       prevMonthPrefix,
-      monthIncome,
-      prevMonthIncome,
-      monthExpenses,
-      prevMonthExpenses,
-      currentMonthTasksDone,
-      prevMonthTasksDone,
-      habits7dRate: hSummary.overallRate7d,
-      habitsPrev7dRate: hSummary.prevRate7d,
-      habitsDeltaPercent: hSummary.deltaPercent,
+      ...(aiPrivacy.allowFinance
+        ? {
+            monthIncome,
+            prevMonthIncome,
+            monthExpenses,
+            prevMonthExpenses,
+          }
+        : {}),
+      ...(aiPrivacy.allowTasks
+        ? {
+            currentMonthTasksDone,
+            prevMonthTasksDone,
+          }
+        : {}),
+      ...(aiPrivacy.allowHabits
+        ? {
+            habits7dRate: hSummary.overallRate7d,
+            habitsPrev7dRate: hSummary.prevRate7d,
+            habitsDeltaPercent: hSummary.deltaPercent,
+          }
+        : {}),
     },
-    tasks: {
-      total: tasks.length,
-      completed: completedTasks.length,
-      pending: tasks.length - completedTasks.length,
-      overdueCount: overdueTasks.length,
-      overdueSamples: overdueTasks.slice(0, 6).map(t => ({ title: t.title, deadline: t.deadline, priority: t.priority })),
-      highPriorityPending: tasks.filter(t => !t.completed && t.priority === 'High').slice(0, 6).map(t => t.title),
-      weeklyStats: weekSummary,
-      monthlyStats: monthSummary,
-    },
-    pomodoro: {
-      recentDays: pomodoroLogs.slice(0, 14),
-    },
-    calendarEventsCount: calendarEvents.length,
-    habits: {
-      count: habits.length,
-      overallRate7d: hSummary.overallRate7d,
-      deltaPercent: hSummary.deltaPercent,
-      items: hSummary.perHabit.map(h => ({ name: h.name, streak: h.streak, rate7d: h.rate7d, delta: h.delta })),
-    },
-    finance: {
-      totalIncome,
-      totalExpenses,
-      balance: totalIncome - totalExpenses,
-      monthIncome,
-      monthExpenses,
-      personalContour: {
-        cashUah: personalCashUah,
-        monthIncomeUah: personalMonthTx.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0),
-        monthExpenseUah: personalMonthTx.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0),
-      },
-      fopContour: {
-        cashUah: fopCashUah,
-        monthIncomeUah: fopMonthTx.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0),
-        monthExpenseUah: fopMonthTx.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0),
-      },
-      foreignCurrencies,
-      accounts: financeAccounts.map(a => ({ name: a.name, kind: a.kind, currency: a.currency, scope: getAccountScope(a) })),
-      categories: categoryBreakdown,
-      savingsGoals: savingsGoals.map(g => ({
-        title: g.title,
-        kind: g.kind,
-        scope: getSavingsGoalScope(g),
-        current: g.current,
-        target: g.target,
-      })),
-    },
-    strategy: strategicGoals.map(g => ({
-      title: g.title,
-      deadline: g.deadline,
-      scope: g.scope || 'shared',
-      approach: g.approach || '',
-      stepsTotal: g.steps.length,
-      stepsDone: g.steps.filter(s => s.done).length,
-      steps: g.steps.map(s => ({ title: s.title, done: s.done, deadline: s.deadline })),
-    })),
-    recentNotesAndDaySummaries: dayNotes.slice(0, 8).map(n => ({
-      date: n.date,
-      source: n.source,
-      title: n.title,
-      content: n.content.slice(0, 400),
-      highlights: n.highlights || [],
-      nextDayFocus: n.nextDayFocus || [],
-    })),
-    projectUnitEconomics: goalFlow,
-    fopSummary,
-    riskScore,
+    ...(aiPrivacy.allowTasks
+      ? {
+          tasks: {
+            total: safeTasks.length,
+            inboxCount: safeTasks.filter(t => !t.date && !t.completed).length,
+            completed: completedTasks.length,
+            pending: safeTasks.length - completedTasks.length,
+            overdueCount: overdueTasks.length,
+            overdueSamples: overdueTasks.slice(0, 6).map(t => ({ title: t.title, deadline: t.deadline, priority: t.priority })),
+            highPriorityPending: safeTasks.filter(t => !t.completed && t.priority === 'High').slice(0, 6).map(t => t.title),
+            weeklyStats: weekSummary,
+            monthlyStats: monthSummary,
+          },
+          pomodoro: {
+            recentDays: pomodoroLogs.slice(0, 14),
+          },
+        }
+      : {}),
+    ...(aiPrivacy.allowCalendar ? { calendarEventsCount: calendarEvents.length } : {}),
+    ...(aiPrivacy.allowHabits
+      ? {
+          habits: {
+            count: safeHabits.length,
+            overallRate7d: hSummary.overallRate7d,
+            deltaPercent: hSummary.deltaPercent,
+            items: hSummary.perHabit.map(h => ({
+              name: h.name,
+              scheduleType: safeHabits.find(x => x.id === h.id)?.scheduleType || 'daily',
+              streak: h.streak,
+              rate7d: h.rate7d,
+              delta: h.delta,
+            })),
+          },
+        }
+      : {}),
+    ...(aiPrivacy.allowFinance
+      ? {
+          finance: {
+            totalIncome,
+            totalExpenses,
+            balance: totalIncome - totalExpenses,
+            monthIncome,
+            monthExpenses,
+            personalContour: {
+              cashUah: personalCashUah,
+              monthIncomeUah: personalMonthTx.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0),
+              monthExpenseUah: personalMonthTx.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0),
+            },
+            ...(userProfile.fopConfig?.enabled
+              ? {
+                  fopContour: {
+                    cashUah: fopCashUah,
+                    monthIncomeUah: fopMonthTx.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0),
+                    monthExpenseUah: fopMonthTx.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0),
+                  },
+                }
+              : {}),
+            foreignCurrencies,
+            accounts: financeAccounts.map(a => ({ name: a.name, kind: a.kind, currency: a.currency, scope: getAccountScope(a) })),
+            categories: categoryBreakdown,
+            savingsGoals: savingsGoals.map(g => ({
+              title: g.title,
+              kind: g.kind,
+              scope: getSavingsGoalScope(g),
+              current: g.current,
+              target: g.target,
+            })),
+          },
+          fopSummary,
+        }
+      : {}),
+    ...(aiPrivacy.allowGoals
+      ? {
+          strategy: safeGoals.map(g => ({
+            title: g.title,
+            lifeAreaId: g.lifeAreaId || 'personal_growth',
+            isWeeklyActive: Boolean(g.isWeeklyActive),
+            nextAction: g.nextAction || '',
+            deadline: g.deadline,
+            stepsTotal: g.steps.length,
+            stepsDone: g.steps.filter(s => s.done).length,
+            steps: g.steps.map(s => ({ title: s.title, done: s.done, deadline: s.deadline })),
+          })),
+          projectUnitEconomics: goalFlow,
+        }
+      : {}),
+    ...(aiPrivacy.allowNotes
+      ? {
+          knowledgeNotes: knowledgeNotes
+            .filter(n => !n.isArchived)
+            .slice(0, 12)
+            .map(n => ({
+              id: n.id,
+              title: n.title,
+              category: n.category,
+              tags: n.tags,
+              content: n.content.slice(0, 400),
+              linkedGoalIds: n.links.goalIds,
+            })),
+          recentDaySummaries: dayNotes.slice(0, 6).map(n => ({
+            id: n.id,
+            date: n.date,
+            source: n.source,
+            title: n.title,
+            content: n.content.slice(0, 350),
+          })),
+        }
+      : {}),
+    attentionSignals,
   };
 }
 
@@ -512,7 +692,7 @@ export async function generateSystemAnalyticsAudit(input: SystemSnapshotInput): 
   return postAiJson<AIAnalyticsAudit>('/api/ai/audit', { summary });
 }
 
-// ─── 5. Помічник планування для Стратегії (підходи, плани, автоприв'язка) ────
+// ─── 5. Помічник планування для Цілей (підходи, кроки, задачі без нав'язаної дати) ──
 
 export interface StrategyApproach {
   name: string;
@@ -526,6 +706,7 @@ export interface StrategyApproach {
 
 export interface StrategyDecompositionResult {
   advice: string;
+  nextAction?: string;
   approaches?: StrategyApproach[];
   steps: { title: string; deadline: string; comment: string }[];
   tasks: { title: string; date: string; time: string; duration: number; priority: 'High' | 'Medium' | 'Low'; desc: string }[];
@@ -533,20 +714,27 @@ export interface StrategyDecompositionResult {
 
 export async function generateStrategyDecomposition(params: {
   goalTitle: string;
+  desiredResult?: string;
+  lifeArea?: string;
   deadline: string;
   vision?: string;
   existingSteps: string[];
   existingHabits?: string[];
   dayNotes?: DayNote[];
+  knowledgeNotes?: KnowledgeNote[];
   todayStr: string;
+  aiPrivacy?: AiPrivacySettings;
 }): Promise<StrategyDecompositionResult> {
+  const privacy = params.aiPrivacy ?? DEFAULT_AI_PRIVACY;
   return postAiJson<StrategyDecompositionResult>('/api/ai/strategy', {
     goalTitle: params.goalTitle,
+    desiredResult: params.desiredResult,
+    lifeArea: params.lifeArea,
     deadline: params.deadline,
     vision: params.vision,
     existingSteps: params.existingSteps,
-    existingHabits: params.existingHabits || [],
-    notesContext: compactNotes(params.dayNotes),
+    existingHabits: privacy.allowHabits ? params.existingHabits || [] : [],
+    notesContext: compactNotesForAi(params.dayNotes, params.knowledgeNotes, privacy.allowNotes),
     todayStr: params.todayStr,
   });
 }
@@ -567,24 +755,35 @@ export async function generatePlannerOptimization(params: {
   backlogTasks: Task[];
   strategicGoals: StrategicGoal[];
   dayNotes?: DayNote[];
+  knowledgeNotes?: KnowledgeNote[];
+  aiPrivacy?: AiPrivacySettings;
 }): Promise<PlannerOptimizationResult> {
+  const privacy = params.aiPrivacy ?? DEFAULT_AI_PRIVACY;
   const payload = {
     targetDate: params.dateStr,
-    dayTasks: params.dayTasks.map(t => ({
-      title: t.title,
-      time: t.time,
-      duration: t.duration,
-      priority: t.priority,
-      completed: t.completed,
-    })),
-    dayEvents: params.dayEvents.map(e => ({ title: e.title, time: e.time, endTime: e.endTime })),
-    unscheduledOrPendingTasks: params.backlogTasks.slice(0, 8).map(t => ({
-      title: t.title,
-      priority: t.priority,
-      deadline: t.deadline,
-    })),
-    activeGoals: params.strategicGoals.slice(0, 5).map(g => ({ title: g.title, deadline: g.deadline })),
-    recentNotesAndSummaries: compactNotes(params.dayNotes),
+    dayTasks: privacy.allowTasks
+      ? params.dayTasks.map(t => ({
+          title: t.title,
+          time: t.time,
+          duration: t.duration,
+          priority: t.priority,
+          completed: t.completed,
+        }))
+      : [],
+    dayEvents: privacy.allowCalendar
+      ? params.dayEvents.map(e => ({ title: e.title, time: e.time, endTime: e.endTime }))
+      : [],
+    unscheduledOrPendingTasks: privacy.allowTasks
+      ? params.backlogTasks.slice(0, 8).map(t => ({
+          title: t.title,
+          priority: t.priority,
+          deadline: t.deadline,
+        }))
+      : [],
+    activeGoals: privacy.allowGoals
+      ? params.strategicGoals.slice(0, 5).map(g => ({ title: g.title, deadline: g.deadline }))
+      : [],
+    recentNotesAndSummaries: compactNotesForAi(params.dayNotes, params.knowledgeNotes, privacy.allowNotes),
   };
 
   return postAiJson<PlannerOptimizationResult>('/api/ai/planner', {
@@ -639,26 +838,161 @@ export async function generateDaySummaryNote(params: {
   pomodoroLog?: PomodoroSessionLog;
   strategicGoals: StrategicGoal[];
   existingNotesForDay: DayNote[];
+  aiPrivacy?: AiPrivacySettings;
 }): Promise<DaySummaryAIResult> {
-  const dayTasks = params.tasks.filter(t => !t.date || t.date === params.dateStr);
-  const dayTx = params.transactions.filter(t => t.date === params.dateStr);
-  const dayEvents = params.calendarEvents.filter(ev => ev.date === params.dateStr);
+  const privacy = params.aiPrivacy ?? DEFAULT_AI_PRIVACY;
+  const dayTasks = privacy.allowTasks ? params.tasks.filter(t => t.date === params.dateStr) : [];
+  const dayTx = privacy.allowFinance ? params.transactions.filter(t => t.date === params.dateStr) : [];
+  const dayEvents = privacy.allowCalendar ? params.calendarEvents.filter(ev => ev.date === params.dateStr) : [];
+
   const daySnapshot = {
     dateStr: params.dateStr,
     tasksCompleted: dayTasks.filter(t => t.completed).map(t => ({ title: t.title, duration: t.duration })),
     tasksPending: dayTasks.filter(t => !t.completed).map(t => ({ title: t.title, priority: t.priority })),
-    habitsCompleted: params.habits.filter(h => (h.completedDates || []).includes(params.dateStr) || (h.day === params.dateStr && h.completedToday)).map(h => h.name),
-    habitsTotal: params.habits.length,
-    pomodoroSessions: params.pomodoroLog?.completedSessions || 0,
-    pomodoroFocusMinutes: params.pomodoroLog?.focusMinutes || 0,
+    habitsCompleted: privacy.allowHabits
+      ? params.habits
+          .filter(h => (h.completedDates || []).includes(params.dateStr) || (h.day === params.dateStr && h.completedToday))
+          .map(h => h.name)
+      : [],
+    habitsTotal: privacy.allowHabits ? params.habits.length : 0,
+    pomodoroSessions: privacy.allowTasks ? params.pomodoroLog?.completedSessions || 0 : 0,
+    pomodoroFocusMinutes: privacy.allowTasks ? params.pomodoroLog?.focusMinutes || 0 : 0,
     transactions: dayTx.map(t => ({ title: t.title, type: t.type, amount: t.amount, currency: t.currency || 'UAH', category: t.category })),
     events: dayEvents.map(e => ({ title: e.title, time: e.time, completed: Boolean(e.completed) })),
-    activeGoals: params.strategicGoals.slice(0, 4).map(g => g.title),
-    notesWrittenThatDay: params.existingNotesForDay.filter(n => n.source !== 'ai-summary').map(n => ({ title: n.title, content: n.content.slice(0, 400) })),
+    activeGoals: privacy.allowGoals ? params.strategicGoals.slice(0, 4).map(g => g.title) : [],
+    notesWrittenThatDay: privacy.allowNotes
+      ? params.existingNotesForDay.filter(n => n.source !== 'ai-summary').map(n => ({ title: n.title, content: n.content.slice(0, 400) }))
+      : [],
   };
 
   return postAiJson<DaySummaryAIResult>('/api/ai/day-summary', {
     dateStr: params.dateStr,
     daySnapshot,
+  });
+}
+
+// ─── 9. Контекстний AI-помічник з цитуванням бази знань ──────────────────────
+
+export interface ContextualAiCitation {
+  id: number;
+  title: string;
+  excerpt?: string;
+}
+
+export interface ContextualAiResponse {
+  answer: string;
+  citedNotes: ContextualAiCitation[];
+  proposedTasks: ParsedTaskDraft[];
+  proposedEvents: ParsedEventDraft[];
+  proposedNotes: ParsedNoteDraft[];
+  proposedGoals: ParsedGoalDraft[];
+}
+
+export async function askContextualAiAssistant(params: {
+  prompt: string;
+  evolutionStage: EvolutionStage;
+  aiPrivacy: AiPrivacySettings;
+  todayStr: string;
+  tasks: Task[];
+  knowledgeNotes: KnowledgeNote[];
+  dayNotes: DayNote[];
+  strategicGoals: StrategicGoal[];
+  habits: Habit[];
+  transactions: Transaction[];
+  calendarEvents: CalendarEvent[];
+}): Promise<ContextualAiResponse> {
+  const {
+    prompt,
+    evolutionStage,
+    aiPrivacy,
+    todayStr,
+    tasks,
+    knowledgeNotes,
+    dayNotes,
+    strategicGoals,
+    habits,
+    transactions,
+    calendarEvents,
+  } = params;
+
+  const context = {
+    todayStr,
+    permittedCategories: aiPrivacy,
+    ...(aiPrivacy.allowTasks
+      ? {
+          todayTasks: tasks
+            .filter(t => t.date === todayStr)
+            .slice(0, 15)
+            .map(t => ({ id: t.id, title: t.title, completed: t.completed, priority: t.priority, duration: t.duration })),
+          inboxTasks: tasks
+            .filter(t => !t.date && !t.completed)
+            .slice(0, 15)
+            .map(t => ({ id: t.id, title: t.title, priority: t.priority })),
+        }
+      : {}),
+    ...(aiPrivacy.allowNotes
+      ? {
+          knowledgeNotes: knowledgeNotes
+            .filter(n => !n.isArchived)
+            .slice(0, 20)
+            .map(n => ({
+              id: n.id,
+              title: n.title,
+              category: n.category,
+              tags: n.tags,
+              content: n.content.slice(0, 600),
+              checklist: n.checklist.slice(0, 8),
+            })),
+          dayNotes: dayNotes.slice(0, 6).map(n => ({
+            id: n.id,
+            date: n.date,
+            title: n.title,
+            content: n.content.slice(0, 350),
+          })),
+        }
+      : {}),
+    ...(aiPrivacy.allowGoals
+      ? {
+          goals: strategicGoals.slice(0, 10).map(g => ({
+            id: g.id,
+            title: g.title,
+            lifeAreaId: g.lifeAreaId,
+            nextAction: g.nextAction,
+            isWeeklyActive: Boolean(g.isWeeklyActive),
+            deadline: g.deadline,
+          })),
+        }
+      : {}),
+    ...(aiPrivacy.allowHabits
+      ? {
+          habits: habits.slice(0, 12).map(h => ({
+            name: h.name,
+            scheduleType: h.scheduleType || 'daily',
+            streak: h.streak,
+          })),
+        }
+      : {}),
+    ...(aiPrivacy.allowCalendar
+      ? {
+          upcomingEvents: calendarEvents
+            .filter(e => e.date >= todayStr)
+            .slice(0, 10)
+            .map(e => ({ title: e.title, date: e.date, time: e.time })),
+        }
+      : {}),
+    ...(aiPrivacy.allowFinance
+      ? {
+          recentTransactions: transactions
+            .filter(t => !isInternalTransfer(t))
+            .slice(0, 15)
+            .map(t => ({ title: t.title, amount: t.amount, currency: t.currency || 'UAH', type: t.type, category: t.category, date: t.date })),
+        }
+      : {}),
+  };
+
+  return postAiJson<ContextualAiResponse>('/api/ai/assistant', {
+    prompt,
+    evolutionStage,
+    context,
   });
 }
