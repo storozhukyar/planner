@@ -129,6 +129,7 @@ const SERVER_ERRORS: Record<LangCode, {
   invalidKey: string;
   quotaExceeded: string;
   modelUnavailable: string;
+  modelOverloaded: string;
   aiFailed: string;
   emptyText: string;
   noReceiptImg: string;
@@ -147,6 +148,7 @@ const SERVER_ERRORS: Record<LangCode, {
     invalidKey: 'Ключ GEMINI_API_KEY на сервері недійсний або не має потрібних прав.',
     quotaExceeded: 'Перевищено ліміт запитів Gemini API (429). Спробуйте трохи пізніше.',
     modelUnavailable: 'Модель ШІ недоступна',
+    modelOverloaded: 'Сервери моделі ШІ тимчасово перевантажені через високий попит. Повторіть спробу через 10–20 секунд.',
     aiFailed: 'Не вдалося отримати відповідь від ШІ',
     emptyText: 'Порожній текст для аналізу.',
     noReceiptImg: 'Не передано зображення чеку.',
@@ -165,6 +167,7 @@ const SERVER_ERRORS: Record<LangCode, {
     invalidKey: 'GEMINI_API_KEY on the server is invalid or lacks permissions.',
     quotaExceeded: 'AI API rate limit exceeded (429). Try again shortly.',
     modelUnavailable: 'AI model is unavailable',
+    modelOverloaded: 'The AI model is temporarily experiencing high demand. Please try again in a few seconds.',
     aiFailed: 'Failed to get AI response',
     emptyText: 'Empty text provided for analysis.',
     noReceiptImg: 'No receipt image provided.',
@@ -183,6 +186,7 @@ const SERVER_ERRORS: Record<LangCode, {
     invalidKey: 'Klucz GEMINI_API_KEY na serwerze jest nieprawidłowy lub nie ma uprawnień.',
     quotaExceeded: 'Przekroczono limit zapytań API (429). Spróbuj ponownie za chwilę.',
     modelUnavailable: 'Model AI jest niedostępny',
+    modelOverloaded: 'Model AI jest chwilowo przeciążony. Spróbuj ponownie za kilkanaście sekund.',
     aiFailed: 'Nie udało się uzyskać odpowiedzi AI',
     emptyText: 'Pusty tekst do analizy.',
     noReceiptImg: 'Nie przesłano zdjęcia paragonu.',
@@ -201,6 +205,7 @@ const SERVER_ERRORS: Record<LangCode, {
     invalidKey: 'GEMINI_API_KEY auf dem Server ist ungültig oder hat keine Berechtigung.',
     quotaExceeded: 'API-Anfragelimit überschritten (429). Bitte später erneut versuchen.',
     modelUnavailable: 'KI-Modell nicht verfügbar',
+    modelOverloaded: 'Das KI-Modell ist vorübergehend ausgelastet. Bitte in wenigen Sekunden erneut versuchen.',
     aiFailed: 'KI-Antwort konnte nicht abgerufen werden',
     emptyText: 'Kein Text zur Analyse übergeben.',
     noReceiptImg: 'Kein Belegbild übergeben.',
@@ -219,6 +224,7 @@ const SERVER_ERRORS: Record<LangCode, {
     invalidKey: 'La clé GEMINI_API_KEY sur le serveur est invalide ou n’a pas accès.',
     quotaExceeded: 'Limite de requêtes API dépassée (429). Réessayez plus tard.',
     modelUnavailable: 'Modèle IA indisponible',
+    modelOverloaded: 'Le modèle IA est temporairement très sollicité. Réessayez dans quelques secondes.',
     aiFailed: 'Impossible d’obtenir une réponse IA',
     emptyText: 'Texte vide à analyser.',
     noReceiptImg: 'Aucune image de reçu fournie.',
@@ -237,6 +243,7 @@ const SERVER_ERRORS: Record<LangCode, {
     invalidKey: 'La clave GEMINI_API_KEY en el servidor no es válida o no tiene acceso.',
     quotaExceeded: 'Límite de solicitudes de la API excedido (429). Inténtalo más tarde.',
     modelUnavailable: 'Modelo de IA no disponible',
+    modelOverloaded: 'El modelo de IA tiene alta demanda temporal. Inténtalo de nuevo en unos segundos.',
     aiFailed: 'No se pudo obtener respuesta de la IA',
     emptyText: 'Texto vacío para analizar.',
     noReceiptImg: 'No se envió imagen del recibo.',
@@ -255,6 +262,7 @@ const SERVER_ERRORS: Record<LangCode, {
     invalidKey: 'サーバーの GEMINI_API_KEY が無効または権限がありません。',
     quotaExceeded: 'APIリクエスト上限 (429) に達しました。しばらくしてから再試行してください。',
     modelUnavailable: 'AIモデルは利用できません',
+    modelOverloaded: '現在AIモデルへのアクセスが集中しています。数秒後に再試行してください。',
     aiFailed: 'AIの応答を取得できませんでした',
     emptyText: '分析するテキストが空です。',
     noReceiptImg: 'レシート画像が送信されていません。',
@@ -273,6 +281,7 @@ const SERVER_ERRORS: Record<LangCode, {
     invalidKey: '服务器上的 GEMINI_API_KEY 无效或没有访问权限。',
     quotaExceeded: '已超出 API 请求频率限制 (429)，请稍后再试。',
     modelUnavailable: 'AI 模型不可用',
+    modelOverloaded: 'AI 模型当前请求量较大，请几秒后再试。',
     aiFailed: '获取 AI 响应失败',
     emptyText: '用于分析的文本为空。',
     noReceiptImg: '未提供小票图片。',
@@ -359,6 +368,18 @@ function handleAiError(res: Response, err: unknown, lang: LangCode = 'uk') {
     return res.status(429).json({
       error: dict.quotaExceeded,
       code: 'RATE_LIMIT',
+      runtimeTarget: SERVER_ENV,
+    });
+  }
+  if (
+    msg.includes('UNAVAILABLE') ||
+    msg.includes('503') ||
+    msg.toLowerCase().includes('high demand') ||
+    msg.toLowerCase().includes('overloaded')
+  ) {
+    return res.status(503).json({
+      error: dict.modelOverloaded,
+      code: 'MODEL_OVERLOADED',
       runtimeTarget: SERVER_ENV,
     });
   }
@@ -493,6 +514,18 @@ function aiRateLimiter(req: AuthedRequest, res: Response, next: NextFunction) {
   return next();
 }
 
+function isTransientModelError(msg: string): boolean {
+  const lower = msg.toLowerCase();
+  return (
+    msg.includes('UNAVAILABLE') ||
+    msg.includes('503') ||
+    msg.includes('500') ||
+    lower.includes('high demand') ||
+    lower.includes('overloaded') ||
+    lower.includes('temporarily')
+  );
+}
+
 async function generateWithFallback(
   ai: GoogleGenAI,
   params: Omit<GenerateContentParameters, 'model'>
@@ -504,17 +537,40 @@ async function generateWithFallback(
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    const isModelMissing =
-      (msg.includes('NOT_FOUND') || msg.includes('404') || msg.toLowerCase().includes('not found')) &&
-      Boolean(FALLBACK_MODEL) &&
-      FALLBACK_MODEL !== PRIMARY_MODEL;
-    if (!isModelMissing) {
-      throw err;
+    const isModelMissing = msg.includes('NOT_FOUND') || msg.includes('404') || msg.toLowerCase().includes('not found');
+    const isTransient = isTransientModelError(msg);
+
+    if (isTransient) {
+      // Short retry on primary model before falling back
+      await new Promise(resolve => setTimeout(resolve, 650));
+      try {
+        return await ai.models.generateContent({
+          ...params,
+          model: PRIMARY_MODEL,
+        });
+      } catch (retryErr) {
+        const retryMsg = retryErr instanceof Error ? retryErr.message : String(retryErr);
+        const canFallback =
+          (isTransientModelError(retryMsg) || retryMsg.includes('NOT_FOUND') || retryMsg.includes('404')) &&
+          Boolean(FALLBACK_MODEL) &&
+          FALLBACK_MODEL !== PRIMARY_MODEL;
+        if (!canFallback) {
+          throw retryErr;
+        }
+        return await ai.models.generateContent({
+          ...params,
+          model: FALLBACK_MODEL,
+        });
+      }
     }
-    return await ai.models.generateContent({
-      ...params,
-      model: FALLBACK_MODEL,
-    });
+
+    if (isModelMissing && Boolean(FALLBACK_MODEL) && FALLBACK_MODEL !== PRIMARY_MODEL) {
+      return await ai.models.generateContent({
+        ...params,
+        model: FALLBACK_MODEL,
+      });
+    }
+    throw err;
   }
 }
 

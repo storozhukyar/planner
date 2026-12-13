@@ -14,10 +14,15 @@ export function AiErrorCallout({ error, onRetry, className = '' }: AiErrorCallou
   const [health, setHealth] = useState<AiServerHealth | null>(null);
   const [checking, setChecking] = useState(false);
 
-  const errObj = error instanceof Error ? error : null;
   const errText = error instanceof Error ? error.message : (error || '');
-  const isConfigErr = error instanceof AIConfigError || /FIREBASE_PROJECT_ID|GEMINI_API_KEY|405|503|CORS|CORS/i.test(errText);
   const code = error instanceof AIConfigError ? error.code : undefined;
+  const isConfigErr =
+    code === 'MISSING_GEMINI_API_KEY' ||
+    code === 'INVALID_GEMINI_API_KEY' ||
+    code === 'MISSING_FIREBASE_PROJECT_ID' ||
+    code === 'STATIC_HOST_PROXY' ||
+    code === 'NETWORK_UNREACHABLE' ||
+    /FIREBASE_PROJECT_ID|GEMINI_API_KEY|HTTP 405|CORS/i.test(errText);
   const isUk = language === 'uk';
 
   const runHealthCheck = async () => {
