@@ -32,6 +32,7 @@ import {
   Sparkles,
   Timer,
   Trash2,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Modal } from '../components/Modal';
@@ -128,6 +129,7 @@ export function Planner() {
     pomodoroSettings,
     pomodoroLogs,
     recordPomodoroSession,
+    openAiAssistant,
   } = useAppContext();
   const { t, dateLocale, language } = useLanguage();
   const navigate = useNavigate();
@@ -193,6 +195,7 @@ export function Planner() {
   const [editingEventId, setEditingEventId] = useState<number | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
   const [linkEventNoteSelectId, setLinkEventNoteSelectId] = useState('');
+  const [quickEventNoteTitle, setQuickEventNoteTitle] = useState('');
   const [newEvent, setNewEvent] = useState({
     title: '',
     date: realToday,
@@ -557,6 +560,15 @@ export function Planner() {
           >
             <Timer size={14} />
             <span>{isUk ? 'Фокус-таймер' : 'Focus timer'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openAiAssistant({ tab: 'co-plan', focus: 'plan' })}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/30 px-3 py-2 text-xs font-medium text-blue-700 dark:text-blue-300 hover:bg-blue-100/70 transition-colors whitespace-nowrap"
+          >
+            <Sparkles size={14} />
+            <span>{isUk ? 'Діалог з ШІ' : 'AI Co-plan'}</span>
           </button>
 
           <button
@@ -1352,18 +1364,37 @@ export function Planner() {
                   {linkedNotes.length > 0 && (
                     <div className="space-y-1.5">
                       {linkedNotes.map(n => (
-                        <button
+                        <div
                           key={n.id}
-                          type="button"
-                          onClick={() => {
-                            setTaskDetailModal(null);
-                            navigate(`/notes?note=${n.id}`);
-                          }}
-                          className="flex w-full items-center justify-between rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
+                          className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
                         >
-                          <span className="font-medium text-slate-900 dark:text-slate-100 truncate">{n.title}</span>
-                          <span className="text-blue-600 dark:text-blue-400 shrink-0">→</span>
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTaskDetailModal(null);
+                              navigate(`/notes?note=${n.id}`);
+                            }}
+                            className="flex-1 truncate text-left font-medium text-slate-900 dark:text-slate-100 hover:text-blue-600"
+                          >
+                            {n.title || (isUk ? 'Без назви' : 'Untitled')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateNote({
+                                ...n,
+                                links: {
+                                  ...n.links,
+                                  taskIds: n.links.taskIds.filter(id => id !== taskDetailModal.id),
+                                },
+                              })
+                            }
+                            className="text-slate-400 hover:text-red-500 shrink-0"
+                            title={isUk ? 'Відв’язати нотатку' : 'Unlink note'}
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
                       ))}
                     </div>
                   )}
@@ -1683,21 +1714,40 @@ export function Planner() {
               {notesEnabled && !isFopDl && (
                 <div className="space-y-2 border-t border-slate-200 dark:border-slate-800 pt-3">
                   <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    {isUk ? 'Прив’язані нотатки знань' : 'Linked knowledge notes'}
+                    {isUk ? 'Прив’язані нотатки до плану / події' : 'Linked notes for this plan / event'}
                   </p>
                   {linkedNotes.map(n => (
-                    <button
+                    <div
                       key={n.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedEvent(null);
-                        navigate(`/notes?note=${n.id}`);
-                      }}
-                      className="flex w-full items-center justify-between rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
+                      className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
                     >
-                      <span className="font-medium truncate">{n.title}</span>
-                      <span className="text-blue-600">→</span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedEvent(null);
+                          navigate(`/notes?note=${n.id}`);
+                        }}
+                        className="flex-1 truncate text-left font-medium hover:text-blue-600"
+                      >
+                        {n.title || (isUk ? 'Без назви' : 'Untitled')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateNote({
+                            ...n,
+                            links: {
+                              ...n.links,
+                              eventIds: n.links.eventIds.filter(id => id !== selectedEvent.id),
+                            },
+                          })
+                        }
+                        className="text-slate-400 hover:text-red-500 shrink-0"
+                        title={isUk ? 'Відв’язати нотатку' : 'Unlink note'}
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
                   ))}
                   {unlinkedNotes.length > 0 && (
                     <div className="flex gap-2">
@@ -1706,9 +1756,9 @@ export function Planner() {
                         onChange={e => setLinkEventNoteSelectId(e.target.value)}
                         className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
                       >
-                        <option value="">{isUk ? 'Прив’язати нотатку...' : 'Link note...'}</option>
+                        <option value="">{isUk ? 'Прив’язати існуючу нотатку...' : 'Link existing note...'}</option>
                         {unlinkedNotes.map(n => (
-                          <option key={n.id} value={n.id}>{n.title}</option>
+                          <option key={n.id} value={n.id}>{n.title || (isUk ? 'Без назви' : 'Untitled')}</option>
                         ))}
                       </select>
                       <button
@@ -1721,6 +1771,32 @@ export function Planner() {
                       </button>
                     </div>
                   )}
+                  <div className="flex gap-2">
+                    <input
+                      value={quickEventNoteTitle}
+                      onChange={e => setQuickEventNoteTitle(e.target.value)}
+                      placeholder={isUk ? 'Створити нову нотатку до плану/події...' : 'Create new note for plan / event...'}
+                      className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={!quickEventNoteTitle.trim()}
+                      onClick={() => {
+                        if (!quickEventNoteTitle.trim()) return;
+                        addNote({
+                          title: quickEventNoteTitle.trim(),
+                          content: '',
+                          category: 'meeting',
+                          links: { goalIds: [], stepIds: [], taskIds: [], eventIds: [selectedEvent.id] },
+                        });
+                        setQuickEventNoteTitle('');
+                        toast.success(isUk ? 'Нотатку створено і прив’язано' : 'Note created & linked');
+                      }}
+                      className="rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 px-3 py-1.5 text-xs font-medium disabled:opacity-40"
+                    >
+                      +
+                    </button>
+                  </div>
                 </div>
               )}
 

@@ -36,7 +36,8 @@ import {
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { Modal } from './Modal';
-import { AIAssistantModal } from './AIAssistantModal';
+import { AIAssistantModal, type AIAssistantTab } from './AIAssistantModal';
+import type { CoPlanFocusArea } from '../ai/nexosAi';
 import { NexosLogo } from './NexosLogo';
 import { SyncStatusBadge } from './SyncStatusBadge';
 import { CommandSearchModal } from './CommandSearchModal';
@@ -94,6 +95,7 @@ export function Layout() {
     tasks,
     habits,
     notes,
+    calendarEvents,
     transactions,
     toggleTask,
     toggleHabit,
@@ -110,6 +112,9 @@ export function Layout() {
     addFeedback,
     toggleFeedbackResolved,
     removeFeedback,
+    aiAssistantRequest,
+    openAiAssistant,
+    clearAiAssistantRequest,
   } = useAppContext();
   const { t, language } = useLanguage();
   const navigate = useNavigate();
@@ -120,8 +125,27 @@ export function Layout() {
   const [commandTab, setCommandTab] = useState<CommandTab>('create');
   const [createAction, setCreateAction] = useState<CreateAction>(null);
   const [aiOpen, setAiOpen] = useState(false);
+  const [aiModalTab, setAiModalTab] = useState<AIAssistantTab>('assistant');
+  const [aiModalFocus, setAiModalFocus] = useState<CoPlanFocusArea>('general');
+  const [aiSeedPrompt, setAiSeedPrompt] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
+
+  useEffect(() => {
+    if (!aiAssistantRequest) return;
+    setAiModalTab(aiAssistantRequest.tab || 'co-plan');
+    setAiModalFocus(aiAssistantRequest.focus || 'general');
+    setAiSeedPrompt(aiAssistantRequest.seedPrompt || '');
+    setAiOpen(true);
+    clearAiAssistantRequest();
+  }, [aiAssistantRequest, clearAiAssistantRequest]);
+
+  const openDefaultAi = () => {
+    setAiModalTab('assistant');
+    setAiModalFocus('general');
+    setAiSeedPrompt('');
+    setAiOpen(true);
+  };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -157,6 +181,8 @@ export function Layout() {
     tagsText: '',
     content: '',
     goalId: '',
+    taskId: '',
+    eventId: '',
   });
   const [habit, setHabit] = useState({
     name: '',
@@ -392,11 +418,11 @@ export function Layout() {
         links: {
           goalIds: noteForm.goalId ? [Number(noteForm.goalId)] : [],
           stepIds: [],
-          taskIds: [],
-          eventIds: [],
+          taskIds: noteForm.taskId ? [Number(noteForm.taskId)] : [],
+          eventIds: noteForm.eventId ? [Number(noteForm.eventId)] : [],
         },
       });
-      setNoteForm({ title: '', category: 'quick', tagsText: '', content: '', goalId: '' });
+      setNoteForm({ title: '', category: 'quick', tagsText: '', content: '', goalId: '', taskId: '', eventId: '' });
       toast.success(isUk ? 'Нотатку збережено' : 'Note saved');
     } else if (createAction === 'habit' && habit.name.trim()) {
       addHabit(habit.name.trim(), habit.icon || '✓', {
@@ -602,7 +628,7 @@ export function Layout() {
         <div className="mb-4 flex gap-1.5">
           <button
             type="button"
-            onClick={() => setAiOpen(true)}
+            onClick={openDefaultAi}
             className="flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
           >
             <Sparkles size={14} className="text-blue-600 dark:text-blue-400 shrink-0" />
@@ -754,7 +780,7 @@ export function Layout() {
             </button>
             <button
               type="button"
-              onClick={() => setAiOpen(true)}
+              onClick={openDefaultAi}
               aria-label={t('nav.ai')}
               className="flex h-9 items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
             >
@@ -981,22 +1007,45 @@ export function Layout() {
 
             {commandTab === 'create' && (
               <div className="space-y-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    closeCreate();
-                    setAiOpen(true);
-                  }}
-                  className="flex w-full items-center gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-3.5 text-left transition-colors hover:bg-slate-100/80 dark:hover:bg-slate-800"
-                >
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white">
-                    <Sparkles size={18} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{t('nav.ai')}</p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">{t('layout.aiBannerDesc')}</p>
-                  </div>
-                </button>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeCreate();
+                      openAiAssistant({ tab: 'co-plan', focus: 'general' });
+                    }}
+                    className="flex items-center gap-3 rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/30 p-3.5 text-left transition-colors hover:bg-blue-100/70 dark:hover:bg-blue-950/50"
+                  >
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white">
+                      <Sparkles size={18} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        {isUk ? 'Спланувати з ШІ' : 'AI Guided Co-Plan'}
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        {isUk ? 'Навідні питання, бачення і спільні правки' : 'Clarifying questions, vision & edits'}
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeCreate();
+                      openDefaultAi();
+                    }}
+                    className="flex items-center gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-3.5 text-left transition-colors hover:bg-slate-100/80 dark:hover:bg-slate-800"
+                  >
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900">
+                      <Sparkles size={18} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{t('nav.ai')}</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">{t('layout.aiBannerDesc')}</p>
+                    </div>
+                  </button>
+                </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <button
@@ -1398,13 +1447,46 @@ export function Layout() {
           </div>
         ) : (
           <div className="space-y-4">
-            <button
-              type="button"
-              onClick={() => setCreateAction(null)}
-              className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
-            >
-              <ArrowLeft size={14} /> {t('common.back')}
-            </button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setCreateAction(null)}
+                className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+              >
+                <ArrowLeft size={14} /> {t('common.back')}
+              </button>
+              {createAction && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const focusMap: Record<Exclude<CreateAction, null>, CoPlanFocusArea> = {
+                      task: 'task',
+                      goal: 'goal',
+                      habit: 'habit',
+                      transaction: 'finance',
+                      note: 'general',
+                    };
+                    const draftSeed =
+                      createAction === 'task'
+                        ? task.title
+                        : createAction === 'goal'
+                          ? goal.title
+                          : createAction === 'habit'
+                            ? habit.name
+                            : createAction === 'transaction'
+                              ? transaction.title
+                              : noteForm.title || noteForm.content;
+                    const focus = focusMap[createAction];
+                    closeCreate();
+                    openAiAssistant({ tab: 'co-plan', focus, seedPrompt: draftSeed.trim() });
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/30 px-2.5 py-1 text-xs font-medium text-blue-700 dark:text-blue-300 hover:bg-blue-100/80 dark:hover:bg-blue-950/50 transition-colors"
+                >
+                  <Sparkles size={12} />
+                  <span>{isUk ? 'Спланувати через діалог з ШІ' : 'Co-plan with AI questions'}</span>
+                </button>
+              )}
+            </div>
 
             {createAction === 'task' && (
               <div className="space-y-3">
@@ -1528,18 +1610,51 @@ export function Layout() {
                     className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 outline-none"
                   />
                 </div>
-                {goalsEnabled && strategicGoals.length > 0 && (
-                  <select
-                    value={noteForm.goalId}
-                    onChange={e => setNoteForm(c => ({ ...c, goalId: e.target.value }))}
-                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 outline-none"
-                  >
-                    <option value="">{t('hub.noGoalOption')}</option>
-                    {strategicGoals.map(g => (
-                      <option key={g.id} value={g.id}>{g.title}</option>
-                    ))}
-                  </select>
-                )}
+                <div className="space-y-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 p-3">
+                  <p className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {isUk
+                      ? 'Прив’язка (опційно — залиште пустим, щоб створити окрему нотатку)'
+                      : 'Optional link (leave empty to keep as a standalone note)'}
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {goalsEnabled && (
+                      <select
+                        value={noteForm.goalId}
+                        onChange={e => setNoteForm(c => ({ ...c, goalId: e.target.value }))}
+                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                      >
+                        <option value="">{isUk ? 'Ціль (опційно)' : 'Goal (optional)'}</option>
+                        {strategicGoals.map(g => (
+                          <option key={g.id} value={g.id}>{g.title}</option>
+                        ))}
+                      </select>
+                    )}
+                    <select
+                      value={noteForm.taskId}
+                      onChange={e => setNoteForm(c => ({ ...c, taskId: e.target.value }))}
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                    >
+                      <option value="">{isUk ? 'Задача (опційно)' : 'Task (optional)'}</option>
+                      {tasks.filter(tk => !tk.completed).slice(0, 30).map(tk => (
+                        <option key={tk.id} value={tk.id}>
+                          {tk.title}{tk.date ? ` · ${tk.date}` : ' · Inbox'}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={noteForm.eventId}
+                      onChange={e => setNoteForm(c => ({ ...c, eventId: e.target.value }))}
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                    >
+                      <option value="">{isUk ? 'План / подія (опційно)' : 'Plan / event (optional)'}</option>
+                      {calendarEvents.slice(0, 30).map(ev => (
+                        <option key={ev.id} value={ev.id}>
+                          {ev.title} · {ev.date}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
                 <textarea
                   value={noteForm.content}
                   onChange={e => setNoteForm(c => ({ ...c, content: e.target.value }))}
@@ -1864,13 +1979,19 @@ export function Layout() {
         )}
       </Modal>
 
-      <AIAssistantModal isOpen={aiOpen} onClose={() => setAiOpen(false)} />
+      <AIAssistantModal
+        isOpen={aiOpen}
+        onClose={() => setAiOpen(false)}
+        initialTab={aiModalTab}
+        initialFocus={aiModalFocus}
+        seedPrompt={aiSeedPrompt}
+      />
       <CommandSearchModal
         isOpen={searchOpen}
         onClose={() => setSearchOpen(false)}
         onOpenAi={() => {
           setSearchOpen(false);
-          setAiOpen(true);
+          openDefaultAi();
         }}
       />
     </div>

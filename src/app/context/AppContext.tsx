@@ -513,7 +513,7 @@ interface AppContextType {
   tasks: Task[];
   toggleTask: (id: number) => void;
   completeTaskWithTime: (id: number, actualTime?: string, actualDuration?: number) => void;
-  addTask: (task: Omit<Task, 'id'>) => void;
+  addTask: (task: Omit<Task, 'id'>) => Task;
   updateTask: (task: Task) => void;
   removeTask: (id: number) => void;
 
@@ -587,7 +587,7 @@ interface AppContextType {
   updateBudgetCategory: (category: BudgetCategory) => void;
   removeBudgetCategory: (id: number) => void;
   calendarEvents: CalendarEvent[];
-  addCalendarEvent: (event: Omit<CalendarEvent, 'id'>) => void;
+  addCalendarEvent: (event: Omit<CalendarEvent, 'id'>) => CalendarEvent;
   updateCalendarEvent: (event: CalendarEvent) => void;
   toggleCalendarEvent: (id: number, dateStr?: string) => void;
   removeCalendarEvent: (id: number) => void;
@@ -630,6 +630,20 @@ interface AppContextType {
   // Computed / Engines
   recommendations: Recommendation[];
   attentionSignals: AttentionSignal[];
+
+  // AI Assistant Modal Trigger
+  aiAssistantRequest: {
+    nonce: number;
+    tab?: 'assistant' | 'co-plan' | 'agent' | 'receipt' | 'note-photo';
+    focus?: 'general' | 'goal' | 'task' | 'plan' | 'habit' | 'finance';
+    seedPrompt?: string;
+  } | null;
+  openAiAssistant: (opts?: {
+    tab?: 'assistant' | 'co-plan' | 'agent' | 'receipt' | 'note-photo';
+    focus?: 'general' | 'goal' | 'task' | 'plan' | 'habit' | 'finance';
+    seedPrompt?: string;
+  }) => void;
+  clearAiAssistantRequest: () => void;
 }
 
 // ─── Defaults ─────────────────────────────────────────────────────────────────
@@ -863,6 +877,29 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
   const [dayNotes, setDayNotes, l17] = useSyncedState<DayNote[]>(backend, 'day-notes', () => []);
   const [notes, setNotes, l19] = useSyncedState<KnowledgeNote[]>(backend, 'notes', () => []);
   const [feedbackEntries, setFeedbackEntries, l18] = useSyncedState<FeedbackEntry[]>(backend, 'feedback', () => []);
+  const [aiAssistantRequest, setAiAssistantRequest] = useState<{
+    nonce: number;
+    tab?: 'assistant' | 'co-plan' | 'agent' | 'receipt' | 'note-photo';
+    focus?: 'general' | 'goal' | 'task' | 'plan' | 'habit' | 'finance';
+    seedPrompt?: string;
+  } | null>(null);
+
+  const openAiAssistant = useCallback(
+    (opts?: {
+      tab?: 'assistant' | 'co-plan' | 'agent' | 'receipt' | 'note-photo';
+      focus?: 'general' | 'goal' | 'task' | 'plan' | 'habit' | 'finance';
+      seedPrompt?: string;
+    }) => {
+      setAiAssistantRequest({
+        nonce: Date.now() + Math.random(),
+        tab: opts?.tab,
+        focus: opts?.focus,
+        seedPrompt: opts?.seedPrompt,
+      });
+    },
+    []
+  );
+  const clearAiAssistantRequest = useCallback(() => setAiAssistantRequest(null), []);
 
   const transactionsRef = useRef(transactions);
   transactionsRef.current = transactions;
@@ -1361,7 +1398,7 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
     }));
   }, [logActivity]);
 
-  const addTask = useCallback((task: Omit<Task, 'id'>) => {
+  const addTask = useCallback((task: Omit<Task, 'id'>): Task => {
     const newTask: Task = {
       ...task,
       createdAt: task.createdAt || new Date().toISOString(),
@@ -1376,6 +1413,7 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
       status: 'info',
       params: { priority: task.priority },
     });
+    return newTask;
   }, [logActivity]);
 
   const updateTask = useCallback((task: Task) => {
@@ -1912,8 +1950,9 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
     });
   }, []);
 
-  const addCalendarEvent = useCallback((event: Omit<CalendarEvent, 'id'>) => {
-    setCalendarEvents(prev => [...prev, { ...event, id: newId() }]);
+  const addCalendarEvent = useCallback((event: Omit<CalendarEvent, 'id'>): CalendarEvent => {
+    const created: CalendarEvent = { ...event, id: newId() };
+    setCalendarEvents(prev => [...prev, created]);
     logActivity({
       type: 'task_added',
       title: getTranslation(languageRef.current, event.isHoliday ? 'sysLog.holidayAddedTitle' : 'sysLog.eventAddedTitle'),
@@ -1921,6 +1960,7 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
       module: 'tasks',
       status: 'info',
     });
+    return created;
   }, [logActivity]);
 
   const updateCalendarEvent = useCallback((event: CalendarEvent) => {
@@ -2352,6 +2392,7 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
       activityLog, logActivity,
       notifications, markNotificationRead, markAllRead, dismissNotification, unreadCount,
       recommendations, attentionSignals,
+      aiAssistantRequest, openAiAssistant, clearAiAssistantRequest,
     }}>
       {children}
     </AppContext.Provider>

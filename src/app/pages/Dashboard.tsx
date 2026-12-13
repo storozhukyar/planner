@@ -12,10 +12,13 @@ import {
   Compass,
   FileText,
   Inbox,
+  Link2,
   Plus,
+  Sparkles,
   Target,
   Trash2,
   Wallet,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Modal } from '../components/Modal';
@@ -38,6 +41,7 @@ import {
   STAGE_DEFINITIONS,
   isModuleEnabled,
 } from '../utils/evolution';
+import { getNotesForTask } from '../utils/notes';
 import {
   computeDayWorkload,
   computeGoalProgressPct,
@@ -62,12 +66,14 @@ export function Dashboard() {
     toggleHabitRestDay,
     notes,
     addNote,
+    updateNote,
     calendarEvents,
     toggleCalendarEvent,
     strategicGoals,
     transactions,
     financeAccounts,
     attentionSignals,
+    openAiAssistant,
   } = useAppContext();
   const { t, dateLocale, language } = useLanguage();
   const navigate = useNavigate();
@@ -81,6 +87,7 @@ export function Dashboard() {
   const [quickTaskTarget, setQuickTaskTarget] = useState<'today' | 'inbox'>('today');
   const [quickNoteTitle, setQuickNoteTitle] = useState('');
   const [quickNoteBody, setQuickNoteBody] = useState('');
+  const [quickNoteLinkTarget, setQuickNoteLinkTarget] = useState('');
 
   // Task detail modal state
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
@@ -93,6 +100,8 @@ export function Dashboard() {
     priority: 'High' | 'Medium' | 'Low';
     goalId?: number;
   } | null>(null);
+  const [taskLinkNoteId, setTaskLinkNoteId] = useState('');
+  const [newTaskNoteTitle, setNewTaskNoteTitle] = useState('');
 
   const todayTasks = useMemo(() => getPlannedTasksForDate(tasks, todayStr), [tasks, todayStr]);
   const inboxTasks = useMemo(() => getInboxTasks(tasks), [tasks]);
@@ -184,19 +193,30 @@ export function Dashboard() {
 
   const handleQuickAddNote = () => {
     if (!quickNoteTitle.trim() && !quickNoteBody.trim()) return;
+    const [kind, rawId] = quickNoteLinkTarget.split(':');
+    const numericId = Number(rawId);
     addNote({
       title: quickNoteTitle.trim() || (isUk ? 'Швидкий запис' : 'Quick note'),
       content: quickNoteBody.trim(),
       category: 'quick',
       tags: [],
+      links: {
+        goalIds: kind === 'goal' && numericId ? [numericId] : [],
+        stepIds: [],
+        taskIds: kind === 'task' && numericId ? [numericId] : [],
+        eventIds: kind === 'event' && numericId ? [numericId] : [],
+      },
     });
     setQuickNoteTitle('');
     setQuickNoteBody('');
+    setQuickNoteLinkTarget('');
     toast.success(isUk ? 'Нотатку збережено' : 'Note saved');
   };
 
   const openTaskDetail = (task: Task) => {
     setSelectedTask(task);
+    setTaskLinkNoteId('');
+    setNewTaskNoteTitle('');
     setTaskDraft({
       title: task.title,
       desc: task.desc || '',
@@ -251,7 +271,16 @@ export function Dashboard() {
           </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => openAiAssistant({ tab: 'co-plan', focus: 'general' })}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/30 px-3.5 py-2 text-xs font-medium text-blue-700 dark:text-blue-300 hover:bg-blue-100/70 transition-colors"
+          >
+            <Sparkles size={14} />
+            <span>{isUk ? 'Спланувати з ШІ' : 'Co-plan with AI'}</span>
+          </button>
+
           <button
             type="button"
             onClick={() => navigate('/planner?tab=inbox')}
@@ -456,6 +485,7 @@ export function Dashboard() {
               <div className="divide-y divide-slate-200 dark:divide-slate-800 border-t border-slate-200 dark:border-slate-800">
                 {todayTasks.map(task => {
                   const goal = task.goalId ? strategicGoals.find(g => g.id === task.goalId) : null;
+                  const linkedNotes = getNotesForTask(notes, task.id);
                   return (
                     <div
                       key={task.id}
@@ -505,6 +535,11 @@ export function Dashboard() {
                           {goal && (
                             <span className="truncate">
                               · {goal.title}
+                            </span>
+                          )}
+                          {linkedNotes.length > 0 && (
+                            <span className="truncate font-mono tabular-nums">
+                              · {linkedNotes.length} {isUk ? 'нот.' : 'notes'}
                             </span>
                           )}
                         </div>
@@ -761,6 +796,37 @@ export function Dashboard() {
                 placeholder={isUk ? 'Зафіксуйте думку, ідею або важливий висновок...' : 'Capture a thought, idea, or key takeaway...'}
                 className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-3 text-xs text-slate-900 dark:text-slate-100 outline-none focus:border-blue-500 resize-none"
               />
+              <div className="flex items-center gap-2">
+                <Link2 size={13} className="text-slate-400 shrink-0" />
+                <select
+                  value={quickNoteLinkTarget}
+                  onChange={e => setQuickNoteLinkTarget(e.target.value)}
+                  className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200 outline-none"
+                >
+                  <option value="">{isUk ? 'Окрема нотатка (без прив’язки)' : 'Standalone note (unlinked)'}</option>
+                  {goalsEnabled && strategicGoals.length > 0 && (
+                    <optgroup label={isUk ? 'Цілі' : 'Goals'}>
+                      {strategicGoals.filter(g => g.status !== 'completed').map(g => (
+                        <option key={`g-${g.id}`} value={`goal:${g.id}`}>{g.title}</option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {todayTasks.length > 0 && (
+                    <optgroup label={isUk ? 'Задачі на сьогодні' : 'Today tasks'}>
+                      {todayTasks.map(tk => (
+                        <option key={`t-${tk.id}`} value={`task:${tk.id}`}>{tk.title}</option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {todayEvents.length > 0 && (
+                    <optgroup label={isUk ? 'Плани / події сьогодні' : 'Today plans / events'}>
+                      {todayEvents.map(ev => (
+                        <option key={`e-${ev.id}`} value={`event:${ev.id}`}>{ev.title}</option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+              </div>
               <button
                 type="button"
                 onClick={handleQuickAddNote}
@@ -887,6 +953,108 @@ export function Dashboard() {
                 />
               </label>
             </div>
+
+            {notesEnabled && (() => {
+              const linked = getNotesForTask(notes, selectedTask.id);
+              const unlinked = notes.filter(n => !n.isArchived && !n.links.taskIds.includes(selectedTask.id));
+              return (
+                <div className="space-y-2 border-t border-slate-200 dark:border-slate-800 pt-3">
+                  <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    {isUk ? 'Прив’язані нотатки' : 'Linked notes'}
+                  </p>
+                  {linked.length > 0 && (
+                    <div className="space-y-1.5">
+                      {linked.map(n => (
+                        <div key={n.id} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-1.5 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedTask(null);
+                              setTaskDraft(null);
+                              navigate(`/notes?note=${n.id}`);
+                            }}
+                            className="flex-1 truncate text-left font-medium text-slate-900 dark:text-slate-100 hover:text-blue-600"
+                          >
+                            {n.title || (isUk ? 'Без назви' : 'Untitled')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateNote({
+                                ...n,
+                                links: { ...n.links, taskIds: n.links.taskIds.filter(id => id !== selectedTask.id) },
+                              })
+                            }
+                            className="text-slate-400 hover:text-red-500"
+                            title={isUk ? 'Відв’язати нотатку' : 'Unlink note'}
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {unlinked.length > 0 && (
+                    <div className="flex gap-2">
+                      <select
+                        value={taskLinkNoteId}
+                        onChange={e => setTaskLinkNoteId(e.target.value)}
+                        className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                      >
+                        <option value="">{isUk ? 'Прив’язати існуючу нотатку...' : 'Link existing note...'}</option>
+                        {unlinked.map(n => (
+                          <option key={n.id} value={n.id}>{n.title || (isUk ? 'Без назви' : 'Untitled')}</option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={!taskLinkNoteId}
+                        onClick={() => {
+                          const target = notes.find(n => n.id === Number(taskLinkNoteId));
+                          if (!target) return;
+                          updateNote({
+                            ...target,
+                            links: { ...target.links, taskIds: [...target.links.taskIds, selectedTask.id] },
+                          });
+                          setTaskLinkNoteId('');
+                          toast.success(isUk ? 'Нотатку прив’язано' : 'Note linked');
+                        }}
+                        className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium disabled:opacity-40"
+                      >
+                        {t('common.add')}
+                      </button>
+                    </div>
+                  )}
+                  <div className="flex gap-2">
+                    <input
+                      value={newTaskNoteTitle}
+                      onChange={e => setNewTaskNoteTitle(e.target.value)}
+                      placeholder={isUk ? 'Створити нову нотатку до задачі...' : 'Create new note for task...'}
+                      className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={!newTaskNoteTitle.trim()}
+                      onClick={() => {
+                        if (!newTaskNoteTitle.trim()) return;
+                        addNote({
+                          title: newTaskNoteTitle.trim(),
+                          content: '',
+                          category: 'work',
+                          links: { goalIds: [], stepIds: [], taskIds: [selectedTask.id], eventIds: [] },
+                        });
+                        setNewTaskNoteTitle('');
+                        toast.success(isUk ? 'Нотатку створено і прив’язано' : 'Note created & linked');
+                      }}
+                      className="rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 px-3 py-1.5 text-xs font-medium disabled:opacity-40"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
               <button
                 type="button"

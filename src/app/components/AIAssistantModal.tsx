@@ -6,6 +6,7 @@ import {
   Crop,
   FileText,
   Loader2,
+  MessageCircleQuestion,
   MessageSquare,
   Mic,
   MicOff,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { AiErrorCallout } from './AiErrorCallout';
+import { GuidedCoPlannerTab } from './GuidedCoPlannerTab';
 import { ImageCropper } from './ImageCropper';
 import { Modal } from './Modal';
 import {
@@ -33,6 +35,7 @@ import {
   parseNaturalLanguageInput,
   scanNotePhotoImage,
   scanReceiptImage,
+  type CoPlanFocusArea,
   type ContextualAiResponse,
   type NaturalLanguageParseResult,
   type NotePhotoScanResult,
@@ -41,12 +44,14 @@ import {
 import { toDateStr } from '../utils/date';
 import { emptyNoteLinks } from '../utils/notes';
 
-export type AIAssistantTab = 'assistant' | 'agent' | 'receipt' | 'note-photo';
+export type AIAssistantTab = 'assistant' | 'co-plan' | 'agent' | 'receipt' | 'note-photo';
 
 interface AIAssistantModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialTab?: AIAssistantTab;
+  initialFocus?: CoPlanFocusArea;
+  seedPrompt?: string;
 }
 
 const SPEECH_LOCALES: Record<Language, string> = {
@@ -112,7 +117,13 @@ async function fileToBase64Resized(file: File): Promise<{ base64: string; mimeTy
 
 const CURRENCIES: CurrencyCode[] = ['UAH', 'USD', 'EUR', 'PLN', 'GBP'];
 
-export function AIAssistantModal({ isOpen, onClose, initialTab = 'assistant' }: AIAssistantModalProps) {
+export function AIAssistantModal({
+  isOpen,
+  onClose,
+  initialTab = 'assistant',
+  initialFocus = 'general',
+  seedPrompt = '',
+}: AIAssistantModalProps) {
   const {
     evolution,
     aiPrivacy,
@@ -585,6 +596,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'assistant' }: 
     <Modal
       isOpen={isOpen}
       onClose={onClose}
+      size={tab === 'co-plan' ? 'xl' : 'lg'}
       title={isUk ? 'ШІ-помічник NEXOS' : 'NEXOS AI Assistant'}
     >
       <div className="space-y-4">
@@ -610,7 +622,7 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'assistant' }: 
         </div>
 
         {/* Mode Tabs */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 rounded-xl border border-slate-200 dark:border-slate-800 p-1 text-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-1 rounded-xl border border-slate-200 dark:border-slate-800 p-1 text-xs">
           <button
             type="button"
             onClick={() => setTab('assistant')}
@@ -622,6 +634,19 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'assistant' }: 
           >
             <MessageSquare className="h-3.5 w-3.5" />
             <span>{isUk ? 'Запитати' : 'Ask'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTab('co-plan')}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 px-2 font-medium whitespace-nowrap ${
+              tab === 'co-plan'
+                ? 'bg-blue-600 text-white'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+            }`}
+          >
+            <MessageCircleQuestion className="h-3.5 w-3.5" />
+            <span>{isUk ? 'Спільно з ШІ' : 'Co-plan'}</span>
           </button>
 
           <button
@@ -663,6 +688,15 @@ export function AIAssistantModal({ isOpen, onClose, initialTab = 'assistant' }: 
             <span>{isUk ? 'Фото нотатки' : 'Note photo'}</span>
           </button>
         </div>
+
+        {/* TAB 0: INTERACTIVE GUIDED CO-PLANNER */}
+        {tab === 'co-plan' && (
+          <GuidedCoPlannerTab
+            initialFocus={initialFocus}
+            seedPrompt={seedPrompt}
+            onClose={onClose}
+          />
+        )}
 
         {/* TAB 1: CONTEXTUAL ASSISTANT */}
         {tab === 'assistant' && (

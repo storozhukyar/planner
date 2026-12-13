@@ -81,6 +81,7 @@ export function Notes() {
   const [filterScope, setFilterScope] = useState<'active' | 'favorites' | 'archived'>('active');
   const [categoryFilter, setCategoryFilter] = useState<NoteCategory | 'all'>('all');
   const [tagFilter, setTagFilter] = useState<string>('all');
+  const [linkFilter, setLinkFilter] = useState<'all' | 'standalone' | 'linked' | 'goals' | 'tasks' | 'events'>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
   const [selectedNoteId, setSelectedNoteId] = useState<number | null>(null);
@@ -143,6 +144,12 @@ export function Notes() {
         }
         if (categoryFilter !== 'all' && n.category !== categoryFilter) return false;
         if (tagFilter !== 'all' && !n.tags.includes(tagFilter)) return false;
+        const totalLinks = n.links.goalIds.length + n.links.stepIds.length + n.links.taskIds.length + n.links.eventIds.length;
+        if (linkFilter === 'standalone' && totalLinks > 0) return false;
+        if (linkFilter === 'linked' && totalLinks === 0) return false;
+        if (linkFilter === 'goals' && n.links.goalIds.length === 0 && n.links.stepIds.length === 0) return false;
+        if (linkFilter === 'tasks' && n.links.taskIds.length === 0) return false;
+        if (linkFilter === 'events' && n.links.eventIds.length === 0) return false;
         if (q) {
           const hay = `${n.title} ${n.content} ${n.tags.join(' ')}`.toLowerCase();
           if (!hay.includes(q)) return false;
@@ -155,7 +162,7 @@ export function Notes() {
         }
         return b.updatedAt.localeCompare(a.updatedAt);
       });
-  }, [notes, filterScope, categoryFilter, tagFilter, searchQuery]);
+  }, [notes, filterScope, categoryFilter, tagFilter, linkFilter, searchQuery]);
 
   const selectedNote = useMemo(
     () => notes.find(n => n.id === selectedNoteId) || filteredNotes[0] || null,
@@ -479,6 +486,19 @@ export function Notes() {
                   ))}
                 </select>
               </div>
+
+              <select
+                value={linkFilter}
+                onChange={e => setLinkFilter(e.target.value as typeof linkFilter)}
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200 focus:outline-none"
+              >
+                <option value="all">{isUk ? 'Тип зв’язку: Усі нотатки' : 'Link scope: All notes'}</option>
+                <option value="standalone">{isUk ? 'Лише окремі (самостійні)' : 'Standalone only'}</option>
+                <option value="linked">{isUk ? 'З прив’язкою до системи' : 'Linked to system items'}</option>
+                <option value="goals">{isUk ? 'Прив’язані до цілей / кроків' : 'Linked to goals / steps'}</option>
+                <option value="events">{isUk ? 'Прив’язані до планів / подій' : 'Linked to plans / events'}</option>
+                <option value="tasks">{isUk ? 'Прив’язані до задач' : 'Linked to tasks'}</option>
+              </select>
             </div>
 
             {/* Notes List */}
@@ -542,7 +562,9 @@ export function Notes() {
                         {format(new Date(note.updatedAt), 'd MMM', { locale: dateLocale })}
                         {note.tags.length > 0 && ` · ${note.tags.slice(0, 2).map(tg => `#${tg}`).join(' ')}`}
                         {note.checklist.length > 0 && ` · ${checklistDone}/${note.checklist.length}`}
-                        {linksTotal > 0 && ` · ${linksTotal} ${isUk ? 'зв.' : 'links'}`}
+                        {linksTotal > 0
+                          ? ` · ${linksTotal} ${isUk ? 'зв.' : 'links'}`
+                          : ` · ${isUk ? 'Окрема нотатка' : 'Standalone'}`}
                       </p>
                     </button>
                   );
@@ -891,8 +913,8 @@ export function Notes() {
                   {countTotalLinks(selectedNote) === 0 ? (
                     <p className="text-xs text-slate-400 dark:text-slate-500">
                       {isUk
-                        ? 'Поки не прив’язано до жодної задачі, події чи цілі.'
-                        : 'Not yet linked to any task, event, or goal.'}
+                        ? 'Це окрема (самостійна) нотатка. За потреби прив’яжіть її до цілі, плану/події або задачі.'
+                        : 'This is a standalone note. You can optionally link it to a goal, plan/event, or task.'}
                     </p>
                   ) : (
                     <div className="space-y-1.5 text-xs">
@@ -982,7 +1004,7 @@ export function Notes() {
                             >
                               <Calendar className="h-3.5 w-3.5 text-slate-500 shrink-0" />
                               <span className="truncate">
-                                {isUk ? 'Подія' : 'Event'}: {ev.title} ({ev.date})
+                                {isUk ? 'План / Подія' : 'Plan / Event'}: {ev.title} ({ev.date})
                               </span>
                             </button>
                             <button
@@ -1048,7 +1070,7 @@ export function Notes() {
                               : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
                           }`}
                         >
-                          {isUk ? 'Події' : 'Events'}
+                          {isUk ? 'Плани / Події' : 'Plans / Events'}
                         </button>
                       </div>
 

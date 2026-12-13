@@ -996,3 +996,188 @@ export async function askContextualAiAssistant(params: {
     context,
   });
 }
+
+// ─── 10. Інтерактивне спільне планування (питання -> бачення -> правки) ──────
+
+export type CoPlanFocusArea = 'general' | 'goal' | 'task' | 'plan' | 'habit' | 'finance';
+
+export interface CoPlanQuestion {
+  id: string;
+  question: string;
+  hint?: string;
+  options: string[];
+}
+
+export interface CoPlanDraftGoal {
+  title: string;
+  lifeAreaId?: string;
+  deadline: string;
+  nextAction?: string;
+  steps: { title: string; deadline?: string; comment?: string }[];
+}
+
+export interface CoPlanDraftTask {
+  title: string;
+  date: string;
+  time?: string;
+  duration?: number;
+  priority: 'High' | 'Medium' | 'Low';
+  desc: string;
+  linkToGoalTitle?: string;
+}
+
+export interface CoPlanDraftEvent {
+  title: string;
+  date: string;
+  time: string;
+  endTime?: string;
+  description: string;
+}
+
+export interface CoPlanDraftHabit {
+  name: string;
+  icon: string;
+  scheduleType: 'daily' | 'weekly_target' | 'selected_days';
+  weeklyTarget?: number;
+  daysOfWeek?: number[];
+  linkToGoalTitle?: string;
+}
+
+export interface CoPlanDraftNote {
+  title: string;
+  category: 'quick' | 'work' | 'idea' | 'research' | 'meeting' | 'decision' | 'reference';
+  content: string;
+  tags?: string[];
+  linkToGoalTitle?: string;
+  linkToTaskTitle?: string;
+  linkToEventTitle?: string;
+}
+
+export interface CoPlanDraftSavingsGoal {
+  title: string;
+  target: number;
+  deadline?: string;
+}
+
+export interface CoPlanDraftBudgetSuggestion {
+  categoryName: string;
+  type: 'income' | 'expense';
+  recommendedLimit: number;
+  reason: string;
+}
+
+export interface CoPlanDraft {
+  goals: CoPlanDraftGoal[];
+  tasks: CoPlanDraftTask[];
+  events: CoPlanDraftEvent[];
+  habits: CoPlanDraftHabit[];
+  notes: CoPlanDraftNote[];
+  savingsGoals: CoPlanDraftSavingsGoal[];
+  budgetSuggestions: CoPlanDraftBudgetSuggestion[];
+}
+
+export interface CoPlanResponse {
+  phase: 'questions' | 'vision';
+  assistantMessage: string;
+  visionSummary: string;
+  questions: CoPlanQuestion[];
+  draft: CoPlanDraft;
+}
+
+export async function runGuidedCoPlan(params: {
+  focusArea: CoPlanFocusArea;
+  phase: 'questions' | 'vision' | 'refine';
+  initialIdea: string;
+  questionAnswers?: { question: string; answer: string }[];
+  refinementMessage?: string;
+  currentDraft?: { visionSummary: string; draft: CoPlanDraft } | null;
+  conversationHistory?: { role: 'user' | 'ai'; text: string }[];
+  aiPrivacy: AiPrivacySettings;
+  todayStr: string;
+  weeklyWorkHours?: number;
+  tasks: Task[];
+  strategicGoals: StrategicGoal[];
+  habits: Habit[];
+  knowledgeNotes: KnowledgeNote[];
+  budgetCategories: BudgetCategory[];
+  savingsGoals: SavingsGoal[];
+}): Promise<CoPlanResponse> {
+  const {
+    focusArea,
+    phase,
+    initialIdea,
+    questionAnswers = [],
+    refinementMessage = '',
+    currentDraft = null,
+    conversationHistory = [],
+    aiPrivacy,
+    todayStr,
+    weeklyWorkHours = 40,
+    tasks,
+    strategicGoals,
+    habits,
+    knowledgeNotes,
+    budgetCategories,
+    savingsGoals,
+  } = params;
+
+  const context = {
+    todayStr,
+    weeklyWorkHours,
+    ...(aiPrivacy.allowGoals
+      ? {
+          existingGoals: strategicGoals.slice(0, 10).map(g => ({
+            id: g.id,
+            title: g.title,
+            lifeAreaId: g.lifeAreaId,
+            deadline: g.deadline,
+          })),
+        }
+      : {}),
+    ...(aiPrivacy.allowTasks
+      ? {
+          openTasksCount: tasks.filter(t => !t.completed).length,
+          todayTasksCount: tasks.filter(t => !t.completed && t.date === todayStr).length,
+        }
+      : {}),
+    ...(aiPrivacy.allowHabits
+      ? {
+          existingHabits: habits.slice(0, 10).map(h => h.name),
+        }
+      : {}),
+    ...(aiPrivacy.allowNotes
+      ? {
+          recentNotes: knowledgeNotes
+            .filter(n => !n.isArchived)
+            .slice(0, 8)
+            .map(n => ({ id: n.id, title: n.title, category: n.category })),
+        }
+      : {}),
+    ...(aiPrivacy.allowFinance
+      ? {
+          budgetCategories: budgetCategories.slice(0, 12).map(c => ({
+            name: c.name,
+            type: c.type || 'expense',
+            limit: c.limit,
+          })),
+          savingsGoals: savingsGoals.slice(0, 6).map(s => ({
+            title: s.title,
+            current: s.current,
+            target: s.target,
+          })),
+        }
+      : {}),
+  };
+
+  return postAiJson<CoPlanResponse>('/api/ai/co-plan', {
+    focusArea,
+    phase,
+    initialIdea,
+    questionAnswers,
+    refinementMessage,
+    currentDraft,
+    conversationHistory,
+    context,
+  });
+}
+

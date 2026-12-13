@@ -1598,6 +1598,220 @@ async function createApp() {
     }
   });
 
+  // 10. Інтерактивне спільне планування (навідні питання -> бачення -> правки людини)
+  app.post('/api/ai/co-plan', async (req: Request, res: Response) => {
+    const lang = normalizeLang(req.body?.language);
+    try {
+      const {
+        focusArea = 'general',
+        phase = 'questions',
+        initialIdea,
+        questionAnswers = [],
+        refinementMessage = '',
+        currentDraft = null,
+        conversationHistory = [],
+        context = {},
+      } = req.body as {
+        focusArea?: 'general' | 'goal' | 'task' | 'plan' | 'habit' | 'finance';
+        phase?: 'questions' | 'vision' | 'refine';
+        initialIdea?: string;
+        questionAnswers?: { question: string; answer: string }[];
+        refinementMessage?: string;
+        currentDraft?: unknown;
+        conversationHistory?: { role: 'user' | 'ai'; text: string }[];
+        context?: Record<string, unknown>;
+        language?: string;
+      };
+
+      const cleanIdea = (initialIdea || '').trim();
+      const cleanRefinement = (refinementMessage || '').trim();
+      if (!cleanIdea && !cleanRefinement) {
+        return res.status(400).json({ error: SERVER_ERRORS[lang].noPrompt });
+      }
+
+      const ai = getAiClient(lang);
+
+      const phaseGuidance =
+        phase === 'questions'
+          ? `PHASE = "questions". Do NOT build the final full plan yet unless the user explicitly provided every exact detail. ` +
+            `Ask 2 to 4 concrete, insightful, non-generic guiding questions tailored to focusArea="${focusArea}" and the user's goal/idea (e.g., realistic time per week, deadline/horizon, constraints, desired financial targets/limits, or links to existing goals/notes). ` +
+            `For each question, provide 2 to 4 concise clickable quick-answer options PLUS allow free-form typing. Return phase="questions", empty visionSummary="", and empty arrays inside draft.`
+          : phase === 'refine'
+            ? `PHASE = "refine". The user has reviewed the previous draft/vision (and may have directly edited fields in currentDraft) AND wrote feedback/corrections in refinementMessage. ` +
+              `Carefully incorporate BOTH any direct user edits in currentDraft AND the written instructions in refinementMessage. ` +
+              `Return phase="vision", explain calmly in assistantMessage what was adjusted, update visionSummary and draft accordingly, and return empty questions=[] unless a critical ambiguity remains.`
+            : `PHASE = "vision". Synthesize the user's initial idea plus all questionAnswers into a practical, calm, structured vision & concrete draft items in draft (only populate relevant item arrays for focusArea="${focusArea}" and user needs; leave unused arrays as []). ` +
+              `Tasks without an explicit day should have date="" so they land cleanly in Inbox; tasks meant for specific days get YYYY-MM-DD; schedule blocks go to events; habits use daily/weekly_target/selected_days; financial reserves go to savingsGoals and monthly spending targets go to budgetSuggestions; knowledge briefs or checklists can go into notes (with optional linkToGoalTitle/linkToTaskTitle/linkToEventTitle if linked, or empty strings for standalone notes). Return phase="vision" and questions=[].`;
+
+      const response = await generateWithFallback(ai, {
+        contents: JSON.stringify({
+          focusArea,
+          phase,
+          initialIdea: cleanIdea,
+          questionAnswers,
+          refinementMessage: cleanRefinement,
+          currentDraft,
+          conversationHistory: conversationHistory.slice(-8),
+          userContext: context,
+        }),
+        config: {
+          systemInstruction:
+            `${getSystemToneInstruction(lang)} ` +
+            `You are the NEXOS Collaborative Life & Planning Partner. Instead of blindly guessing, you co-create realistic plans, goals, tasks, habits, notes, and financial indicators with the user through calm dialogue. ` +
+            phaseGuidance,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              phase: { type: Type.STRING, enum: ['questions', 'vision'] },
+              assistantMessage: { type: Type.STRING },
+              visionSummary: { type: Type.STRING },
+              questions: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    id: { type: Type.STRING },
+                    question: { type: Type.STRING },
+                    hint: { type: Type.STRING },
+                    options: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  },
+                  required: ['id', 'question', 'options'],
+                },
+              },
+              draft: {
+                type: Type.OBJECT,
+                properties: {
+                  goals: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        title: { type: Type.STRING },
+                        lifeAreaId: { type: Type.STRING },
+                        deadline: { type: Type.STRING },
+                        nextAction: { type: Type.STRING },
+                        steps: {
+                          type: Type.ARRAY,
+                          items: {
+                            type: Type.OBJECT,
+                            properties: {
+                              title: { type: Type.STRING },
+                              deadline: { type: Type.STRING },
+                              comment: { type: Type.STRING },
+                            },
+                            required: ['title'],
+                          },
+                        },
+                      },
+                      required: ['title', 'deadline', 'steps'],
+                    },
+                  },
+                  tasks: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        title: { type: Type.STRING },
+                        date: { type: Type.STRING, description: 'YYYY-MM-DD or empty string for Inbox' },
+                        time: { type: Type.STRING },
+                        duration: { type: Type.INTEGER },
+                        priority: { type: Type.STRING, enum: ['High', 'Medium', 'Low'] },
+                        desc: { type: Type.STRING },
+                        linkToGoalTitle: { type: Type.STRING },
+                      },
+                      required: ['title', 'date', 'priority', 'desc'],
+                    },
+                  },
+                  events: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        title: { type: Type.STRING },
+                        date: { type: Type.STRING },
+                        time: { type: Type.STRING },
+                        endTime: { type: Type.STRING },
+                        description: { type: Type.STRING },
+                      },
+                      required: ['title', 'date', 'time', 'description'],
+                    },
+                  },
+                  habits: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        name: { type: Type.STRING },
+                        icon: { type: Type.STRING },
+                        scheduleType: { type: Type.STRING, enum: ['daily', 'weekly_target', 'selected_days'] },
+                        weeklyTarget: { type: Type.INTEGER },
+                        daysOfWeek: { type: Type.ARRAY, items: { type: Type.INTEGER } },
+                        linkToGoalTitle: { type: Type.STRING },
+                      },
+                      required: ['name', 'icon', 'scheduleType'],
+                    },
+                  },
+                  notes: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        title: { type: Type.STRING },
+                        category: {
+                          type: Type.STRING,
+                          enum: ['quick', 'work', 'idea', 'research', 'meeting', 'decision', 'reference'],
+                        },
+                        content: { type: Type.STRING },
+                        tags: { type: Type.ARRAY, items: { type: Type.STRING } },
+                        linkToGoalTitle: { type: Type.STRING },
+                        linkToTaskTitle: { type: Type.STRING },
+                        linkToEventTitle: { type: Type.STRING },
+                      },
+                      required: ['title', 'category', 'content'],
+                    },
+                  },
+                  savingsGoals: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        title: { type: Type.STRING },
+                        target: { type: Type.NUMBER },
+                        deadline: { type: Type.STRING },
+                      },
+                      required: ['title', 'target'],
+                    },
+                  },
+                  budgetSuggestions: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        categoryName: { type: Type.STRING },
+                        type: { type: Type.STRING, enum: ['income', 'expense'] },
+                        recommendedLimit: { type: Type.NUMBER },
+                        reason: { type: Type.STRING },
+                      },
+                      required: ['categoryName', 'type', 'recommendedLimit', 'reason'],
+                    },
+                  },
+                },
+                required: ['goals', 'tasks', 'events', 'habits', 'notes', 'savingsGoals', 'budgetSuggestions'],
+              },
+            },
+            required: ['phase', 'assistantMessage', 'visionSummary', 'questions', 'draft'],
+          },
+        },
+      });
+
+      return res.json(parseJsonSafe(response.text, lang));
+    } catch (err) {
+      return handleAiError(res, err, lang);
+    }
+  });
+
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

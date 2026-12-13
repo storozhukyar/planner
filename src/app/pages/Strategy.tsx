@@ -97,9 +97,11 @@ export function Strategy() {
     removeHabit,
     notes,
     addNote,
+    updateNote,
     dayNotes,
     savingsGoals,
     addSavingsGoal,
+    openAiAssistant,
   } = useAppContext();
   const { language, t } = useLanguage();
   const navigate = useNavigate();
@@ -150,6 +152,7 @@ export function Strategy() {
   // Inline drafts inside expanded goal
   const [newStepTitle, setNewStepTitle] = useState<Record<number, string>>({});
   const [newGoalTaskTitle, setNewGoalTaskTitle] = useState<Record<number, string>>({});
+  const [goalNoteLinkPick, setGoalNoteLinkPick] = useState<Record<number, string>>({});
   const [editingStep, setEditingStep] = useState<{ goalId: number; step: StrategicStep } | null>(null);
 
   // AI Goal Decomposition modal
@@ -609,11 +612,19 @@ export function Strategy() {
           <div className="flex items-center gap-2 flex-wrap">
             <button
               type="button"
+              onClick={() => openAiAssistant({ tab: 'co-plan', focus: 'goal' })}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/30 hover:bg-blue-100/70 text-blue-700 dark:text-blue-300 px-3.5 py-2 text-sm font-medium whitespace-nowrap transition-colors"
+            >
+              <Sparkles className="h-4 w-4" />
+              <span>{isUk ? 'Діалог з ШІ' : 'Co-plan with AI'}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => openAiForGoal(null)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 px-3.5 py-2 text-sm font-medium whitespace-nowrap transition-colors"
             >
               <Sparkles className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-              <span>{isUk ? 'Спланувати з ШІ' : 'Plan with AI'}</span>
+              <span>{isUk ? 'Декомпозиція цілі' : 'Break down goal'}</span>
             </button>
             <button
               type="button"
@@ -1233,30 +1244,92 @@ export function Strategy() {
                               </div>
 
                               {/* Linked Knowledge Notes & Optional Savings */}
-                              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200/70 dark:border-slate-800">
-                                <div className="flex flex-wrap items-center gap-3 text-xs">
-                                  <span className="font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                                    <FileText className="h-3.5 w-3.5" />
-                                    {isUk ? 'Нотатки:' : 'Notes:'}
-                                  </span>
-                                  {goalNotes.map(gn => (
+                              <div className="space-y-2.5 pt-2 border-t border-slate-200/70 dark:border-slate-800">
+                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                  <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                                    <span className="font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                                      <FileText className="h-3.5 w-3.5" />
+                                      {isUk ? 'Нотатки:' : 'Notes:'}
+                                    </span>
+                                    {goalNotes.map(gn => (
+                                      <span key={gn.id} className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-0.5">
+                                        <button
+                                          type="button"
+                                          onClick={() => navigate(`/notes?note=${gn.id}`)}
+                                          className="text-blue-600 dark:text-blue-400 hover:underline font-medium"
+                                        >
+                                          {gn.title || (isUk ? 'Без назви' : 'Untitled')}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            updateNote({
+                                              ...gn,
+                                              links: {
+                                                ...gn.links,
+                                                goalIds: gn.links.goalIds.filter(id => id !== goal.id),
+                                              },
+                                            })
+                                          }
+                                          className="text-slate-400 hover:text-red-500"
+                                          title={isUk ? 'Відв’язати' : 'Unlink'}
+                                        >
+                                          <X className="h-3 w-3" />
+                                        </button>
+                                      </span>
+                                    ))}
                                     <button
-                                      key={gn.id}
                                       type="button"
-                                      onClick={() => navigate(`/notes?note=${gn.id}`)}
-                                      className="text-blue-600 dark:text-blue-400 hover:underline font-medium"
+                                      onClick={() => createLinkedNoteForGoal(goal)}
+                                      className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400"
                                     >
-                                      {gn.title || (isUk ? 'Без назви' : 'Untitled')}
+                                      <Plus className="h-3 w-3" />
+                                      <span>{isUk ? 'Нова нотатка' : 'New note'}</span>
                                     </button>
-                                  ))}
-                                  <button
-                                    type="button"
-                                    onClick={() => createLinkedNoteForGoal(goal)}
-                                    className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400"
-                                  >
-                                    <Plus className="h-3 w-3" />
-                                    <span>{isUk ? 'Нова нотатка' : 'New note'}</span>
-                                  </button>
+                                  </div>
+
+                                  {(() => {
+                                    const unlinkedForGoal = notes.filter(
+                                      n => !n.isArchived && !n.links.goalIds.includes(goal.id)
+                                    );
+                                    if (unlinkedForGoal.length === 0) return null;
+                                    const pick = goalNoteLinkPick[goal.id] || '';
+                                    return (
+                                      <div className="flex items-center gap-1.5">
+                                        <select
+                                          value={pick}
+                                          onChange={e =>
+                                            setGoalNoteLinkPick(p => ({ ...p, [goal.id]: e.target.value }))
+                                          }
+                                          className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs max-w-[200px]"
+                                        >
+                                          <option value="">{isUk ? 'Прив’язати існуючу...' : 'Link existing...'}</option>
+                                          {unlinkedForGoal.map(n => (
+                                            <option key={n.id} value={n.id}>
+                                              {n.title || (isUk ? 'Без назви' : 'Untitled')}
+                                            </option>
+                                          ))}
+                                        </select>
+                                        <button
+                                          type="button"
+                                          disabled={!pick}
+                                          onClick={() => {
+                                            const target = notes.find(n => n.id === Number(pick));
+                                            if (!target) return;
+                                            updateNote({
+                                              ...target,
+                                              links: { ...target.links, goalIds: [...target.links.goalIds, goal.id] },
+                                            });
+                                            setGoalNoteLinkPick(p => ({ ...p, [goal.id]: '' }));
+                                            toast.success(isUk ? 'Нотатку прив’язано до цілі' : 'Note linked to goal');
+                                          }}
+                                          className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-medium disabled:opacity-40"
+                                        >
+                                          +
+                                        </button>
+                                      </div>
+                                    );
+                                  })()}
                                 </div>
 
                                 {financeEnabled && goalSavings.length > 0 && (
@@ -1308,14 +1381,24 @@ export function Strategy() {
               </div>
 
               {habitsEnabled ? (
-                <button
-                  type="button"
-                  onClick={openCreateHabitModal}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 px-3.5 py-2 text-xs font-medium"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>{isUk ? 'Додати звичку' : 'Add habit'}</span>
-                </button>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => openAiAssistant({ tab: 'co-plan', focus: 'habit' })}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/30 hover:bg-blue-100/70 text-blue-700 dark:text-blue-300 px-3 py-2 text-xs font-medium"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>{isUk ? 'Підібрати з ШІ' : 'Co-plan habits'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openCreateHabitModal}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 px-3.5 py-2 text-xs font-medium"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{isUk ? 'Додати звичку' : 'Add habit'}</span>
+                  </button>
+                </div>
               ) : (
                 <button
                   type="button"

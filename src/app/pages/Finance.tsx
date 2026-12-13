@@ -99,6 +99,7 @@ export function Finance() {
     ensureBudgetCategory,
     updateBudgetCategory,
     removeBudgetCategory,
+    openAiAssistant,
   } = useAppContext();
 
   const financeEnabled = isModuleEnabled(evolution, 'finance');
@@ -643,6 +644,15 @@ export function Finance() {
           >
             <Receipt className="h-3.5 w-3.5" />
             <span>{isUk ? 'Чек по фото' : 'Scan receipt'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openAiAssistant({ tab: 'co-plan', focus: 'finance' })}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/30 hover:bg-blue-100/70 text-blue-700 dark:text-blue-300 px-3 py-2 text-xs font-medium whitespace-nowrap"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>{isUk ? 'Фінплан з ШІ' : 'Finance co-plan'}</span>
           </button>
 
           <button
