@@ -73,7 +73,7 @@ export function AiErrorCallout({ error, onRetry, className = '' }: AiErrorCallou
                   type="button"
                   onClick={runHealthCheck}
                   disabled={checking}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-50"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-primary-ink hover:underline disabled:opacity-50"
                 >
                   <RefreshCw className={`h-3 w-3 ${checking ? 'animate-spin' : ''}`} />
                   {isUk ? 'Перевірити' : 'Recheck'}

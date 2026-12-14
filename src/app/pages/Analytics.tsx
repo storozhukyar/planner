@@ -39,8 +39,11 @@ import { toDateStr } from '../utils/date';
 import { isModuleEnabled } from '../utils/evolution';
 import {
   buildGoalFlowMetrics,
+  getAccountScope,
+  getBudgetCategoryScope,
   getSavingsGoalScope,
   getTransactionScope,
+  matchesGoalScope,
 } from '../utils/fop';
 import { computeGoalProgressPct } from '../utils/signals';
 import {
@@ -50,6 +53,7 @@ import {
   monthlyStats,
   weeklyStats,
 } from '../utils/stats';
+import { getEffectiveThemeTokens } from '../themes/colorPalettes';
 
 export function Analytics() {
   const {
@@ -72,11 +76,21 @@ export function Analytics() {
     financeAccounts,
     pomodoroLogs,
     attentionSignals,
+    uiPreferences,
+    isDarkMode,
   } = useAppContext();
   const { t, language, dateLocale } = useLanguage();
   const navigate = useNavigate();
   const isUk = language === 'uk';
   const todayStr = toDateStr();
+  const themeTokens = useMemo(
+    () =>
+      getEffectiveThemeTokens(uiPreferences.designTheme, isDarkMode, {
+        primaryHex: uiPreferences.customPrimaryHex,
+        chartAccentHex: uiPreferences.customChartHex,
+      }),
+    [uiPreferences.designTheme, uiPreferences.customPrimaryHex, uiPreferences.customChartHex, isDarkMode]
+  );
 
   const [chartPeriod, setChartPeriod] = useState<'week' | 'month'>('week');
   const [aiAudit, setAiAudit] = useState<AIAnalyticsAudit | null>(null);
@@ -116,15 +130,35 @@ export function Analytics() {
 
   const activityHeatmap = useMemo(() => heatmap(tasks, new Date()), [tasks]);
 
-  const personalChartData = useMemo(() => {
-    const personalTx = transactions.filter(
-      tx => getTransactionScope(tx, financeAccounts) === 'personal'
-    );
-    const personalSavings = savingsGoals.filter(
-      sg => getSavingsGoalScope(sg) === 'personal'
-    );
-    return financialChartData(personalTx, personalSavings, new Date(), dateLocale);
-  }, [transactions, financeAccounts, savingsGoals, dateLocale]);
+  const personalAccounts = useMemo(
+    () => financeAccounts.filter(a => getAccountScope(a) === 'personal'),
+    [financeAccounts]
+  );
+
+  const personalTransactions = useMemo(
+    () => transactions.filter(tx => getTransactionScope(tx, financeAccounts) === 'personal'),
+    [transactions, financeAccounts]
+  );
+
+  const personalSavingsGoals = useMemo(
+    () => savingsGoals.filter(sg => getSavingsGoalScope(sg) === 'personal'),
+    [savingsGoals]
+  );
+
+  const personalStrategicGoals = useMemo(
+    () => strategicGoals.filter(g => matchesGoalScope(g, 'personal')),
+    [strategicGoals]
+  );
+
+  const personalBudgetCategories = useMemo(
+    () => budgetCategories.filter(c => getBudgetCategoryScope(c) !== 'fop'),
+    [budgetCategories]
+  );
+
+  const personalChartData = useMemo(
+    () => financialChartData(personalTransactions, personalSavingsGoals, new Date(), dateLocale),
+    [personalTransactions, personalSavingsGoals, dateLocale]
+  );
 
   const activeNotes = useMemo(() => notes.filter(n => !n.isArchived), [notes]);
   const linkedNotesCount = useMemo(
@@ -142,7 +176,7 @@ export function Analytics() {
 
   const lifeAreaBalance = useMemo(() => {
     return lifeAreas.map(area => {
-      const areaGoals = strategicGoals.filter(
+      const areaGoals = personalStrategicGoals.filter(
         g => (g.lifeAreaId || 'personal_growth') === area.id
       );
       const areaGoalIds = new Set(areaGoals.map(g => g.id));
@@ -165,35 +199,35 @@ export function Analytics() {
         avgProgress,
       };
     });
-  }, [lifeAreas, strategicGoals, tasks, activeNotes]);
+  }, [lifeAreas, personalStrategicGoals, tasks, activeNotes]);
 
   const goalFlowMetrics = useMemo(
     () =>
       buildGoalFlowMetrics(
-        strategicGoals,
+        personalStrategicGoals,
         tasks,
-        transactions,
-        savingsGoals,
+        personalTransactions,
+        personalSavingsGoals,
         userProfile.fopConfig
       ).slice(0, 6),
-    [strategicGoals, tasks, transactions, savingsGoals, userProfile.fopConfig]
+    [personalStrategicGoals, tasks, personalTransactions, personalSavingsGoals, userProfile.fopConfig]
   );
 
   const buildSnapshot = (): SystemSnapshotInput => ({
     userProfile,
     tasks,
     habits,
-    transactions,
-    budgetCategories,
-    savingsGoals,
-    strategicGoals,
+    transactions: personalTransactions,
+    budgetCategories: personalBudgetCategories,
+    savingsGoals: personalSavingsGoals,
+    strategicGoals: personalStrategicGoals,
     calendarEvents,
     attentionSignals,
     todayStr,
     dayNotes,
     knowledgeNotes: notes,
     pomodoroLogs,
-    financeAccounts,
+    financeAccounts: personalAccounts,
     activeWorkspaceMode: 'personal',
     evolutionStage: evolution.currentStage,
     aiPrivacy,
@@ -239,14 +273,14 @@ export function Analytics() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6">
       {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-border pb-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">
             {t('nav.analytics')}
           </h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+          <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
             {isUk
               ? 'Об’єктивна картина ритму, навантаження та балансу без оціночного тиску'
               : 'Objective view of execution, capacity, and balance without vanity scores'}
@@ -257,7 +291,7 @@ export function Analytics() {
           <button
             type="button"
             onClick={handleWeeklyReview}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 px-3.5 py-2 text-xs font-medium"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card hover:bg-muted/60 text-foreground px-3.5 py-2 text-xs font-medium transition-colors"
           >
             <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
             <span>{isUk ? 'Підбити підсумок тижня' : 'Record weekly review'}</span>
@@ -267,7 +301,7 @@ export function Analytics() {
             type="button"
             disabled={docxExporting}
             onClick={() => void handleExportDocx()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 px-3.5 py-2 text-xs font-medium disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card hover:bg-muted/60 text-foreground px-3.5 py-2 text-xs font-medium disabled:opacity-50 transition-colors"
           >
             <FileDown className="h-3.5 w-3.5" />
             <span>{docxExporting ? '...' : 'DOCX'}</span>
@@ -278,7 +312,7 @@ export function Analytics() {
       {/* Attention Signals (Factual, Non-Alarmist) */}
       {attentionSignals.length > 0 && (
         <section className="space-y-2.5">
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+          <h2 className="text-sm font-semibold text-foreground">
             {isUk ? 'Сигнали уваги' : 'Attention signals'}
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -287,7 +321,7 @@ export function Analytics() {
                 key={sig.id}
                 type="button"
                 onClick={() => navigate(sig.actionPath)}
-                className="flex items-start justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 text-left hover:border-blue-300 dark:hover:border-blue-800 transition-colors"
+                className="flex items-start justify-between gap-3 rounded-xl border border-border bg-card p-4 text-left hover:border-primary/40 transition-colors"
               >
                 <div className="flex items-start gap-2.5 min-w-0">
                   <AlertCircle
@@ -298,10 +332,10 @@ export function Analytics() {
                     }`}
                   />
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                    <p className="text-sm font-medium text-foreground">
                       {t(`signal.${sig.kind}`)}
                     </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+                    <p className="text-xs text-muted-foreground tabular-nums mt-0.5">
                       {sig.kind === 'overdue_deadlines' &&
                         (isUk
                           ? `Кількість: ${sig.metricValue}`
@@ -331,51 +365,51 @@ export function Analytics() {
       {/* TIER 1: Basic Execution Review (Levels 1-3) */}
       <section className="space-y-4">
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+          <div className="rounded-xl border border-border bg-card p-4">
+            <p className="text-xs text-muted-foreground">
               {isUk ? 'Виконано за тиждень' : 'Done this week'}
             </p>
-            <p className="mt-1.5 text-xl font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+            <p className="mt-1.5 text-xl font-semibold text-foreground tabular-nums">
               {weekTotals.done} / {weekTotals.planned}
             </p>
           </div>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+          <div className="rounded-xl border border-border bg-card p-4">
+            <p className="text-xs text-muted-foreground">
               {isUk ? 'Ритм виконання' : 'Completion rate'}
             </p>
-            <p className="mt-1.5 text-xl font-semibold text-blue-600 dark:text-blue-400 tabular-nums">
+            <p className="mt-1.5 text-xl font-semibold text-primary-ink tabular-nums">
               {weekTotals.rate}%
             </p>
           </div>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+          <div className="rounded-xl border border-border bg-card p-4">
+            <p className="text-xs text-muted-foreground">
               {isUk ? 'Глибокий фокус (тиждень)' : 'Deep focus (week)'}
             </p>
-            <p className="mt-1.5 text-xl font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+            <p className="mt-1.5 text-xl font-semibold text-foreground tabular-nums">
               {weekTotals.focusHours} {isUk ? 'год' : 'h'}
             </p>
           </div>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+          <div className="rounded-xl border border-border bg-card p-4">
+            <p className="text-xs text-muted-foreground">
               {isUk ? 'Нотатки зі зв’язками' : 'Linked knowledge notes'}
             </p>
-            <p className="mt-1.5 text-xl font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+            <p className="mt-1.5 text-xl font-semibold text-foreground tabular-nums">
               {linkedNotesCount} / {activeNotes.length}
             </p>
           </div>
         </div>
 
         {/* Execution Chart */}
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4">
+        <div className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-              <BarChart3 className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+            <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+              <BarChart3 className="h-4 w-4 text-primary-ink" />
               <span>{isUk ? 'Динаміка задач' : 'Task execution'}</span>
             </h2>
-            <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-800 p-0.5 text-xs">
+            <div className="inline-flex rounded-lg border border-border p-0.5 text-xs">
               {(['week', 'month'] as const).map(p => (
                 <button
                   key={p}
@@ -384,7 +418,7 @@ export function Analytics() {
                   className={`px-2.5 py-1 rounded-md font-medium ${
                     chartPeriod === p
                       ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                      : 'text-slate-500 dark:text-slate-400'
+                      : 'text-muted-foreground'
                   }`}
                 >
                   {p === 'week' ? (isUk ? 'Тиждень' : 'Week') : (isUk ? 'Місяць' : 'Month')}
@@ -396,12 +430,12 @@ export function Analytics() {
           <div className="h-56 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} allowDecimals={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke={themeTokens.chartGrid} vertical={false} />
+                <XAxis dataKey="name" tick={{ fontSize: 11, fill: themeTokens.mutedForeground }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 11, fill: themeTokens.mutedForeground }} axisLine={false} tickLine={false} allowDecimals={false} />
                 <Tooltip />
-                <Bar dataKey="tasks" name={isUk ? 'Заплановано' : 'Planned'} fill="#cbd5e1" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="done" name={isUk ? 'Виконано' : 'Completed'} fill="#2563eb" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="tasks" name={isUk ? 'Заплановано' : 'Planned'} fill={themeTokens.chartTertiary} radius={[4, 4, 0, 0]} />
+                <Bar dataKey="done" name={isUk ? 'Виконано' : 'Completed'} fill={themeTokens.chartPrimary} radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -410,12 +444,12 @@ export function Analytics() {
 
       {/* TIER 2: Advanced Analytics (Level 4 or Early Activation) */}
       {!advancedEnabled ? (
-        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-wrap items-center justify-between gap-3">
+        <section className="rounded-xl border border-border bg-card p-5 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            <p className="text-sm font-semibold text-foreground">
               {isUk ? 'Розширена аналітика (Рівень 4)' : 'Advanced analytics (Level 4)'}
             </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-xs text-muted-foreground mt-0.5">
               {isUk
                 ? 'Тренди гнучких звичок, 35-денна теплова мапа активності та 6-місячна фінансова динаміка.'
                 : 'Flexible habit adherence trends, 35-day activity map, and 6-month finance trajectory.'}
@@ -427,33 +461,33 @@ export function Analytics() {
               activateEvolutionModule('advanced_analytics');
               toast.success(isUk ? 'Розширену аналітику активовано' : 'Advanced analytics enabled');
             }}
-            className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-2 text-xs font-medium shrink-0"
+            className="rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground px-3.5 py-2 text-xs font-medium shrink-0"
           >
             {isUk ? 'Активувати достроково' : 'Activate early'}
           </button>
         </section>
       ) : (
         <section className="space-y-4">
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+          <h2 className="text-sm font-semibold text-foreground">
             {isUk ? 'Тенденції та регулярність' : 'Trends & consistency'}
           </h2>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {/* Habit Consistency */}
             {habitsEnabled && (
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-3">
+              <div className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-3">
                 <div className="flex items-center justify-between">
-                  <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <p className="text-sm font-semibold text-foreground">
                     {isUk ? 'Ритм звичок (7 днів)' : 'Habit consistency (7d)'}
                   </p>
-                  <span className="text-xs font-semibold text-blue-600 dark:text-blue-400 tabular-nums">
+                  <span className="text-xs font-semibold text-primary-ink tabular-nums">
                     {habitSummary.overallRate7d}% ({habitSummary.deltaPercent >= 0 ? '+' : ''}
                     {habitSummary.deltaPercent}%)
                   </span>
                 </div>
 
                 {habitSummary.perHabit.length === 0 ? (
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-muted-foreground">
                     {isUk ? 'Звичок поки немає' : 'No habits tracked yet'}
                   </p>
                 ) : (
@@ -464,11 +498,11 @@ export function Analytics() {
                           <span className="text-slate-700 dark:text-slate-200 truncate">
                             {h.icon} {h.name}
                           </span>
-                          <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+                          <span className="text-muted-foreground tabular-nums">
                             {h.rate7d}%
                           </span>
                         </div>
-                        <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                        <div className="h-1.5 rounded-full bg-muted overflow-hidden">
                           <div
                             className="h-full rounded-full bg-emerald-600"
                             style={{ width: `${h.rate7d}%` }}
@@ -482,26 +516,26 @@ export function Analytics() {
             )}
 
             {/* 35-day Activity Heatmap */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-3">
-              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            <div className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-3">
+              <p className="text-sm font-semibold text-foreground">
                 {isUk ? 'Активність за останні 5 тижнів' : '5-week execution cadence'}
               </p>
               <div className="grid grid-cols-7 gap-1.5">
                 {activityHeatmap.map(cell => {
                   const tone =
                     cell.value === 0
-                      ? 'bg-slate-100 dark:bg-slate-800'
+                      ? 'bg-muted'
                       : cell.value === 1
-                      ? 'bg-blue-200 dark:bg-blue-900/60'
+                      ? 'bg-primary/25'
                       : cell.value === 2
-                      ? 'bg-blue-400 dark:bg-blue-700'
-                      : 'bg-blue-600 dark:bg-blue-500';
+                      ? 'bg-primary/60'
+                      : 'bg-primary';
                   return (
                     <div
                       key={cell.date}
                       title={`${cell.date}: ${cell.doneCount}`}
                       className={`h-7 rounded-md ${tone} flex items-center justify-center text-[10px] font-medium tabular-nums ${
-                        cell.value >= 2 ? 'text-white' : 'text-slate-500 dark:text-slate-400'
+                        cell.value >= 2 ? 'text-primary-foreground' : 'text-muted-foreground'
                       }`}
                     >
                       {cell.doneCount > 0 ? cell.doneCount : ''}
@@ -514,19 +548,19 @@ export function Analytics() {
 
           {/* 6-month Personal Finance Chart */}
           {financeEnabled && (
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-3">
-              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            <div className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-3">
+              <p className="text-sm font-semibold text-foreground">
                 {isUk ? 'Особисті фінанси за 6 місяців (UAH)' : 'Personal finance 6-month trend (UAH)'}
               </p>
               <div className="h-56 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <AreaChart data={personalChartData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
-                    <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                    <CartesianGrid strokeDasharray="3 3" stroke={themeTokens.chartGrid} vertical={false} />
+                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: themeTokens.mutedForeground }} axisLine={false} tickLine={false} />
+                    <YAxis tick={{ fontSize: 11, fill: themeTokens.mutedForeground }} axisLine={false} tickLine={false} />
                     <Tooltip />
-                    <Area type="monotone" dataKey="income" name={isUk ? 'Дохід' : 'Income'} stroke="#059669" fill="#10b98122" />
-                    <Area type="monotone" dataKey="expenses" name={isUk ? 'Витрати' : 'Expenses'} stroke="#2563eb" fill="#2563eb22" />
+                    <Area type="monotone" dataKey="income" name={isUk ? 'Дохід' : 'Income'} stroke={themeTokens.chartSecondary} fill={`${themeTokens.chartSecondary}30`} />
+                    <Area type="monotone" dataKey="expenses" name={isUk ? 'Витрати' : 'Expenses'} stroke={themeTokens.chartPrimary} fill={`${themeTokens.chartPrimary}30`} />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>
@@ -537,12 +571,12 @@ export function Analytics() {
 
       {/* TIER 3: Life Architecture & Cross-Area AI Audit (Level 5 or Early Activation) */}
       {!lifeArchEnabled ? (
-        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-wrap items-center justify-between gap-3">
+        <section className="rounded-xl border border-border bg-card p-5 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            <p className="text-sm font-semibold text-foreground">
               {isUk ? 'Архітектура життя та системний ШІ-аудит (Рівень 5)' : 'Life Architecture & Cross-Area AI (Level 5)'}
             </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-xs text-muted-foreground mt-0.5">
               {isUk
                 ? 'Баланс сфер життя, ресурсна вартість цілей та глибокий ШІ-аудит із цитуванням ваших нотаток.'
                 : 'Life area balance, goal resource flow, and deep AI review citing your knowledge base.'}
@@ -554,7 +588,7 @@ export function Analytics() {
               activateEvolutionModule('life_architecture');
               toast.success(isUk ? 'Архітектуру життя активовано' : 'Life architecture enabled');
             }}
-            className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-2 text-xs font-medium shrink-0"
+            className="rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground px-3.5 py-2 text-xs font-medium shrink-0"
           >
             {isUk ? 'Активувати достроково' : 'Activate early'}
           </button>
@@ -562,10 +596,10 @@ export function Analytics() {
       ) : (
         <section className="space-y-5">
           {/* Life Areas Balance */}
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4">
+          <div className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-4">
             <div className="flex items-center gap-2">
-              <Layers className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <Layers className="h-4 w-4 text-primary-ink" />
+              <h2 className="text-sm font-semibold text-foreground">
                 {isUk ? 'Баланс сфер життя' : 'Life areas balance'}
               </h2>
             </div>
@@ -574,17 +608,17 @@ export function Analytics() {
               {lifeAreaBalance.map(({ area, goalsCount, tasksCount, notesCount, avgProgress }) => (
                 <div
                   key={area.id}
-                  className="rounded-xl border border-slate-100 dark:border-slate-800 p-3.5 space-y-1.5"
+                  className="rounded-xl border border-border p-3.5 space-y-1.5"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                    <p className="text-xs font-semibold text-foreground truncate">
                       {area.name}
                     </p>
-                    <span className="text-xs font-semibold text-blue-600 dark:text-blue-400 tabular-nums">
+                    <span className="text-xs font-semibold text-primary-ink tabular-nums">
                       {avgProgress}%
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                  <p className="text-[11px] text-muted-foreground tabular-nums">
                     {goalsCount} {isUk ? 'ціл.' : 'goals'} · {tasksCount} {isUk ? 'зад.' : 'tasks'} · {notesCount} {isUk ? 'нот.' : 'notes'}
                   </p>
                 </div>
@@ -594,16 +628,16 @@ export function Analytics() {
 
           {/* Goal Resource Flow */}
           {goalsEnabled && goalFlowMetrics.length > 0 && (
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-3">
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <Compass className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+            <div className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-3">
+              <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                <Compass className="h-4 w-4 text-primary-ink" />
                 <span>{isUk ? 'Час і ресурси на цілі' : 'Time & resource flow per goal'}</span>
               </h2>
-              <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+              <div className="divide-y divide-border text-xs">
                 {goalFlowMetrics.map(item => (
                   <div key={item.goal.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
                     <span className="font-medium text-slate-800 dark:text-slate-200">{item.goal.title}</span>
-                    <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+                    <span className="text-muted-foreground tabular-nums">
                       {item.progressPct}% · {item.focusHours} {isUk ? 'год фокусу' : 'h focus'}
                       {financeEnabled && item.netMoneyUah !== 0
                         ? ` · ${formatMoney(item.netMoneyUah, 'UAH', language)}`
@@ -616,14 +650,14 @@ export function Analytics() {
           )}
 
           {/* Cross-Area AI Audit */}
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+          <div className="rounded-xl border border-border bg-card p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-primary-ink" />
                   <span>{isUk ? 'Системний ШІ-огляд NEXOS' : 'NEXOS Cross-Area AI Review'}</span>
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                <p className="text-xs text-muted-foreground mt-0.5">
                   {isUk
                     ? 'Аналізує лише дозволені вами в Приватності розділи та формує спокійні міжроздільні висновки.'
                     : 'Reads only categories enabled in AI Privacy and produces cross-area insights.'}
@@ -634,7 +668,7 @@ export function Analytics() {
                 type="button"
                 disabled={aiLoading}
                 onClick={() => void handleRunAiAudit()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-4 py-2 text-xs font-medium"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-primary hover:bg-primary-hover disabled:opacity-50 text-primary-foreground px-4 py-2 text-xs font-medium"
               >
                 {aiLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
                 <span>{aiLoading ? (isUk ? 'Аналізуємо...' : 'Analyzing...') : (isUk ? 'Сформувати огляд' : 'Run review')}</span>
@@ -647,7 +681,7 @@ export function Analytics() {
             />
 
             {aiAudit && (
-              <div className="space-y-4 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div className="space-y-4 pt-2 border-t border-border">
                 <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
                   {aiAudit.executiveSummary}
                 </p>
@@ -679,7 +713,7 @@ export function Analytics() {
                             if (cn.id) navigate(`/notes?note=${cn.id}`);
                             else navigate('/notes');
                           }}
-                          className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                          className="inline-flex items-center gap-1 text-xs font-medium text-primary-ink hover:underline"
                         >
                           <FileText className="h-3.5 w-3.5" />
                           <span>{cn.title}</span>

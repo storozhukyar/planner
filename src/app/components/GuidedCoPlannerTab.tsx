@@ -461,17 +461,17 @@ export function GuidedCoPlannerTab({
   return (
     <div className="space-y-4">
       {/* Step indicator */}
-      <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
         <div className="flex items-center gap-2">
-          <span className={step === 'idea' ? 'font-semibold text-blue-600 dark:text-blue-400' : ''}>
+          <span className={step === 'idea' ? 'font-semibold text-primary-ink' : ''}>
             1. {isUk ? 'Запит' : 'Intent'}
           </span>
           <span>·</span>
-          <span className={step === 'questions' ? 'font-semibold text-blue-600 dark:text-blue-400' : ''}>
+          <span className={step === 'questions' ? 'font-semibold text-primary-ink' : ''}>
             2. {isUk ? 'Навідні питання' : 'Clarifying Q&A'}
           </span>
           <span>·</span>
-          <span className={step === 'vision' ? 'font-semibold text-blue-600 dark:text-blue-400' : ''}>
+          <span className={step === 'vision' ? 'font-semibold text-primary-ink' : ''}>
             3. {isUk ? 'Бачення і правки' : 'Vision & edits'}
           </span>
         </div>
@@ -498,12 +498,12 @@ export function GuidedCoPlannerTab({
                 onClick={() => setFocusArea(opt.id)}
                 className={`rounded-xl border px-3 py-2 text-left transition-colors ${
                   focusArea === opt.id
-                    ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300'
-                    : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50 text-slate-700 dark:text-slate-300'
+                    ? 'border-blue-500 bg-accent/80 text-accent-foreground'
+                    : 'border-border hover:bg-slate-50 dark:hover:bg-slate-800/50 text-slate-700 dark:text-slate-300'
                 }`}
               >
                 <p className="text-xs font-semibold truncate">{opt.label}</p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">{opt.hint}</p>
+                <p className="text-[11px] text-muted-foreground truncate mt-0.5">{opt.hint}</p>
               </button>
             ))}
           </div>
@@ -517,7 +517,7 @@ export function GuidedCoPlannerTab({
                 ? 'Опишіть, що хочете додати або спланувати (наприклад: «Хочу запустити пет-проєкт за 2 місяці», «Потрібен план фінансового резерву на 100 000 грн», або «Розплануй мій тиждень із навчанням»)...'
                 : 'Describe what you want to plan or add (goal, tasks, schedule, habit, or financial targets)...'
             }
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+            className="w-full rounded-xl border border-border bg-card p-3 text-sm text-foreground placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-ring/30"
           />
 
           <AiErrorCallout
@@ -530,7 +530,7 @@ export function GuidedCoPlannerTab({
               type="button"
               disabled={loading || !initialIdea.trim()}
               onClick={() => void handleStartQuestions(false)}
-              className="flex-1 min-w-[200px] inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white py-2.5 px-4 text-sm font-medium"
+              className="flex-1 min-w-[200px] inline-flex items-center justify-center gap-2 rounded-xl bg-primary hover:bg-primary-hover disabled:opacity-50 text-primary-foreground py-2.5 px-4 text-sm font-medium"
             >
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <MessageCircleQuestion className="h-4 w-4" />}
               <span>
@@ -543,7 +543,7 @@ export function GuidedCoPlannerTab({
               type="button"
               disabled={loading || !initialIdea.trim()}
               onClick={() => void handleStartQuestions(true)}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 py-2.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+              className="rounded-xl border border-border px-3.5 py-2.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
             >
               {isUk ? 'Одразу бачення' : 'Skip to vision'}
             </button>
@@ -555,7 +555,7 @@ export function GuidedCoPlannerTab({
       {step === 'questions' && (
         <div className="space-y-4">
           {assistantMessage && (
-            <p className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-3 text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+            <p className="rounded-xl border border-border bg-muted/50 p-3 text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
               {assistantMessage}
             </p>
           )}
@@ -564,14 +564,14 @@ export function GuidedCoPlannerTab({
             {questions.map((q, qIdx) => (
               <div
                 key={q.id || qIdx}
-                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 space-y-2.5"
+                className="rounded-xl border border-border bg-card p-3.5 space-y-2.5"
               >
                 <div>
-                  <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                  <p className="text-sm font-medium text-foreground">
                     {qIdx + 1}. {q.question}
                   </p>
                   {q.hint && (
-                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{q.hint}</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">{q.hint}</p>
                   )}
                 </div>
 
@@ -586,8 +586,8 @@ export function GuidedCoPlannerTab({
                           onClick={() => toggleOptionForQuestion(q.id, opt)}
                           className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
                             active
-                              ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300'
-                              : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                              ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/40 text-accent-foreground'
+                              : 'border-border text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                           }`}
                         >
                           {opt}
@@ -602,7 +602,7 @@ export function GuidedCoPlannerTab({
                   value={answersById[q.id] || ''}
                   onChange={e => setAnswersById(prev => ({ ...prev, [q.id]: e.target.value }))}
                   placeholder={isUk ? 'Або напишіть власну відповідь...' : 'Or type your own answer...'}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/50 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  className="w-full rounded-lg border border-border bg-slate-50 dark:bg-slate-950/50 px-3 py-2 text-xs text-foreground placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-ring"
                 />
               </div>
             ))}
@@ -617,7 +617,7 @@ export function GuidedCoPlannerTab({
             type="button"
             disabled={loading}
             onClick={() => void handleSubmitAnswers()}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white py-2.5 text-sm font-medium"
+            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-primary hover:bg-primary-hover disabled:opacity-50 text-primary-foreground py-2.5 text-sm font-medium"
           >
             {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
             <span>
@@ -639,15 +639,15 @@ export function GuidedCoPlannerTab({
           )}
 
           {/* Editable Vision Summary */}
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-3 space-y-1.5">
-            <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <div className="rounded-xl border border-border bg-muted/50 p-3 space-y-1.5">
+            <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
               {isUk ? 'Бачення плану (можна редагувати)' : 'Proposed vision (editable)'}
             </label>
             <textarea
               rows={2}
               value={visionSummary}
               onChange={e => setVisionSummary(e.target.value)}
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs leading-relaxed text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="w-full rounded-lg border border-border bg-card p-2.5 text-xs leading-relaxed text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-ring"
             />
           </div>
 
@@ -655,25 +655,25 @@ export function GuidedCoPlannerTab({
           <div className="space-y-3 max-h-[38vh] overflow-y-auto pr-1 text-xs">
             {/* Goals */}
             {draft.goals.map((gl, idx) => (
-              <div key={`g-${idx}`} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2">
+              <div key={`g-${idx}`} className="rounded-xl border border-border p-3 space-y-2">
                 <div className="flex items-center gap-2">
                   <input
                     type="checkbox"
                     checked={Boolean(checkedKeys[`goal-${idx}`])}
                     onChange={e => setCheckedKeys(p => ({ ...p, [`goal-${idx}`]: e.target.checked }))}
-                    className="rounded text-blue-600"
+                    className="rounded text-primary-ink"
                   />
-                  <Target className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                  <Target className="h-3.5 w-3.5 text-primary-ink shrink-0" />
                   <input
                     value={gl.title}
                     onChange={e => patchGoal(idx, { title: e.target.value })}
-                    className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-medium text-slate-900 dark:text-slate-100"
+                    className="flex-1 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-medium text-foreground"
                   />
                   <input
                     type="date"
                     value={gl.deadline || ''}
                     onChange={e => patchGoal(idx, { deadline: e.target.value })}
-                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                    className="rounded-lg border border-border bg-card px-2 py-1 text-xs font-mono"
                   />
                 </div>
                 {gl.steps.length > 0 && (
@@ -705,26 +705,26 @@ export function GuidedCoPlannerTab({
 
             {/* Tasks */}
             {draft.tasks.map((tk, idx) => (
-              <div key={`t-${idx}`} className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5 space-y-2">
+              <div key={`t-${idx}`} className="rounded-xl border border-border p-2.5 space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <input
                     type="checkbox"
                     checked={Boolean(checkedKeys[`task-${idx}`])}
                     onChange={e => setCheckedKeys(p => ({ ...p, [`task-${idx}`]: e.target.checked }))}
-                    className="rounded text-blue-600"
+                    className="rounded text-primary-ink"
                   />
                   <CheckSquare className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
                   <input
                     value={tk.title}
                     onChange={e => patchTask(idx, { title: e.target.value })}
-                    className="flex-1 min-w-[160px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-medium"
+                    className="flex-1 min-w-[160px] rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-medium"
                   />
                   <input
                     type="date"
                     value={tk.date || ''}
                     onChange={e => patchTask(idx, { date: e.target.value })}
                     title={isUk ? 'Порожньо = Вхідні (Inbox)' : 'Empty = Inbox'}
-                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                    className="rounded-lg border border-border bg-card px-2 py-1 text-xs font-mono"
                   />
                   {tk.date && (
                     <button
@@ -742,12 +742,12 @@ export function GuidedCoPlannerTab({
                     step={5}
                     value={tk.duration || 30}
                     onChange={e => patchTask(idx, { duration: Math.max(15, Number(e.target.value) || 30) })}
-                    className="w-16 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono tabular-nums"
+                    className="w-16 rounded-lg border border-border bg-card px-2 py-1 text-xs font-mono tabular-nums"
                   />
                   <select
                     value={tk.priority}
                     onChange={e => patchTask(idx, { priority: e.target.value as CoPlanDraftTask['priority'] })}
-                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs"
+                    className="rounded-lg border border-border bg-card px-2 py-1 text-xs"
                   >
                     <option value="High">High</option>
                     <option value="Medium">Medium</option>
@@ -759,53 +759,53 @@ export function GuidedCoPlannerTab({
 
             {/* Events / Plans */}
             {draft.events.map((ev, idx) => (
-              <div key={`e-${idx}`} className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5 flex flex-wrap items-center gap-2">
+              <div key={`e-${idx}`} className="rounded-xl border border-border p-2.5 flex flex-wrap items-center gap-2">
                 <input
                   type="checkbox"
                   checked={Boolean(checkedKeys[`event-${idx}`])}
                   onChange={e => setCheckedKeys(p => ({ ...p, [`event-${idx}`]: e.target.checked }))}
-                  className="rounded text-blue-600"
+                  className="rounded text-primary-ink"
                 />
-                <Calendar className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                <Calendar className="h-3.5 w-3.5 text-primary-ink shrink-0" />
                 <input
                   value={ev.title}
                   onChange={e => patchEvent(idx, { title: e.target.value })}
-                  className="flex-1 min-w-[150px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-medium"
+                  className="flex-1 min-w-[150px] rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-medium"
                 />
                 <input
                   type="date"
                   value={ev.date}
                   onChange={e => patchEvent(idx, { date: e.target.value })}
-                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                  className="rounded-lg border border-border bg-card px-2 py-1 text-xs font-mono"
                 />
                 <input
                   type="time"
                   value={ev.time}
                   onChange={e => patchEvent(idx, { time: e.target.value })}
-                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                  className="rounded-lg border border-border bg-card px-2 py-1 text-xs font-mono"
                 />
               </div>
             ))}
 
             {/* Habits */}
             {draft.habits.map((hb, idx) => (
-              <div key={`h-${idx}`} className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5 flex flex-wrap items-center gap-2">
+              <div key={`h-${idx}`} className="rounded-xl border border-border p-2.5 flex flex-wrap items-center gap-2">
                 <input
                   type="checkbox"
                   checked={Boolean(checkedKeys[`habit-${idx}`])}
                   onChange={e => setCheckedKeys(p => ({ ...p, [`habit-${idx}`]: e.target.checked }))}
-                  className="rounded text-blue-600"
+                  className="rounded text-primary-ink"
                 />
-                <Repeat2 className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                <Repeat2 className="h-3.5 w-3.5 text-primary-ink shrink-0" />
                 <input
                   value={hb.name}
                   onChange={e => patchHabit(idx, { name: e.target.value })}
-                  className="flex-1 min-w-[140px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-medium"
+                  className="flex-1 min-w-[140px] rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-medium"
                 />
                 <select
                   value={hb.scheduleType}
                   onChange={e => patchHabit(idx, { scheduleType: e.target.value as CoPlanDraftHabit['scheduleType'] })}
-                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs"
+                  className="rounded-lg border border-border bg-card px-2 py-1 text-xs"
                 >
                   <option value="daily">{isUk ? 'Щодня' : 'Daily'}</option>
                   <option value="weekly_target">{isUk ? 'N / тиждень' : 'N / week'}</option>
@@ -818,7 +818,7 @@ export function GuidedCoPlannerTab({
                     max={7}
                     value={hb.weeklyTarget || 3}
                     onChange={e => patchHabit(idx, { weeklyTarget: Math.max(1, Math.min(7, Number(e.target.value) || 3)) })}
-                    className="w-14 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono tabular-nums"
+                    className="w-14 rounded-lg border border-border bg-card px-2 py-1 text-xs font-mono tabular-nums"
                   />
                 )}
               </div>
@@ -826,19 +826,19 @@ export function GuidedCoPlannerTab({
 
             {/* Notes (Standalone or Linked) */}
             {draft.notes.map((nt, idx) => (
-              <div key={`n-${idx}`} className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5 space-y-2">
+              <div key={`n-${idx}`} className="rounded-xl border border-border p-2.5 space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <input
                     type="checkbox"
                     checked={Boolean(checkedKeys[`note-${idx}`])}
                     onChange={e => setCheckedKeys(p => ({ ...p, [`note-${idx}`]: e.target.checked }))}
-                    className="rounded text-blue-600"
+                    className="rounded text-primary-ink"
                   />
                   <FileText className="h-3.5 w-3.5 text-amber-600 shrink-0" />
                   <input
                     value={nt.title}
                     onChange={e => patchNote(idx, { title: e.target.value })}
-                    className="flex-1 min-w-[150px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-medium"
+                    className="flex-1 min-w-[150px] rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-medium"
                   />
                   <select
                     value={
@@ -865,7 +865,7 @@ export function GuidedCoPlannerTab({
                         linkToEventTitle: kind === 'event' ? titleVal : '',
                       });
                     }}
-                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] text-slate-600 dark:text-slate-300 max-w-[200px]"
+                    className="rounded-lg border border-border bg-card px-2 py-1 text-[11px] text-slate-600 dark:text-slate-300 max-w-[200px]"
                   >
                     <option value="">{isUk ? 'Окрема нотатка' : 'Standalone note'}</option>
                     {draft.goals.map((g, gi) => (
@@ -894,63 +894,63 @@ export function GuidedCoPlannerTab({
                   rows={2}
                   value={nt.content}
                   onChange={e => patchNote(idx, { content: e.target.value })}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/40 p-2 text-xs"
+                  className="w-full rounded-lg border border-border bg-slate-50 dark:bg-slate-950/40 p-2 text-xs"
                 />
               </div>
             ))}
 
             {/* Savings Goals */}
             {draft.savingsGoals.map((sg, idx) => (
-              <div key={`s-${idx}`} className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5 flex flex-wrap items-center gap-2">
+              <div key={`s-${idx}`} className="rounded-xl border border-border p-2.5 flex flex-wrap items-center gap-2">
                 <input
                   type="checkbox"
                   checked={Boolean(checkedKeys[`sav-${idx}`])}
                   onChange={e => setCheckedKeys(p => ({ ...p, [`sav-${idx}`]: e.target.checked }))}
-                  className="rounded text-blue-600"
+                  className="rounded text-primary-ink"
                 />
                 <Landmark className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
                 <input
                   value={sg.title}
                   onChange={e => patchSaving(idx, { title: e.target.value })}
-                  className="flex-1 min-w-[140px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-medium"
+                  className="flex-1 min-w-[140px] rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-medium"
                 />
                 <input
                   type="number"
                   min={0}
                   value={sg.target}
                   onChange={e => patchSaving(idx, { target: Math.max(0, Number(e.target.value) || 0) })}
-                  className="w-28 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono tabular-nums"
+                  className="w-28 rounded-lg border border-border bg-card px-2 py-1 text-xs font-mono tabular-nums"
                 />
                 <input
                   type="date"
                   value={sg.deadline || ''}
                   onChange={e => patchSaving(idx, { deadline: e.target.value })}
-                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                  className="rounded-lg border border-border bg-card px-2 py-1 text-xs font-mono"
                 />
               </div>
             ))}
 
             {/* Budget Limit Indicators */}
             {draft.budgetSuggestions.map((bs, idx) => (
-              <div key={`b-${idx}`} className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5 flex flex-wrap items-center gap-2">
+              <div key={`b-${idx}`} className="rounded-xl border border-border p-2.5 flex flex-wrap items-center gap-2">
                 <input
                   type="checkbox"
                   checked={Boolean(checkedKeys[`bud-${idx}`])}
                   onChange={e => setCheckedKeys(p => ({ ...p, [`bud-${idx}`]: e.target.checked }))}
-                  className="rounded text-blue-600"
+                  className="rounded text-primary-ink"
                 />
-                <Wallet className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                <Wallet className="h-3.5 w-3.5 text-primary-ink shrink-0" />
                 <input
                   value={bs.categoryName}
                   onChange={e => patchBudget(idx, { categoryName: e.target.value })}
-                  className="w-36 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-medium"
+                  className="w-36 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-medium"
                 />
                 <input
                   type="number"
                   min={0}
                   value={bs.recommendedLimit}
                   onChange={e => patchBudget(idx, { recommendedLimit: Math.max(0, Number(e.target.value) || 0) })}
-                  className="w-24 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono tabular-nums"
+                  className="w-24 rounded-lg border border-border bg-card px-2 py-1 text-xs font-mono tabular-nums"
                 />
                 <span className="flex-1 text-[11px] text-slate-500 truncate">{bs.reason}</span>
               </div>
@@ -976,15 +976,15 @@ export function GuidedCoPlannerTab({
               }));
               setCheckedKeys(p => ({ ...p, [`note-${nextIdx}`]: true }));
             }}
-            className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+            className="inline-flex items-center gap-1 text-xs font-medium text-primary-ink hover:underline"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>{isUk ? 'Додати нотатку до цього плану' : 'Add note to this plan'}</span>
           </button>
 
           {/* Refinement input to write back to AI */}
-          <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-            <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+          <div className="space-y-2 pt-2 border-t border-border">
+            <label className="block text-[11px] font-semibold text-muted-foreground">
               {isUk
                 ? 'Напишіть ШІ, що виправити або уточнити (усі ваші правки вище врахуються):'
                 : 'Write corrections to AI (your inline edits above are preserved):'}
@@ -1005,13 +1005,13 @@ export function GuidedCoPlannerTab({
                     ? 'Наприклад: «Зроби легший темп по 45 хв, перенеси на вівторок, бюджет 8000»...'
                     : 'E.g. Make pace lighter, move start to Tuesday, adjust budget limit...'
                 }
-                className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="flex-1 rounded-xl border border-border bg-card px-3 py-2 text-xs text-foreground placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-ring"
               />
               <button
                 type="button"
                 disabled={loading || !refinementText.trim()}
                 onClick={() => void handleRefineVision()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-border px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40"
               >
                 {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
                 <span>{isUk ? 'Уточнити' : 'Refine'}</span>

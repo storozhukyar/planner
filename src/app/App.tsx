@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { RouterProvider } from 'react-router';
 import { Toaster } from 'sonner';
 import { router } from './routes';
+import { AppErrorBoundary } from './components/RouteErrorFallback';
 import { AppProvider } from './context/AppContext';
 import { LanguageProvider } from './i18n/LanguageContext';
 import { AuthProvider, useAuth } from './auth/AuthContext';
@@ -29,7 +30,9 @@ function Authenticated({
       onSkipSplash={onSkipSplash}
       onSplashInteract={onSplashInteract}
     >
-      <RouterProvider router={router} />
+      <AppErrorBoundary>
+        <RouterProvider router={router} />
+      </AppErrorBoundary>
     </AppProvider>
   );
 }

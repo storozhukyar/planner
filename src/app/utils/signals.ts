@@ -254,18 +254,19 @@ export function computeAttentionSignals(params: {
         t.type === 'expense' &&
         !isInternalTransfer(t) &&
         (t.currency || 'UAH') === 'UAH' &&
-        (t.date || '').startsWith(monthPrefix)
+        (t.date || '').startsWith(monthPrefix) &&
+        getTransactionScope(t, financeAccounts) !== 'fop'
     );
     const exceeded = budgetCategories
-      .filter(cat => (cat.type || 'expense') === 'expense' && cat.limit > 0)
+      .filter(
+        cat =>
+          (cat.type || 'expense') === 'expense' &&
+          cat.limit > 0 &&
+          getBudgetCategoryScope(cat) !== 'fop'
+      )
       .map(cat => {
-        const catScope = getBudgetCategoryScope(cat);
         const spent = monthUahExpenses
-          .filter(
-            tx =>
-              tx.category === cat.name &&
-              (catScope === 'both' || getTransactionScope(tx, financeAccounts) === catScope)
-          )
+          .filter(tx => tx.category === cat.name)
           .reduce((sum, tx) => sum + tx.amount, 0);
         return { cat, spent, ratio: spent / cat.limit };
       })

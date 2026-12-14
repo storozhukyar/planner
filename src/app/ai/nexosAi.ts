@@ -20,16 +20,17 @@ import { getStoredLanguage, getTranslation } from '../i18n/translations';
 import { habitAnalytics, weeklyStats, monthlyStats } from '../utils/stats';
 import {
   buildGoalFlowMetrics,
-  calculateFopSummary,
   computeTotalCashUah,
   getAccountScope,
+  getBudgetCategoryScope,
   getSavingsGoalScope,
   getTransactionScope,
+  matchesGoalScope,
   type WorkspaceMode,
 } from '../utils/fop';
 import type { AiPrivacySettings, EvolutionStage } from '../utils/evolution';
 import { DEFAULT_AI_PRIVACY } from '../utils/evolution';
-import type { KnowledgeNote } from '../utils/notes';
+import type { KnowledgeNote, NoteCategory } from '../utils/notes';
 import type { AttentionSignal } from '../utils/signals';
 
 export class AIConfigError extends Error {
@@ -441,9 +442,20 @@ export function buildCompactSystemSummary(input: SystemSnapshotInput) {
   const prevMonthDate = subMonths(new Date(`${todayStr}T12:00:00`), 1);
   const prevMonthPrefix = `${prevMonthDate.getFullYear()}-${String(prevMonthDate.getMonth() + 1).padStart(2, '0')}`;
 
-  const uahOperating = aiPrivacy.allowFinance
-    ? transactions.filter(t => (t.currency || 'UAH') === 'UAH' && !isInternalTransfer(t))
+  const personalTransactions = aiPrivacy.allowFinance
+    ? transactions.filter(t => getTransactionScope(t, financeAccounts) === 'personal')
     : [];
+  const personalAccounts = aiPrivacy.allowFinance
+    ? financeAccounts.filter(a => getAccountScope(a) === 'personal')
+    : [];
+  const personalCategories = aiPrivacy.allowFinance
+    ? budgetCategories.filter(c => getBudgetCategoryScope(c) !== 'fop')
+    : [];
+  const personalSavingsGoals = aiPrivacy.allowFinance
+    ? savingsGoals.filter(g => getSavingsGoalScope(g) === 'personal')
+    : [];
+
+  const uahOperating = personalTransactions.filter(t => (t.currency || 'UAH') === 'UAH' && !isInternalTransfer(t));
   const monthTx = uahOperating.filter(t => t.date?.startsWith(currentMonthPrefix));
   const prevMonthTx = uahOperating.filter(t => t.date?.startsWith(prevMonthPrefix));
 
@@ -457,7 +469,7 @@ export function buildCompactSystemSummary(input: SystemSnapshotInput) {
   const foreignCurrencies = aiPrivacy.allowFinance
     ? (['USD', 'EUR', 'PLN', 'GBP'] as CurrencyCode[])
         .map(cur => {
-          const curOps = transactions.filter(t => (t.currency || 'UAH') === cur && !isInternalTransfer(t));
+          const curOps = personalTransactions.filter(t => (t.currency || 'UAH') === cur && !isInternalTransfer(t));
           const inc = curOps.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
           const exp = curOps.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
           return { currency: cur, income: inc, expenses: exp, net: inc - exp };
@@ -466,7 +478,7 @@ export function buildCompactSystemSummary(input: SystemSnapshotInput) {
     : [];
 
   const categoryBreakdown = aiPrivacy.allowFinance
-    ? budgetCategories.map(cat => {
+    ? personalCategories.map(cat => {
         const spentAll = uahOperating
           .filter(t => t.type === (cat.type || 'expense') && t.category === cat.name)
           .reduce((s, t) => s + t.amount, 0);
@@ -490,7 +502,7 @@ export function buildCompactSystemSummary(input: SystemSnapshotInput) {
 
   const safeTasks = aiPrivacy.allowTasks ? tasks : [];
   const safeHabits = aiPrivacy.allowHabits ? habits : [];
-  const safeGoals = aiPrivacy.allowGoals ? strategicGoals : [];
+  const safeGoals = aiPrivacy.allowGoals ? strategicGoals.filter(g => matchesGoalScope(g, 'personal')) : [];
 
   const overdueTasks = safeTasks.filter(t => !t.completed && t.deadline && t.deadline < todayStr);
   const completedTasks = safeTasks.filter(t => t.completed);
@@ -504,8 +516,8 @@ export function buildCompactSystemSummary(input: SystemSnapshotInput) {
     ? buildGoalFlowMetrics(
         safeGoals,
         safeTasks,
-        aiPrivacy.allowFinance ? transactions : [],
-        aiPrivacy.allowFinance ? savingsGoals : [],
+        aiPrivacy.allowFinance ? personalTransactions : [],
+        aiPrivacy.allowFinance ? personalSavingsGoals : [],
         userProfile.fopConfig
       ).map(item => ({
         goalTitle: item.goal.title,
@@ -522,22 +534,9 @@ export function buildCompactSystemSummary(input: SystemSnapshotInput) {
       }))
     : [];
 
-  const fopSummary =
-    aiPrivacy.allowFinance && userProfile.fopConfig?.enabled
-      ? calculateFopSummary(transactions, financeAccounts, userProfile.fopConfig, new Date(`${todayStr}T12:00:00`))
-      : null;
-
-  const personalUahOps = uahOperating.filter(t => getTransactionScope(t, financeAccounts) === 'personal');
-  const fopUahOps = uahOperating.filter(t => getTransactionScope(t, financeAccounts) === 'fop');
-  const personalMonthTx = personalUahOps.filter(t => t.date?.startsWith(currentMonthPrefix));
-  const fopMonthTx = fopUahOps.filter(t => t.date?.startsWith(currentMonthPrefix));
   const personalCashUah = aiPrivacy.allowFinance
-    ? computeTotalCashUah(transactions, financeAccounts, userProfile.fopConfig?.fxRates, 'personal')
+    ? computeTotalCashUah(personalTransactions, personalAccounts, userProfile.fopConfig?.fxRates, 'personal')
     : 0;
-  const fopCashUah =
-    aiPrivacy.allowFinance && userProfile.fopConfig?.enabled
-      ? computeTotalCashUah(transactions, financeAccounts, userProfile.fopConfig?.fxRates, 'fop')
-      : 0;
 
   return {
     todayStr,
@@ -620,30 +619,20 @@ export function buildCompactSystemSummary(input: SystemSnapshotInput) {
             monthExpenses,
             personalContour: {
               cashUah: personalCashUah,
-              monthIncomeUah: personalMonthTx.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0),
-              monthExpenseUah: personalMonthTx.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0),
+              monthIncomeUah: monthIncome,
+              monthExpenseUah: monthExpenses,
             },
-            ...(userProfile.fopConfig?.enabled
-              ? {
-                  fopContour: {
-                    cashUah: fopCashUah,
-                    monthIncomeUah: fopMonthTx.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0),
-                    monthExpenseUah: fopMonthTx.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0),
-                  },
-                }
-              : {}),
             foreignCurrencies,
-            accounts: financeAccounts.map(a => ({ name: a.name, kind: a.kind, currency: a.currency, scope: getAccountScope(a) })),
+            accounts: personalAccounts.map(a => ({ name: a.name, kind: a.kind, currency: a.currency, scope: 'personal' })),
             categories: categoryBreakdown,
-            savingsGoals: savingsGoals.map(g => ({
+            savingsGoals: personalSavingsGoals.map(g => ({
               title: g.title,
               kind: g.kind,
-              scope: getSavingsGoalScope(g),
+              scope: 'personal',
               current: g.current,
               target: g.target,
             })),
           },
-          fopSummary,
         }
       : {}),
     ...(aiPrivacy.allowGoals
@@ -814,7 +803,7 @@ export async function generateFinanceOptimization(params: {
   categories: { id: number; name: string; type: 'income' | 'expense'; limit: number; spent: number }[];
   savingsGoals: SavingsGoal[];
   accounts?: { name: string; kind: string; currency: string; balance: number }[];
-  fopSummary?: ReturnType<typeof calculateFopSummary> | null;
+  fopSummary?: null;
 }): Promise<FinanceOptimizationResult> {
   return postAiJson<FinanceOptimizationResult>('/api/ai/finance', { params });
 }
@@ -1178,6 +1167,62 @@ export async function runGuidedCoPlan(params: {
     currentDraft,
     conversationHistory,
     context,
+  });
+}
+
+// ─── 11. ШІ-документування та налаштування нотаток з диктування ─────────────
+
+export interface NoteStructureVariant {
+  id: string;
+  styleName: string;
+  description: string;
+  title: string;
+  category: NoteCategory;
+  content: string;
+  tags: string[];
+  checklist: string[];
+  suggestedGoalIds: number[];
+  suggestedTaskIds: number[];
+  suggestedEventIds: number[];
+}
+
+export interface NoteStructureResult {
+  cleanedTranscript: string;
+  setupRecommendation: string;
+  variants: NoteStructureVariant[];
+}
+
+export async function structureDictatedNote(params: {
+  rawText: string;
+  todayStr: string;
+  existingTags: string[];
+  existingGoals: StrategicGoal[];
+  existingTasks: Task[];
+  existingEvents: CalendarEvent[];
+  aiPrivacy?: AiPrivacySettings;
+}): Promise<NoteStructureResult> {
+  const privacy = params.aiPrivacy ?? DEFAULT_AI_PRIVACY;
+  return postAiJson<NoteStructureResult>('/api/ai/note-structure', {
+    rawText: params.rawText,
+    todayStr: params.todayStr,
+    existingTags: params.existingTags.slice(0, 30),
+    existingGoals: privacy.allowGoals
+      ? params.existingGoals
+          .filter(g => matchesGoalScope(g, 'personal') && g.status !== 'completed')
+          .slice(0, 20)
+          .map(g => ({ id: g.id, title: g.title }))
+      : [],
+    existingTasks: privacy.allowTasks
+      ? params.existingTasks
+          .filter(t => !t.completed)
+          .slice(0, 30)
+          .map(t => ({ id: t.id, title: t.title, date: t.date }))
+      : [],
+    existingEvents: privacy.allowCalendar
+      ? params.existingEvents
+          .slice(0, 25)
+          .map(e => ({ id: e.id, title: e.title, date: e.date }))
+      : [],
   });
 }
 

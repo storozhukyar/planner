@@ -1,30 +1,41 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { format } from 'date-fns';
 import {
   Archive,
   ArchiveRestore,
   ArrowLeft,
-  Calendar,
-  Check,
   CheckSquare,
   ExternalLink,
   FileText,
-  Link2,
+  Mic,
+  MicOff,
   Plus,
   Search,
   Sparkles,
   Square,
   Star,
-  Target,
   Trash2,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { DictateNoteModal, type StructuredNoteApplyPayload } from '../components/DictateNoteModal';
 import { EvolutionHint } from '../components/EvolutionHint';
 import { Modal } from '../components/Modal';
+import {
+  NoteFormattingToolbar,
+  type NoteEditorViewMode,
+} from '../components/NoteFormattingToolbar';
+import { NoteLinksSection } from '../components/NoteLinksSection';
+import { RichNotePreview } from '../components/RichNotePreview';
 import { useAppContext, type DayNote } from '../context/AppContext';
 import { useLanguage } from '../i18n/LanguageContext';
+import {
+  applyInlineFormat,
+  continueListOnEnter,
+  stripMarkdownPreview,
+  toggleChecklistLineAt,
+} from '../utils/markdown';
 import {
   NOTE_CATEGORIES,
   emptyNoteLinks,
@@ -32,8 +43,9 @@ import {
   type NoteCategory,
   type NoteChecklistItem,
   type NoteExternalLink,
+  type NoteLinks,
 } from '../utils/notes';
-import { isModuleEnabled } from '../utils/evolution';
+import { useVoiceDictation } from '../utils/speechDictation';
 
 const CATEGORY_LABELS_UK: Record<NoteCategory, string> = {
   quick: 'Швидка думка',
@@ -67,13 +79,8 @@ export function Notes() {
     addDayNote,
     updateDayNote,
     removeDayNote,
-    tasks,
-    strategicGoals,
-    calendarEvents,
-    evolution,
   } = useAppContext();
   const { language, dateLocale, t } = useLanguage();
-  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const isUk = language === 'uk';
 
@@ -89,13 +96,17 @@ export function Notes() {
   const [mobileShowEditor, setMobileShowEditor] = useState(false);
 
   // Editor states
+  const contentTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const dayTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const newDayTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const [editorViewMode, setEditorViewMode] = useState<NoteEditorViewMode>('edit');
+  const [dayEditorViewMode, setDayEditorViewMode] = useState<NoteEditorViewMode>('edit');
+  const [newDayViewMode, setNewDayViewMode] = useState<NoteEditorViewMode>('edit');
+
   const [tagInput, setTagInput] = useState('');
   const [checklistInput, setChecklistInput] = useState('');
   const [linkLabelInput, setLinkLabelInput] = useState('');
   const [linkUrlInput, setLinkUrlInput] = useState('');
-  const [showLinkPicker, setShowLinkPicker] = useState(false);
-  const [linkPickerTab, setLinkPickerTab] = useState<'goals' | 'steps' | 'tasks' | 'events'>('goals');
-  const [linkPickerSearch, setLinkPickerSearch] = useState('');
   const [confirmDeleteNote, setConfirmDeleteNote] = useState<KnowledgeNote | null>(null);
 
   // Daily summary new/edit modal
@@ -103,9 +114,15 @@ export function Notes() {
   const [newDayTitle, setNewDayTitle] = useState('');
   const [newDayContent, setNewDayContent] = useState('');
   const [newDayDate, setNewDayDate] = useState(() => format(new Date(), 'yyyy-MM-dd'));
+  const [newDayLinks, setNewDayLinks] = useState<NoteLinks>(() => emptyNoteLinks());
+
+  // Voice dictation + AI documentation modal
+  const [dictateModalOpen, setDictateModalOpen] = useState(false);
+  const [dictateModalMode, setDictateModalMode] = useState<'create' | 'apply'>('create');
+  const [dictateAutoStart, setDictateAutoStart] = useState(false);
+  const [dictateSeedText, setDictateSeedText] = useState('');
 
   const categoryLabels = isUk ? CATEGORY_LABELS_UK : CATEGORY_LABELS_EN;
-  const goalsEnabled = isModuleEnabled(evolution, 'goals');
 
   // Deep link ?note=<id>
   useEffect(() => {
@@ -184,20 +201,6 @@ export function Notes() {
     [dayNotes, selectedDayNoteId, filteredDayNotes]
   );
 
-  // Flattened goal steps for linking
-  const allGoalSteps = useMemo(
-    () =>
-      strategicGoals.flatMap(g =>
-        g.steps.map(s => ({
-          id: s.id,
-          title: s.title,
-          goalTitle: g.title,
-          goalId: g.id,
-        }))
-      ),
-    [strategicGoals]
-  );
-
   const handleCreateNote = () => {
     const created = addNote({
       title: isUk ? 'Нова нотатка' : 'Untitled note',
@@ -222,6 +225,102 @@ export function Notes() {
       ...updates,
       updatedAt: new Date().toISOString(),
     });
+  };
+
+  const editorDictation = useVoiceDictation({
+    language,
+    onFinalChunk: chunk => {
+      if (!selectedNote) return;
+      const prev = selectedNote.content || '';
+      const sep = prev.trim() ? (prev.endsWith('\n') ? '' : ' ') : '';
+      patchSelectedNote({ content: `${prev}${sep}${chunk}` });
+    },
+    onError: code => {
+      if (code === 'unsupported') {
+        toast.error(isUk ? 'Диктування не підтримується у цьому браузері' : 'Speech recognition unsupported');
+      } else if (code === 'not-allowed' || code === 'service-not-allowed') {
+        toast.error(isUk ? 'Доступ до мікрофона заборонено' : 'Microphone permission denied');
+      }
+    },
+  });
+
+  const dayNoteDictation = useVoiceDictation({
+    language,
+    onFinalChunk: chunk => {
+      setNewDayContent(prev => (prev.trim() ? `${prev.trim()} ${chunk}` : chunk));
+    },
+    onError: code => {
+      if (code === 'unsupported') {
+        toast.error(isUk ? 'Диктування не підтримується у цьому браузері' : 'Speech recognition unsupported');
+      } else if (code === 'not-allowed' || code === 'service-not-allowed') {
+        toast.error(isUk ? 'Доступ до мікрофона заборонено' : 'Microphone permission denied');
+      }
+    },
+  });
+
+  const openDictateCreateModal = (autoStart = true) => {
+    editorDictation.stop();
+    setDictateModalMode('create');
+    setDictateSeedText('');
+    setDictateAutoStart(autoStart);
+    setDictateModalOpen(true);
+  };
+
+  const openStructureCurrentNoteModal = (autoStart = false) => {
+    if (!selectedNote) return;
+    editorDictation.stop();
+    setDictateModalMode('apply');
+    setDictateSeedText(
+      [selectedNote.title && selectedNote.title !== (isUk ? 'Нова нотатка' : 'Untitled note') ? selectedNote.title : '', selectedNote.content]
+        .filter(Boolean)
+        .join('\n\n')
+    );
+    setDictateAutoStart(autoStart);
+    setDictateModalOpen(true);
+  };
+
+  const handleConfirmStructuredNote = (payload: StructuredNoteApplyPayload) => {
+    if (dictateModalMode === 'create') {
+      const created = addNote({
+        title: payload.title,
+        content: payload.content,
+        category: payload.category,
+        tags: payload.tags,
+        links: payload.links,
+        checklist: payload.checklist,
+        externalLinks: [],
+      });
+      setActiveTab('knowledge');
+      setFilterScope('active');
+      setSelectedNoteId(created.id);
+      setMobileShowEditor(true);
+      setSearchParams({ note: String(created.id) }, { replace: true });
+      toast.success(isUk ? 'Нотатку створено та структуровано' : 'Note created & structured');
+      return;
+    }
+
+    if (!selectedNote) return;
+    const mergedTags = Array.from(new Set([...selectedNote.tags, ...payload.tags]));
+    const existingChecklistTexts = new Set(selectedNote.checklist.map(c => c.text.toLowerCase()));
+    const mergedChecklist = [
+      ...selectedNote.checklist,
+      ...payload.checklist.filter(c => !existingChecklistTexts.has(c.text.toLowerCase())),
+    ];
+    const mergedLinks = {
+      goalIds: Array.from(new Set([...selectedNote.links.goalIds, ...payload.links.goalIds])),
+      stepIds: Array.from(new Set([...selectedNote.links.stepIds, ...payload.links.stepIds])),
+      taskIds: Array.from(new Set([...selectedNote.links.taskIds, ...payload.links.taskIds])),
+      eventIds: Array.from(new Set([...selectedNote.links.eventIds, ...payload.links.eventIds])),
+    };
+    patchSelectedNote({
+      title: payload.title,
+      category: payload.category,
+      content: payload.content,
+      tags: mergedTags,
+      checklist: mergedChecklist,
+      links: mergedLinks,
+    });
+    toast.success(isUk ? 'Варіант оформлення застосовано' : 'Documentation option applied');
   };
 
   const handleAddTag = () => {
@@ -291,22 +390,57 @@ export function Notes() {
     });
   };
 
-  const toggleEntityLink = (kind: 'goalIds' | 'stepIds' | 'taskIds' | 'eventIds', id: number) => {
-    if (!selectedNote) return;
-    const curr = selectedNote.links[kind];
-    const next = curr.includes(id) ? curr.filter(x => x !== id) : [...curr, id];
-    patchSelectedNote({
-      links: {
-        ...selectedNote.links,
-        [kind]: next,
-      },
-    });
+  const handleMarkdownKeyDown = (
+    e: KeyboardEvent<HTMLTextAreaElement>,
+    value: string,
+    onChange: (nextVal: string) => void,
+    textareaEl: HTMLTextAreaElement | null
+  ) => {
+    const start = textareaEl ? textareaEl.selectionStart : value.length;
+    const end = textareaEl ? textareaEl.selectionEnd : value.length;
+
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      const lower = e.key.toLowerCase();
+      if (lower === 'b') {
+        e.preventDefault();
+        const res = applyInlineFormat(value, start, end, '**', isUk ? 'жирний текст' : 'bold text');
+        onChange(res.nextText);
+        requestAnimationFrame(() => {
+          textareaEl?.focus();
+          textareaEl?.setSelectionRange(res.nextStart, res.nextEnd);
+        });
+        return;
+      }
+      if (lower === 'i') {
+        e.preventDefault();
+        const res = applyInlineFormat(value, start, end, '*', isUk ? 'курсив' : 'italic');
+        onChange(res.nextText);
+        requestAnimationFrame(() => {
+          textareaEl?.focus();
+          textareaEl?.setSelectionRange(res.nextStart, res.nextEnd);
+        });
+        return;
+      }
+    }
+
+    if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const res = continueListOnEnter(value, start, end);
+      if (res) {
+        e.preventDefault();
+        onChange(res.nextText);
+        requestAnimationFrame(() => {
+          textareaEl?.focus();
+          textareaEl?.setSelectionRange(res.nextStart, res.nextEnd);
+        });
+      }
+    }
   };
 
   const insertContentTemplate = (snippet: string) => {
     if (!selectedNote) return;
     const sep = selectedNote.content && !selectedNote.content.endsWith('\n') ? '\n\n' : '';
     patchSelectedNote({ content: `${selectedNote.content}${sep}${snippet}` });
+    if (editorViewMode === 'preview') setEditorViewMode('edit');
   };
 
   const handleConvertDayNoteToKnowledge = (dn: DayNote) => {
@@ -320,7 +454,7 @@ export function Notes() {
       ].join('\n'),
       category: 'reference',
       tags: ['daily-summary', dn.date],
-      links: emptyNoteLinks(),
+      links: dn.links || emptyNoteLinks(),
       checklist: [],
       externalLinks: [],
     });
@@ -333,15 +467,24 @@ export function Notes() {
 
   const handleCreateDayNote = () => {
     if (!newDayTitle.trim() && !newDayContent.trim()) return;
+    const hasLinks =
+      newDayLinks.goalIds.length +
+        newDayLinks.stepIds.length +
+        newDayLinks.taskIds.length +
+        newDayLinks.eventIds.length >
+      0;
     const created = addDayNote({
       date: newDayDate,
       title: newDayTitle.trim() || (isUk ? `Нотатка за ${newDayDate}` : `Note for ${newDayDate}`),
       content: newDayContent.trim(),
       source: 'manual',
+      ...(hasLinks ? { links: newDayLinks } : {}),
     });
     setShowNewDayNote(false);
     setNewDayTitle('');
     setNewDayContent('');
+    setNewDayLinks(emptyNoteLinks());
+    setNewDayViewMode('edit');
     setSelectedDayNoteId(created.id);
     setMobileShowEditor(true);
     toast.success(isUk ? 'Щоденну нотатку збережено' : 'Daily note saved');
@@ -350,15 +493,23 @@ export function Notes() {
   const countTotalLinks = (n: KnowledgeNote) =>
     n.links.goalIds.length + n.links.stepIds.length + n.links.taskIds.length + n.links.eventIds.length;
 
+  const countDayNoteLinks = (dn: DayNote) =>
+    dn.links
+      ? dn.links.goalIds.length +
+        dn.links.stepIds.length +
+        dn.links.taskIds.length +
+        dn.links.eventIds.length
+      : 0;
+
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
             {t('nav.notes')}
           </h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+          <p className="mt-1 text-sm text-muted-foreground">
             {isUk
               ? 'Структуровані нотатки, ідеї, чеклісти та зв’язки з задачами і цілями'
               : 'Structured notes, ideas, checklists, and links to tasks and goals'}
@@ -366,13 +517,13 @@ export function Notes() {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1">
+          <div className="inline-flex rounded-xl border border-border bg-card p-1">
             <button
               type="button"
               onClick={() => setActiveTab('knowledge')}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
                 activeTab === 'knowledge'
-                  ? 'bg-blue-600 text-white'
+                  ? 'bg-primary text-primary-foreground'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
               }`}
             >
@@ -383,7 +534,7 @@ export function Notes() {
               onClick={() => setActiveTab('daily')}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
                 activeTab === 'daily'
-                  ? 'bg-blue-600 text-white'
+                  ? 'bg-primary text-primary-foreground'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
               }`}
             >
@@ -393,11 +544,20 @@ export function Notes() {
 
           <button
             type="button"
+            onClick={() => openDictateCreateModal(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-primary/25 bg-accent/80 hover:bg-accent text-accent-foreground px-3.5 py-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors"
+          >
+            <Mic className="h-4 w-4" />
+            <span>{isUk ? 'Надиктувати з ШІ' : 'Dictate & AI'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => {
               if (activeTab === 'knowledge') handleCreateNote();
               else setShowNewDayNote(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground px-3.5 py-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors"
           >
             <Plus className="h-4 w-4" />
             <span>{isUk ? 'Нова нотатка' : 'New note'}</span>
@@ -432,12 +592,12 @@ export function Notes() {
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 placeholder={isUk ? 'Пошук по заголовках, тексту, тегах...' : 'Search titles, text, tags...'}
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 pl-9 pr-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                className="w-full rounded-xl border border-border bg-card pl-9 pr-3 py-2 text-sm text-foreground placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-ring/30"
               />
             </div>
 
             {/* Scope + Category + Tag controls */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-2.5">
+            <div className="rounded-xl border border-border bg-card p-3 space-y-2.5">
               <div className="flex items-center gap-1 text-xs">
                 {(['active', 'favorites', 'archived'] as const).map(scope => (
                   <button
@@ -463,7 +623,7 @@ export function Notes() {
                 <select
                   value={categoryFilter}
                   onChange={e => setCategoryFilter(e.target.value as NoteCategory | 'all')}
-                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200 focus:outline-none"
+                  className="rounded-lg border border-border bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200 focus:outline-none"
                 >
                   <option value="all">{isUk ? 'Всі категорії' : 'All categories'}</option>
                   {NOTE_CATEGORIES.map(cat => (
@@ -476,7 +636,7 @@ export function Notes() {
                 <select
                   value={tagFilter}
                   onChange={e => setTagFilter(e.target.value)}
-                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200 focus:outline-none"
+                  className="rounded-lg border border-border bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200 focus:outline-none"
                 >
                   <option value="all">{isUk ? 'Всі теги' : 'All tags'}</option>
                   {allTags.map(tg => (
@@ -490,7 +650,7 @@ export function Notes() {
               <select
                 value={linkFilter}
                 onChange={e => setLinkFilter(e.target.value as typeof linkFilter)}
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200 focus:outline-none"
+                className="w-full rounded-lg border border-border bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200 focus:outline-none"
               >
                 <option value="all">{isUk ? 'Тип зв’язку: Усі нотатки' : 'Link scope: All notes'}</option>
                 <option value="standalone">{isUk ? 'Лише окремі (самостійні)' : 'Standalone only'}</option>
@@ -502,14 +662,14 @@ export function Notes() {
             </div>
 
             {/* Notes List */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
+            <div className="rounded-xl border border-border bg-card divide-y divide-border overflow-hidden">
               {filteredNotes.length === 0 ? (
                 <div className="px-4 py-8 text-center">
                   <FileText className="h-7 w-7 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
                   <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
                     {isUk ? 'Нотаток поки немає' : 'No notes match this filter'}
                   </p>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  <p className="mt-1 text-xs text-muted-foreground">
                     {isUk
                       ? 'Створіть першу структуровану нотатку або ідею.'
                       : 'Create your first structured note or idea.'}
@@ -531,7 +691,7 @@ export function Notes() {
                       }}
                       className={`w-full text-left px-4 py-3 transition-colors ${
                         isActive
-                          ? 'bg-blue-50/70 dark:bg-blue-950/30'
+                          ? 'bg-accent/80'
                           : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
                       }`}
                     >
@@ -539,8 +699,8 @@ export function Notes() {
                         <p
                           className={`text-sm font-medium line-clamp-1 ${
                             isActive
-                              ? 'text-blue-700 dark:text-blue-300'
-                              : 'text-slate-900 dark:text-slate-100'
+                              ? 'text-accent-foreground'
+                              : 'text-foreground'
                           }`}
                         >
                           {note.title || (isUk ? 'Без назви' : 'Untitled')}
@@ -551,8 +711,8 @@ export function Notes() {
                       </div>
 
                       {note.content && (
-                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 line-clamp-2">
-                          {note.content}
+                        <p className="mt-1 text-xs text-muted-foreground line-clamp-2">
+                          {stripMarkdownPreview(note.content)}
                         </p>
                       )}
 
@@ -580,9 +740,9 @@ export function Notes() {
             }`}
           >
             {selectedNote ? (
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-5">
+              <div className="rounded-xl border border-border bg-card p-4 sm:p-6 space-y-5">
                 {/* Editor Top Bar */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
@@ -596,7 +756,7 @@ export function Notes() {
                     <select
                       value={selectedNote.category}
                       onChange={e => patchSelectedNote({ category: e.target.value as NoteCategory })}
-                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none"
+                      className="rounded-lg border border-border bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none"
                     >
                       {NOTE_CATEGORIES.map(cat => (
                         <option key={cat} value={cat}>
@@ -662,7 +822,7 @@ export function Notes() {
                   value={selectedNote.title}
                   onChange={e => patchSelectedNote({ title: e.target.value })}
                   placeholder={isUk ? 'Заголовок нотатки...' : 'Note title...'}
-                  className="w-full text-xl font-semibold text-slate-900 dark:text-slate-100 bg-transparent placeholder:text-slate-400 focus:outline-none"
+                  className="w-full text-xl font-semibold text-foreground bg-transparent placeholder:text-slate-400 focus:outline-none"
                 />
 
                 {/* Tags row */}
@@ -695,13 +855,45 @@ export function Notes() {
                         }
                       }}
                       placeholder={isUk ? '+ тег' : '+ tag'}
-                      className="w-24 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1 text-xs text-slate-700 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      className="w-24 rounded-lg border border-border bg-slate-50 dark:bg-slate-800 px-2 py-1 text-xs text-slate-700 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-ring"
                     />
                   </div>
                 </div>
 
-                {/* Quick Formatting Snippets */}
+                {/* Prominent Plans & Goals linking right under tags */}
+                <div className="rounded-xl border border-border bg-muted/30 p-3">
+                  <NoteLinksSection
+                    links={selectedNote.links}
+                    onChange={nextLinks => patchSelectedNote({ links: nextLinks })}
+                    compact
+                  />
+                </div>
+
+                {/* Quick Templates + Voice & AI Structuring */}
                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={editorDictation.toggle}
+                    disabled={!editorDictation.isSupported}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-medium transition-colors disabled:opacity-40 ${
+                      editorDictation.isRecording
+                        ? 'border-red-500 bg-red-600 text-white'
+                        : 'border-primary/25 bg-accent/80 text-accent-foreground hover:bg-accent'
+                    }`}
+                  >
+                    {editorDictation.isRecording ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+                    <span>{editorDictation.isRecording ? (isUk ? 'Стоп запис' : 'Stop') : (isUk ? 'Диктувати' : 'Dictate')}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => openStructureCurrentNoteModal(false)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-accent text-accent-foreground hover:bg-accent/80 px-2.5 py-1 font-medium transition-colors"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>{isUk ? 'ШІ-варіанти оформлення' : 'AI structure options'}</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={() =>
@@ -711,7 +903,7 @@ export function Notes() {
                           : '### Context\n\n### Options\n- \n\n### Decision\n'
                       )
                     }
-                    className="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                    className="rounded-lg border border-border px-2.5 py-1 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
                   >
                     {isUk ? '+ Шаблон рішення' : '+ Decision template'}
                   </button>
@@ -724,7 +916,7 @@ export function Notes() {
                           : '### Agenda\n- \n\n### Takeaways\n- '
                       )
                     }
-                    className="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                    className="rounded-lg border border-border px-2.5 py-1 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
                   >
                     {isUk ? '+ Нотатка зустрічі' : '+ Meeting notes'}
                   </button>
@@ -733,29 +925,83 @@ export function Notes() {
                     onClick={() =>
                       insertContentTemplate('| Колона 1 | Колона 2 |\n| --- | --- |\n| ... | ... |')
                     }
-                    className="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                    className="rounded-lg border border-border px-2.5 py-1 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
                   >
                     {isUk ? '+ Таблиця' : '+ Table'}
                   </button>
                 </div>
 
-                {/* Main Content */}
-                <textarea
-                  rows={10}
-                  value={selectedNote.content}
-                  onChange={e => patchSelectedNote({ content: e.target.value })}
-                  placeholder={
-                    isUk
-                      ? 'Записуйте ідеї, конспекти, рішення або робочі матеріали...'
-                      : 'Write ideas, briefs, decisions, or reference materials...'
-                  }
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 p-3.5 text-sm leading-relaxed text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 resize-y"
-                />
+                {editorDictation.interimText && (
+                  <div className="rounded-lg border border-primary/25 bg-accent/70 px-3 py-1.5 text-xs text-accent-foreground italic">
+                    🎙 {editorDictation.interimText}
+                  </div>
+                )}
+
+                {/* Formatting Toolbar + Main Content Editor / Split / Preview */}
+                <div className="space-y-2">
+                  <NoteFormattingToolbar
+                    textareaRef={contentTextareaRef}
+                    value={selectedNote.content}
+                    onChange={nextVal => patchSelectedNote({ content: nextVal })}
+                    viewMode={editorViewMode}
+                    onViewModeChange={setEditorViewMode}
+                    isUk={isUk}
+                  />
+
+                  <div
+                    className={
+                      editorViewMode === 'split'
+                        ? 'grid grid-cols-1 md:grid-cols-2 gap-3'
+                        : 'space-y-2'
+                    }
+                  >
+                    {editorViewMode !== 'preview' && (
+                      <textarea
+                        ref={contentTextareaRef}
+                        rows={11}
+                        value={selectedNote.content}
+                        onChange={e => patchSelectedNote({ content: e.target.value })}
+                        onKeyDown={e =>
+                          handleMarkdownKeyDown(
+                            e,
+                            selectedNote.content,
+                            nextVal => patchSelectedNote({ content: nextVal }),
+                            contentTextareaRef.current
+                          )
+                        }
+                        placeholder={
+                          isUk
+                            ? 'Записуйте, форматуйте або диктуйте ідеї, конспекти, рішення. Підтримуються заголовки, жирний (Ctrl+B), курсив (Ctrl+I), списки та чекбокси...'
+                            : 'Write, format, or dictate ideas, briefs, decisions. Supports headings, bold (Ctrl+B), italic (Ctrl+I), lists, and checkboxes...'
+                        }
+                        className="w-full rounded-xl border border-border bg-slate-50/50 dark:bg-slate-950/40 p-3.5 text-sm leading-relaxed text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-ring/30 resize-y"
+                      />
+                    )}
+
+                    {(editorViewMode === 'preview' || editorViewMode === 'split') && (
+                      <div className="rounded-xl border border-border bg-muted/30 p-3.5 min-h-[240px] max-h-[460px] overflow-y-auto">
+                        <RichNotePreview
+                          content={selectedNote.content}
+                          emptyText={
+                            isUk
+                              ? 'Попередній перегляд з’явиться, щойно ви почнете писати...'
+                              : 'Preview appears as you type...'
+                          }
+                          onToggleCheckboxLine={lineIdx =>
+                            patchSelectedNote({
+                              content: toggleChecklistLineAt(selectedNote.content, lineIdx),
+                            })
+                          }
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
 
                 {/* Interactive Checklist */}
-                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+                <div className="pt-2 border-t border-border space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                       <CheckSquare className="h-3.5 w-3.5" />
                       <span>{isUk ? 'Чекліст всередині нотатки' : 'Checklist'}</span>
                     </h3>
@@ -773,10 +1019,10 @@ export function Notes() {
                           <button
                             type="button"
                             onClick={() => handleToggleChecklistItem(item.id)}
-                            className="text-slate-500 hover:text-blue-600 dark:text-slate-400 shrink-0"
+                            className="text-slate-500 hover:text-primary-ink dark:text-slate-400 shrink-0"
                           >
                             {item.done ? (
-                              <CheckSquare className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                              <CheckSquare className="h-4 w-4 text-primary-ink" />
                             ) : (
                               <Square className="h-4 w-4" />
                             )}
@@ -814,12 +1060,12 @@ export function Notes() {
                         }
                       }}
                       placeholder={isUk ? 'Додати пункт чекліста...' : 'Add checklist item...'}
-                      className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      className="flex-1 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-ring"
                     />
                     <button
                       type="button"
                       onClick={handleAddChecklistItem}
-                      className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                      className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                     >
                       {isUk ? 'Додати' : 'Add'}
                     </button>
@@ -827,8 +1073,8 @@ export function Notes() {
                 </div>
 
                 {/* External Links */}
-                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                <div className="pt-2 border-t border-border space-y-2.5">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                     <ExternalLink className="h-3.5 w-3.5" />
                     <span>{isUk ? 'Зовнішні матеріали та посилання' : 'External references'}</span>
                   </h3>
@@ -838,13 +1084,13 @@ export function Notes() {
                       {selectedNote.externalLinks.map((lnk, idx) => (
                         <div
                           key={`${lnk.url}-${idx}`}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 px-3 py-1.5 text-xs"
+                          className="flex items-center justify-between gap-2 rounded-lg border border-border bg-slate-50/70 dark:bg-slate-800/40 px-3 py-1.5 text-xs"
                         >
                           <a
                             href={lnk.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 text-blue-600 dark:text-blue-400 hover:underline truncate"
+                            className="inline-flex items-center gap-1.5 text-primary-ink hover:underline truncate"
                           >
                             <ExternalLink className="h-3 w-3 shrink-0" />
                             <span className="truncate">{lnk.label}</span>
@@ -867,7 +1113,7 @@ export function Notes() {
                       value={linkLabelInput}
                       onChange={e => setLinkLabelInput(e.target.value)}
                       placeholder={isUk ? 'Назва (необов’язково)' : 'Label (optional)'}
-                      className="sm:col-span-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      className="sm:col-span-2 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-ring"
                     />
                     <input
                       type="url"
@@ -880,309 +1126,42 @@ export function Notes() {
                         }
                       }}
                       placeholder="https://..."
-                      className="sm:col-span-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      className="sm:col-span-2 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-ring"
                     />
                     <button
                       type="button"
                       onClick={handleAddExternalLink}
-                      className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                      className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                     >
                       {isUk ? 'Прикріпити' : 'Attach'}
                     </button>
                   </div>
                 </div>
-
-                {/* System Context Links (Goals, Steps, Tasks, Events) */}
-                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                      <Link2 className="h-3.5 w-3.5" />
-                      <span>{isUk ? 'Зв’язки в системі NEXOS' : 'Linked system items'}</span>
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={() => setShowLinkPicker(prev => !prev)}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      <span>{showLinkPicker ? (isUk ? 'Згорнути' : 'Close') : (isUk ? 'Прив’язати' : 'Link item')}</span>
-                    </button>
-                  </div>
-
-                  {/* Linked chips (interactive removal / click-through) */}
-                  {countTotalLinks(selectedNote) === 0 ? (
-                    <p className="text-xs text-slate-400 dark:text-slate-500">
-                      {isUk
-                        ? 'Це окрема (самостійна) нотатка. За потреби прив’яжіть її до цілі, плану/події або задачі.'
-                        : 'This is a standalone note. You can optionally link it to a goal, plan/event, or task.'}
-                    </p>
-                  ) : (
-                    <div className="space-y-1.5 text-xs">
-                      {selectedNote.links.goalIds.map(gId => {
-                        const g = strategicGoals.find(x => x.id === gId);
-                        if (!g) return null;
-                        return (
-                          <div key={`g-${gId}`} className="flex items-center justify-between gap-2 py-1">
-                            <button
-                              type="button"
-                              onClick={() => navigate('/strategy')}
-                              className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 truncate"
-                            >
-                              <Target className="h-3.5 w-3.5 text-blue-600 shrink-0" />
-                              <span className="truncate">{isUk ? 'Ціль' : 'Goal'}: {g.title}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => toggleEntityLink('goalIds', gId)}
-                              className="text-slate-400 hover:text-red-500 shrink-0"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        );
-                      })}
-
-                      {selectedNote.links.stepIds.map(sId => {
-                        const st = allGoalSteps.find(x => x.id === sId);
-                        if (!st) return null;
-                        return (
-                          <div key={`s-${sId}`} className="flex items-center justify-between gap-2 py-1">
-                            <button
-                              type="button"
-                              onClick={() => navigate('/strategy')}
-                              className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 truncate"
-                            >
-                              <Target className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                              <span className="truncate">{st.goalTitle} → {st.title}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => toggleEntityLink('stepIds', sId)}
-                              className="text-slate-400 hover:text-red-500 shrink-0"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        );
-                      })}
-
-                      {selectedNote.links.taskIds.map(tId => {
-                        const tk = tasks.find(x => x.id === tId);
-                        if (!tk) return null;
-                        return (
-                          <div key={`t-${tId}`} className="flex items-center justify-between gap-2 py-1">
-                            <button
-                              type="button"
-                              onClick={() => navigate(tk.date ? '/planner' : '/planner?tab=inbox')}
-                              className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 truncate"
-                            >
-                              <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                              <span className="truncate">
-                                {isUk ? 'Задача' : 'Task'}: {tk.title} {tk.date ? `(${tk.date})` : '(Inbox)'}
-                              </span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => toggleEntityLink('taskIds', tId)}
-                              className="text-slate-400 hover:text-red-500 shrink-0"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        );
-                      })}
-
-                      {selectedNote.links.eventIds.map(eId => {
-                        const ev = calendarEvents.find(x => x.id === eId);
-                        if (!ev) return null;
-                        return (
-                          <div key={`e-${eId}`} className="flex items-center justify-between gap-2 py-1">
-                            <button
-                              type="button"
-                              onClick={() => navigate('/planner')}
-                              className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 truncate"
-                            >
-                              <Calendar className="h-3.5 w-3.5 text-slate-500 shrink-0" />
-                              <span className="truncate">
-                                {isUk ? 'План / Подія' : 'Plan / Event'}: {ev.title} ({ev.date})
-                              </span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => toggleEntityLink('eventIds', eId)}
-                              className="text-slate-400 hover:text-red-500 shrink-0"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {/* Inline Link Picker */}
-                  {showLinkPicker && (
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-3 space-y-2.5">
-                      <div className="flex flex-wrap items-center gap-1 text-xs">
-                        {goalsEnabled && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => setLinkPickerTab('goals')}
-                              className={`px-2.5 py-1 rounded-lg font-medium ${
-                                linkPickerTab === 'goals'
-                                  ? 'bg-blue-600 text-white'
-                                  : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
-                              }`}
-                            >
-                              {isUk ? 'Цілі' : 'Goals'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setLinkPickerTab('steps')}
-                              className={`px-2.5 py-1 rounded-lg font-medium ${
-                                linkPickerTab === 'steps'
-                                  ? 'bg-blue-600 text-white'
-                                  : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
-                              }`}
-                            >
-                              {isUk ? 'Кроки цілей' : 'Steps'}
-                            </button>
-                          </>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setLinkPickerTab('tasks')}
-                          className={`px-2.5 py-1 rounded-lg font-medium ${
-                            linkPickerTab === 'tasks'
-                              ? 'bg-blue-600 text-white'
-                              : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
-                          }`}
-                        >
-                          {isUk ? 'Задачі' : 'Tasks'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setLinkPickerTab('events')}
-                          className={`px-2.5 py-1 rounded-lg font-medium ${
-                            linkPickerTab === 'events'
-                              ? 'bg-blue-600 text-white'
-                              : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
-                          }`}
-                        >
-                          {isUk ? 'Плани / Події' : 'Plans / Events'}
-                        </button>
-                      </div>
-
-                      <input
-                        type="text"
-                        value={linkPickerSearch}
-                        onChange={e => setLinkPickerSearch(e.target.value)}
-                        placeholder={isUk ? 'Фільтрувати список...' : 'Filter items...'}
-                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-100 focus:outline-none"
-                      />
-
-                      <div className="max-h-44 overflow-y-auto space-y-1">
-                        {linkPickerTab === 'goals' &&
-                          strategicGoals
-                            .filter(g => g.title.toLowerCase().includes(linkPickerSearch.trim().toLowerCase()))
-                            .map(g => {
-                              const linked = selectedNote.links.goalIds.includes(g.id);
-                              return (
-                                <button
-                                  key={g.id}
-                                  type="button"
-                                  onClick={() => toggleEntityLink('goalIds', g.id)}
-                                  className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs text-left hover:bg-white dark:hover:bg-slate-800"
-                                >
-                                  <span className="truncate text-slate-800 dark:text-slate-200">{g.title}</span>
-                                  {linked && <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" />}
-                                </button>
-                              );
-                            })}
-
-                        {linkPickerTab === 'steps' &&
-                          allGoalSteps
-                            .filter(st =>
-                              `${st.goalTitle} ${st.title}`.toLowerCase().includes(linkPickerSearch.trim().toLowerCase())
-                            )
-                            .map(st => {
-                              const linked = selectedNote.links.stepIds.includes(st.id);
-                              return (
-                                <button
-                                  key={st.id}
-                                  type="button"
-                                  onClick={() => toggleEntityLink('stepIds', st.id)}
-                                  className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs text-left hover:bg-white dark:hover:bg-slate-800"
-                                >
-                                  <span className="truncate text-slate-800 dark:text-slate-200">
-                                    {st.goalTitle} → {st.title}
-                                  </span>
-                                  {linked && <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" />}
-                                </button>
-                              );
-                            })}
-
-                        {linkPickerTab === 'tasks' &&
-                          tasks
-                            .filter(tk => tk.title.toLowerCase().includes(linkPickerSearch.trim().toLowerCase()))
-                            .slice(0, 30)
-                            .map(tk => {
-                              const linked = selectedNote.links.taskIds.includes(tk.id);
-                              return (
-                                <button
-                                  key={tk.id}
-                                  type="button"
-                                  onClick={() => toggleEntityLink('taskIds', tk.id)}
-                                  className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs text-left hover:bg-white dark:hover:bg-slate-800"
-                                >
-                                  <span className="truncate text-slate-800 dark:text-slate-200">
-                                    {tk.title} {tk.date ? `· ${tk.date}` : '· Inbox'}
-                                  </span>
-                                  {linked && <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" />}
-                                </button>
-                              );
-                            })}
-
-                        {linkPickerTab === 'events' &&
-                          calendarEvents
-                            .filter(ev => ev.title.toLowerCase().includes(linkPickerSearch.trim().toLowerCase()))
-                            .slice(0, 30)
-                            .map(ev => {
-                              const linked = selectedNote.links.eventIds.includes(ev.id);
-                              return (
-                                <button
-                                  key={ev.id}
-                                  type="button"
-                                  onClick={() => toggleEntityLink('eventIds', ev.id)}
-                                  className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs text-left hover:bg-white dark:hover:bg-slate-800"
-                                >
-                                  <span className="truncate text-slate-800 dark:text-slate-200">
-                                    {ev.title} · {ev.date}
-                                  </span>
-                                  {linked && <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" />}
-                                </button>
-                              );
-                            })}
-                      </div>
-                    </div>
-                  )}
-                </div>
               </div>
             ) : (
-              <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-6 py-16 text-center">
+              <div className="rounded-xl border border-dashed border-border bg-card px-6 py-16 text-center">
                 <FileText className="h-8 w-8 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
                 <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
                   {isUk ? 'Оберіть нотатку або створіть нову' : 'Select a note or create a new one'}
                 </p>
-                <button
-                  type="button"
-                  onClick={handleCreateNote}
-                  className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 text-xs font-medium transition-colors"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>{isUk ? 'Створити нотатку' : 'Create note'}</span>
-                </button>
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openDictateCreateModal(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-primary/25 bg-accent/80 text-accent-foreground px-4 py-2 text-xs font-medium transition-colors"
+                  >
+                    <Mic className="h-3.5 w-3.5" />
+                    <span>{isUk ? 'Надиктувати з ШІ' : 'Dictate & AI'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCreateNote}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground px-4 py-2 text-xs font-medium transition-colors"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{isUk ? 'Створити нотатку' : 'Create note'}</span>
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -1198,11 +1177,11 @@ export function Notes() {
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 placeholder={isUk ? 'Пошук по підсумках дня...' : 'Search daily notes...'}
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 pl-9 pr-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                className="w-full rounded-xl border border-border bg-card pl-9 pr-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring/30"
               />
             </div>
 
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
+            <div className="rounded-xl border border-border bg-card divide-y divide-border overflow-hidden">
               {filteredDayNotes.length === 0 ? (
                 <div className="px-4 py-8 text-center">
                   <Sparkles className="h-7 w-7 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
@@ -1213,6 +1192,7 @@ export function Notes() {
               ) : (
                 filteredDayNotes.map(dn => {
                   const isActive = selectedDayNote?.id === dn.id;
+                  const dnLinks = countDayNoteLinks(dn);
                   return (
                     <button
                       key={dn.id}
@@ -1223,15 +1203,15 @@ export function Notes() {
                       }}
                       className={`w-full text-left px-4 py-3 transition-colors ${
                         isActive
-                          ? 'bg-blue-50/70 dark:bg-blue-950/30'
+                          ? 'bg-accent/80'
                           : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
                       }`}
                     >
-                      <p className="text-sm font-medium text-slate-900 dark:text-slate-100 line-clamp-1">
+                      <p className="text-sm font-medium text-foreground line-clamp-1">
                         {dn.title}
                       </p>
-                      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 line-clamp-2">
-                        {dn.content}
+                      <p className="mt-1 text-xs text-muted-foreground line-clamp-2">
+                        {stripMarkdownPreview(dn.content)}
                       </p>
                       <p className="mt-1.5 text-[11px] text-slate-400 tabular-nums">
                         {dn.date}
@@ -1241,6 +1221,7 @@ export function Notes() {
                           : dn.source === 'photo-note'
                           ? (isUk ? 'Фото' : 'Photo')
                           : (isUk ? 'Вручну' : 'Manual')}
+                        {dnLinks > 0 && ` · ${dnLinks} ${isUk ? 'зв.' : 'links'}`}
                       </p>
                     </button>
                   );
@@ -1251,8 +1232,8 @@ export function Notes() {
 
           <div className={`lg:col-span-8 ${mobileShowEditor ? 'block' : 'hidden lg:block'}`}>
             {selectedDayNote ? (
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div className="rounded-xl border border-border bg-card p-4 sm:p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
@@ -1262,7 +1243,7 @@ export function Notes() {
                       <ArrowLeft className="h-3.5 w-3.5" />
                       <span>{isUk ? 'Список' : 'List'}</span>
                     </button>
-                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                    <span className="text-xs font-medium text-muted-foreground tabular-nums">
                       {selectedDayNote.date}
                     </span>
                   </div>
@@ -1271,7 +1252,7 @@ export function Notes() {
                     <button
                       type="button"
                       onClick={() => handleConvertDayNoteToKnowledge(selectedDayNote)}
-                      className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                      className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                     >
                       {isUk ? 'В Базу знань' : 'Convert to Knowledge Note'}
                     </button>
@@ -1294,15 +1275,67 @@ export function Notes() {
                   type="text"
                   value={selectedDayNote.title}
                   onChange={e => updateDayNote({ ...selectedDayNote, title: e.target.value })}
-                  className="w-full text-lg font-semibold text-slate-900 dark:text-slate-100 bg-transparent focus:outline-none"
+                  className="w-full text-lg font-semibold text-foreground bg-transparent focus:outline-none"
                 />
 
-                <textarea
-                  rows={10}
-                  value={selectedDayNote.content}
-                  onChange={e => updateDayNote({ ...selectedDayNote, content: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 p-3.5 text-sm leading-relaxed text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30 resize-y"
-                />
+                <div className="rounded-xl border border-border bg-muted/30 p-3">
+                  <NoteLinksSection
+                    links={selectedDayNote.links || emptyNoteLinks()}
+                    onChange={nextLinks => updateDayNote({ ...selectedDayNote, links: nextLinks })}
+                    compact
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <NoteFormattingToolbar
+                    textareaRef={dayTextareaRef}
+                    value={selectedDayNote.content}
+                    onChange={nextVal => updateDayNote({ ...selectedDayNote, content: nextVal })}
+                    viewMode={dayEditorViewMode}
+                    onViewModeChange={setDayEditorViewMode}
+                    isUk={isUk}
+                  />
+
+                  <div
+                    className={
+                      dayEditorViewMode === 'split'
+                        ? 'grid grid-cols-1 md:grid-cols-2 gap-3'
+                        : 'space-y-2'
+                    }
+                  >
+                    {dayEditorViewMode !== 'preview' && (
+                      <textarea
+                        ref={dayTextareaRef}
+                        rows={10}
+                        value={selectedDayNote.content}
+                        onChange={e => updateDayNote({ ...selectedDayNote, content: e.target.value })}
+                        onKeyDown={e =>
+                          handleMarkdownKeyDown(
+                            e,
+                            selectedDayNote.content,
+                            nextVal => updateDayNote({ ...selectedDayNote, content: nextVal }),
+                            dayTextareaRef.current
+                          )
+                        }
+                        className="w-full rounded-xl border border-border bg-slate-50/50 dark:bg-slate-950/40 p-3.5 text-sm leading-relaxed text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-ring/30 resize-y"
+                      />
+                    )}
+
+                    {(dayEditorViewMode === 'preview' || dayEditorViewMode === 'split') && (
+                      <div className="rounded-xl border border-border bg-muted/30 p-3.5 min-h-[220px] max-h-[420px] overflow-y-auto">
+                        <RichNotePreview
+                          content={selectedDayNote.content}
+                          onToggleCheckboxLine={lineIdx =>
+                            updateDayNote({
+                              ...selectedDayNote,
+                              content: toggleChecklistLineAt(selectedDayNote.content, lineIdx),
+                            })
+                          }
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
 
                 {selectedDayNote.highlights && selectedDayNote.highlights.length > 0 && (
                   <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 p-3.5 space-y-1">
@@ -1318,8 +1351,8 @@ export function Notes() {
                 )}
               </div>
             ) : (
-              <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-6 py-16 text-center">
-                <p className="text-sm text-slate-500 dark:text-slate-400">
+              <div className="rounded-xl border border-dashed border-border bg-card px-6 py-16 text-center">
+                <p className="text-sm text-muted-foreground">
                   {isUk ? 'Оберіть або додайте щоденний запис' : 'Select or create a daily note'}
                 </p>
               </div>
@@ -1345,7 +1378,7 @@ export function Notes() {
               <button
                 type="button"
                 onClick={() => setConfirmDeleteNote(null)}
-                className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                className="rounded-xl border border-border px-4 py-2 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
               >
                 {t('common.cancel')}
               </button>
@@ -1382,7 +1415,7 @@ export function Notes() {
               type="date"
               value={newDayDate}
               onChange={e => setNewDayDate(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+              className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
             />
           </div>
           <div>
@@ -1394,39 +1427,109 @@ export function Notes() {
               value={newDayTitle}
               onChange={e => setNewDayTitle(e.target.value)}
               placeholder={isUk ? 'Підсумки дня...' : 'Daily reflection...'}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+              className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
             />
           </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-              {isUk ? 'Зміст' : 'Content'}
-            </label>
-            <textarea
-              rows={5}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                {isUk ? 'Зміст' : 'Content'}
+              </label>
+              <button
+                type="button"
+                onClick={dayNoteDictation.toggle}
+                disabled={!dayNoteDictation.isSupported}
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-40 ${
+                  dayNoteDictation.isRecording
+                    ? 'bg-red-600 text-white'
+                    : 'bg-accent text-accent-foreground'
+                }`}
+              >
+                {dayNoteDictation.isRecording ? <MicOff className="h-3 w-3" /> : <Mic className="h-3 w-3" />}
+                <span>{dayNoteDictation.isRecording ? (isUk ? 'Стоп' : 'Stop') : (isUk ? 'Диктувати' : 'Dictate')}</span>
+              </button>
+            </div>
+            {dayNoteDictation.interimText && (
+              <p className="mb-1.5 text-xs text-primary-ink italic">
+                🎙 {dayNoteDictation.interimText}
+              </p>
+            )}
+            <NoteFormattingToolbar
+              textareaRef={newDayTextareaRef}
               value={newDayContent}
-              onChange={e => setNewDayContent(e.target.value)}
-              placeholder={isUk ? 'Що вдалось сьогодні...' : 'What went well today...'}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-sm text-slate-900 dark:text-slate-100"
+              onChange={setNewDayContent}
+              viewMode={newDayViewMode}
+              onViewModeChange={setNewDayViewMode}
+              isUk={isUk}
+            />
+            {newDayViewMode !== 'preview' ? (
+              <textarea
+                ref={newDayTextareaRef}
+                rows={5}
+                value={newDayContent}
+                onChange={e => setNewDayContent(e.target.value)}
+                onKeyDown={e =>
+                  handleMarkdownKeyDown(
+                    e,
+                    newDayContent,
+                    setNewDayContent,
+                    newDayTextareaRef.current
+                  )
+                }
+                placeholder={isUk ? 'Що вдалось сьогодні...' : 'What went well today...'}
+                className="w-full rounded-xl border border-border bg-card p-3 text-sm text-foreground"
+              />
+            ) : (
+              <div className="rounded-xl border border-border bg-muted/30 p-3 min-h-[120px]">
+                <RichNotePreview
+                  content={newDayContent}
+                  onToggleCheckboxLine={lineIdx =>
+                    setNewDayContent(prev => toggleChecklistLineAt(prev, lineIdx))
+                  }
+                />
+              </div>
+            )}
+          </div>
+          <div className="rounded-xl border border-border bg-muted/30 p-3">
+            <NoteLinksSection
+              links={newDayLinks}
+              onChange={setNewDayLinks}
+              compact
             />
           </div>
           <div className="flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => setShowNewDayNote(false)}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
+              onClick={() => {
+                dayNoteDictation.stop();
+                setShowNewDayNote(false);
+              }}
+              className="rounded-xl border border-border px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
             >
               {t('common.cancel')}
             </button>
             <button
               type="button"
-              onClick={handleCreateDayNote}
-              className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 text-sm font-medium"
+              onClick={() => {
+                dayNoteDictation.stop();
+                handleCreateDayNote();
+              }}
+              className="rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground px-4 py-2 text-sm font-medium"
             >
               {t('common.save')}
             </button>
           </div>
         </div>
       </Modal>
+
+      <DictateNoteModal
+        isOpen={dictateModalOpen}
+        onClose={() => setDictateModalOpen(false)}
+        mode={dictateModalMode}
+        initialText={dictateSeedText}
+        autoStartMic={dictateAutoStart}
+        onConfirm={handleConfirmStructuredNote}
+      />
     </div>
   );
 }

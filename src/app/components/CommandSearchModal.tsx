@@ -6,7 +6,6 @@ import {
   CalendarDays,
   CheckCircle2,
   Circle,
-  Compass,
   Crosshair,
   Download,
   FileText,
@@ -30,6 +29,7 @@ import { useLanguage } from '../i18n/LanguageContext';
 import { parseNaturalLanguageInput } from '../ai/nexosAi';
 import { toDateStr } from '../utils/date';
 import { isModuleVisibleInNav } from '../utils/evolution';
+import { getTransactionScope, matchesCategoryScope, matchesGoalScope } from '../utils/fop';
 import { emptyNoteLinks } from '../utils/notes';
 
 interface CommandSearchModalProps {
@@ -50,6 +50,7 @@ export function CommandSearchModal({ isOpen, onClose, onOpenAi }: CommandSearchM
     strategicGoals,
     dayNotes,
     transactions,
+    financeAccounts,
     calendarEvents,
     budgetCategories,
     toggleTask,
@@ -88,7 +89,6 @@ export function CommandSearchModal({ isOpen, onClose, onOpenAi }: CommandSearchM
         visible: isModuleVisibleInNav(evolution, 'finance'),
       },
       { to: '/analytics', label: t('nav.analytics'), icon: <LineChart size={15} />, visible: true },
-      { to: '/evolution', label: t('nav.evolution'), icon: <Compass size={15} />, visible: true },
       { to: '/notifications', label: t('notif.title'), icon: <Bell size={15} />, visible: true },
       { to: '/history', label: t('history.title'), icon: <History size={15} />, visible: true },
       { to: '/export', label: t('export.docxPageTitle'), icon: <Download size={15} />, visible: true },
@@ -125,7 +125,11 @@ export function CommandSearchModal({ isOpen, onClose, onOpenAi }: CommandSearchM
   const matchedGoals = useMemo(() => {
     if (!q) return [];
     return strategicGoals
-      .filter(g => g.title.toLowerCase().includes(q) || (g.desiredResult || '').toLowerCase().includes(q))
+      .filter(
+        g =>
+          matchesGoalScope(g, 'personal') &&
+          (g.title.toLowerCase().includes(q) || (g.desiredResult || '').toLowerCase().includes(q))
+      )
       .slice(0, 4);
   }, [strategicGoals, q]);
 
@@ -139,9 +143,13 @@ export function CommandSearchModal({ isOpen, onClose, onOpenAi }: CommandSearchM
   const matchedTransactions = useMemo(() => {
     if (!q) return [];
     return transactions
-      .filter(tx => tx.title.toLowerCase().includes(q) || tx.category.toLowerCase().includes(q))
+      .filter(
+        tx =>
+          getTransactionScope(tx, financeAccounts) === 'personal' &&
+          (tx.title.toLowerCase().includes(q) || tx.category.toLowerCase().includes(q))
+      )
       .slice(0, 5);
-  }, [transactions, q]);
+  }, [transactions, financeAccounts, q]);
 
   const handleQuickAiParse = async () => {
     if (!query.trim()) return;
@@ -149,7 +157,8 @@ export function CommandSearchModal({ isOpen, onClose, onOpenAi }: CommandSearchM
     setAiErr(null);
     try {
       const todayStr = toDateStr();
-      const res = await parseNaturalLanguageInput(query.trim(), budgetCategories, todayStr, {
+      const personalCats = budgetCategories.filter(c => matchesCategoryScope(c, 'personal'));
+      const res = await parseNaturalLanguageInput(query.trim(), personalCats, todayStr, {
         dayNotes,
         knowledgeNotes: notes,
         evolutionStage: evolution.currentStage,
@@ -239,7 +248,7 @@ export function CommandSearchModal({ isOpen, onClose, onOpenAi }: CommandSearchM
                 ? 'Пошук по задачах, нотатках, цілях або введіть команду...'
                 : 'Search tasks, notes, goals, or enter a quick command...'
             }
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-9 pr-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+            className="w-full rounded-xl border border-border bg-card pl-9 pr-3 py-2.5 text-sm text-foreground placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-ring/30"
           />
         </div>
 
@@ -254,7 +263,7 @@ export function CommandSearchModal({ isOpen, onClose, onOpenAi }: CommandSearchM
               type="button"
               disabled={aiRunning}
               onClick={() => void handleQuickAiParse()}
-              className="inline-flex items-center gap-1 rounded-lg bg-blue-600 text-white px-2.5 py-1 font-medium shrink-0 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-lg bg-primary text-primary-foreground px-2.5 py-1 font-medium shrink-0 disabled:opacity-50"
             >
               {aiRunning ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
               <span>{isUk ? 'Створити' : 'Create'}</span>
@@ -276,7 +285,7 @@ export function CommandSearchModal({ isOpen, onClose, onOpenAi }: CommandSearchM
                   className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   <span className="inline-flex items-center gap-2 text-slate-800 dark:text-slate-200 truncate">
-                    <FileText className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                    <FileText className="h-3.5 w-3.5 text-primary-ink shrink-0" />
                     <span className="truncate">{n.title || (isUk ? 'Без назви' : 'Untitled')}</span>
                   </span>
                   <ArrowRight className="h-3 w-3 text-slate-400 shrink-0" />
@@ -312,7 +321,7 @@ export function CommandSearchModal({ isOpen, onClose, onOpenAi }: CommandSearchM
                   <button
                     type="button"
                     onClick={() => goTo(tk.date ? '/planner' : '/planner?tab=inbox')}
-                    className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-blue-600 shrink-0"
+                    className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-primary-ink shrink-0"
                   >
                     {!tk.date && <Inbox className="h-3 w-3" />}
                     <span>{tk.date || 'Inbox'}</span>
@@ -335,7 +344,7 @@ export function CommandSearchModal({ isOpen, onClose, onOpenAi }: CommandSearchM
                   className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   <span className="inline-flex items-center gap-2 text-slate-800 dark:text-slate-200 truncate">
-                    <Target className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                    <Target className="h-3.5 w-3.5 text-primary-ink shrink-0" />
                     <span className="truncate">{g.title}</span>
                   </span>
                   <ArrowRight className="h-3 w-3 text-slate-400 shrink-0" />
@@ -419,14 +428,14 @@ export function CommandSearchModal({ isOpen, onClose, onOpenAi }: CommandSearchM
           )}
         </div>
 
-        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex justify-end">
+        <div className="pt-2 border-t border-border flex justify-end">
           <button
             type="button"
             onClick={() => {
               onClose();
               onOpenAi();
             }}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-primary-ink hover:underline"
           >
             <Sparkles className="h-3.5 w-3.5" />
             <span>{isUk ? 'Відкрити повного ШІ-помічника' : 'Open full AI Assistant'}</span>

@@ -11,8 +11,8 @@ import {
   ArrowLeft,
   CheckSquare,
   Repeat2,
+  Receipt,
   ReceiptText,
-  Compass,
   Settings as SettingsIcon,
   History as HistoryIcon,
   Trash2,
@@ -28,20 +28,27 @@ import {
   Bug,
   Lightbulb,
   MessageCircle,
+  Mic,
+  MicOff,
   Search,
   MoreHorizontal,
   X,
   ChevronRight,
+  Sun,
+  Moon,
 } from 'lucide-react';
+import { format } from 'date-fns';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { Modal } from './Modal';
 import { AIAssistantModal, type AIAssistantTab } from './AIAssistantModal';
+import { DictateNoteModal } from './DictateNoteModal';
 import type { CoPlanFocusArea } from '../ai/nexosAi';
 import { NexosLogo } from './NexosLogo';
 import { SyncStatusBadge } from './SyncStatusBadge';
 import { CommandSearchModal } from './CommandSearchModal';
 import { EmojiPicker } from './EmojiPicker';
+import { ThemeCustomizerPopover } from './ThemeCustomizerPopover';
 import {
   CURRENCY_META,
   formatMoney,
@@ -56,7 +63,6 @@ import { useLanguage } from '../i18n/LanguageContext';
 import { translateBuiltInCategory } from '../i18n/helpers';
 import { toDateStr } from '../utils/date';
 import {
-  STAGE_DEFINITIONS,
   isModuleEnabled,
   isModuleVisibleInNav,
   type LifeAreaId,
@@ -66,9 +72,10 @@ import {
   getAccountScope,
   getTransactionScope,
   matchesCategoryScope,
+  matchesGoalScope,
   toUahAmount,
-  type WorkspaceMode,
 } from '../utils/fop';
+import { useVoiceDictation } from '../utils/speechDictation';
 
 type CreateAction = 'task' | 'note' | 'habit' | 'transaction' | 'goal' | null;
 type CommandTab = 'create' | 'control' | 'feedback';
@@ -91,7 +98,6 @@ export function Layout() {
     uiPreferences,
     evolution,
     lifeAreas,
-    workspaceMode,
     tasks,
     habits,
     notes,
@@ -115,8 +121,10 @@ export function Layout() {
     aiAssistantRequest,
     openAiAssistant,
     clearAiAssistantRequest,
+    isDarkMode,
+    toggleDarkMode,
   } = useAppContext();
-  const { t, language } = useLanguage();
+  const { t, language, dateLocale } = useLanguage();
   const navigate = useNavigate();
   const location = useLocation();
   const isUk = language === 'uk';
@@ -199,7 +207,7 @@ export function Layout() {
     currency: 'UAH' as CurrencyCode,
     accountId: '',
     goalId: '',
-    scope: 'personal' as WorkspaceMode,
+    scope: 'personal' as const,
     isFopIncome: false,
   });
   const [goal, setGoal] = useState({
@@ -209,7 +217,7 @@ export function Layout() {
     nextAction: '',
     deadline: '',
     isWeeklyActive: true,
-    scope: 'personal' as WorkspaceMode,
+    scope: 'personal' as const,
   });
   const [goalSteps, setGoalSteps] = useState<DraftStep[]>([{ title: '', deadline: '', comment: '' }]);
   const [goalTasks, setGoalTasks] = useState<DraftGoalTask[]>([{ title: '', deadline: '' }]);
@@ -243,25 +251,42 @@ export function Layout() {
     [t]
   );
 
-  const fopEnabled = Boolean(userProfile.fopConfig?.enabled);
   const notesEnabled = isModuleEnabled(evolution, 'notes');
   const goalsEnabled = isModuleEnabled(evolution, 'goals');
   const habitsEnabled = isModuleEnabled(evolution, 'habits');
   const financeEnabled = isModuleEnabled(evolution, 'finance');
+
+  const [quickDictateAiOpen, setQuickDictateAiOpen] = useState(false);
+
+  const quickNoteDictation = useVoiceDictation({
+    language,
+    onFinalChunk: chunk => {
+      setNoteForm(c => ({
+        ...c,
+        content: c.content.trim() ? `${c.content.trim()} ${chunk}` : chunk,
+      }));
+    },
+    onError: code => {
+      if (code === 'unsupported') {
+        toast.error(isUk ? 'Диктування не підтримується у цьому браузері' : 'Speech recognition unsupported');
+      } else if (code === 'not-allowed' || code === 'service-not-allowed') {
+        toast.error(isUk ? 'Доступ до мікрофона заборонено' : 'Microphone permission denied');
+      }
+    },
+  });
 
   const todayTasks = useMemo(() => tasks.filter(item => item.date === today), [tasks, today]);
   const inboxCount = useMemo(() => tasks.filter(item => !item.date && !item.completed).length, [tasks]);
   const pendingTodayCount = useMemo(() => todayTasks.filter(item => !item.completed).length, [todayTasks]);
 
   const scopedQuickAccounts = useMemo(
-    () => (fopEnabled ? financeAccounts : financeAccounts.filter(a => getAccountScope(a) === 'personal')),
-    [financeAccounts, fopEnabled]
+    () => financeAccounts.filter(a => getAccountScope(a) === 'personal'),
+    [financeAccounts]
   );
 
   const operatingUahNet = useMemo(() => {
-    const scopeFilter: WorkspaceMode = fopEnabled ? workspaceMode : 'personal';
     const uahTx = transactions.filter(
-      tx => !isInternalTransfer(tx) && getTransactionScope(tx, financeAccounts) === scopeFilter
+      tx => !isInternalTransfer(tx) && getTransactionScope(tx, financeAccounts) === 'personal'
     );
     const inc = uahTx
       .filter(tx => tx.type === 'income')
@@ -270,7 +295,7 @@ export function Layout() {
       .filter(tx => tx.type === 'expense')
       .reduce((s, tx) => s + toUahAmount(tx.amount, tx.currency, userProfile.fopConfig?.fxRates), 0);
     return Math.round(inc - exp);
-  }, [transactions, financeAccounts, fopEnabled, workspaceMode, userProfile.fopConfig?.fxRates]);
+  }, [transactions, financeAccounts, userProfile.fopConfig?.fxRates]);
 
   const openFeedbackCount = useMemo(
     () => feedbackEntries.filter(entry => !entry.resolved).length,
@@ -349,15 +374,8 @@ export function Layout() {
   const mobilePrimaryTabs = navItems.slice(0, 4);
   const mobileOverflowNav = navItems.slice(4);
 
-  const stageDef = STAGE_DEFINITIONS[evolution.currentStage];
-  const stageMilestonesTotal = stageDef.milestonesToAdvance.length;
-  const stageMilestonesDone = stageDef.milestonesToAdvance.filter(m =>
-    evolution.completedMilestones.includes(m)
-  ).length;
-  const stagePct =
-    stageMilestonesTotal > 0 ? Math.round((stageMilestonesDone / stageMilestonesTotal) * 100) : 100;
-
   const closeCreate = () => {
+    quickNoteDictation.stop();
     setCreateOpen(false);
     setCreateAction(null);
   };
@@ -435,24 +453,19 @@ export function Layout() {
       const acc = transaction.accountId
         ? financeAccounts.find(a => String(a.id) === transaction.accountId)
         : undefined;
-      const effectiveScope: WorkspaceMode = fopEnabled ? transaction.scope : 'personal';
       addTransaction({
         title: transaction.title.trim(),
         amount: Number(transaction.amount),
         type: transaction.type,
         category:
           transaction.category ||
-          (transaction.type === 'income'
-            ? effectiveScope === 'fop'
-              ? 'Дохід ФОП'
-              : 'Інший дохід'
-            : 'Без категорії'),
+          (transaction.type === 'income' ? 'Інший дохід' : 'Без категорії'),
         date: todayDate,
         currency: transaction.currency || acc?.currency || 'UAH',
         accountId: acc?.id,
         goalId: transaction.goalId ? Number(transaction.goalId) : undefined,
-        scope: effectiveScope,
-        isFopIncome: transaction.type === 'income' && effectiveScope === 'fop' ? transaction.isFopIncome : false,
+        scope: 'personal',
+        isFopIncome: false,
       });
       setTransaction({
         title: '',
@@ -474,7 +487,7 @@ export function Layout() {
         isWeeklyActive: goal.isWeeklyActive,
         status: 'active',
         deadline: goal.deadline,
-        scope: fopEnabled ? goal.scope : 'personal',
+        scope: 'personal',
         steps: goalSteps
           .filter(s => s.title.trim())
           .map(s => ({
@@ -523,10 +536,9 @@ export function Layout() {
     const amount = Number(fastTxAmount);
     if (!fastTxTitle.trim() || !amount || amount <= 0) return;
     const acc = fastTxAccountId ? financeAccounts.find(a => String(a.id) === fastTxAccountId) : undefined;
-    const txScope: WorkspaceMode = fopEnabled && acc ? getAccountScope(acc) : 'personal';
     const defaultCat =
-      budgetCategories.find(c => (c.type || 'expense') === fastTxType && matchesCategoryScope(c, txScope))?.name ||
-      (fastTxType === 'income' ? (txScope === 'fop' ? 'Дохід ФОП' : 'Інший дохід') : 'Без категорії');
+      budgetCategories.find(c => (c.type || 'expense') === fastTxType && matchesCategoryScope(c, 'personal'))?.name ||
+      (fastTxType === 'income' ? 'Інший дохід' : 'Без категорії');
     addTransaction({
       title: fastTxTitle.trim(),
       amount,
@@ -535,8 +547,8 @@ export function Layout() {
       date: today,
       currency: fastTxCurrency || acc?.currency || 'UAH',
       accountId: acc?.id,
-      scope: txScope,
-      isFopIncome: fastTxType === 'income' ? txScope === 'fop' : false,
+      scope: 'personal',
+      isFopIncome: false,
     });
     setFastTxTitle('');
     setFastTxAmount('');
@@ -590,136 +602,127 @@ export function Layout() {
         ? 'max-w-7xl'
         : 'max-w-6xl';
 
+  const activeRouteLabel = useMemo(() => {
+    const matched = navItems.find(item =>
+      item.to === '/' ? location.pathname === '/' : location.pathname.startsWith(item.to)
+    );
+    if (matched) return matched.label;
+    if (location.pathname.startsWith('/settings')) return t('nav.settings');
+    if (location.pathname.startsWith('/notifications')) return t('notif.title');
+    if (location.pathname.startsWith('/history')) return t('history.title');
+    if (location.pathname.startsWith('/evolution')) return isUk ? 'Шлях розвитку' : 'Evolution';
+    return 'NEXOS';
+  }, [navItems, location.pathname, t, isUk]);
+
+  const headerDateFormatted = useMemo(
+    () => format(new Date(), 'd MMMM, yyyy', { locale: dateLocale }),
+    [dateLocale]
+  );
+
   return (
-    <div className="flex h-dvh w-full overflow-hidden bg-[#F8F9FB] text-slate-900 dark:bg-[#0B1120] dark:text-slate-100">
+    <div className="flex h-dvh w-full overflow-hidden bg-background text-foreground">
       {/* Desktop Left Sidebar */}
-      <aside className="hidden md:flex md:w-60 lg:w-64 md:flex-col md:border-r md:border-slate-200 dark:md:border-slate-800 md:bg-white dark:md:bg-[#111827] md:p-4 shrink-0">
-        {/* Zone 1: Clean Brand Header */}
-        <div className="mb-4 flex items-center justify-between gap-2 px-1">
+      <aside className="hidden md:flex md:w-56 lg:w-60 md:flex-col md:border-r md:border-border md:bg-sidebar md:p-3 shrink-0">
+        {/* Clean Brand Wordmark */}
+        <div className="mb-3 flex items-center justify-between gap-2 px-1.5 pt-0.5">
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="flex items-center gap-2.5 min-w-0 text-left"
+            className="flex items-center gap-2 min-w-0 text-left whitespace-nowrap shrink-0"
           >
-            <NexosLogo size={32} />
-            <div className="min-w-0">
-              <span className="block text-base font-bold tracking-wider text-slate-900 dark:text-slate-100 leading-none whitespace-nowrap">
-                NEXOS
-              </span>
-              <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap truncate">
-                {t(`evo.stage.${evolution.currentStage}.title`)}
-              </span>
-            </div>
+            <NexosLogo size={26} />
+            <span className="text-sm font-bold tracking-tight text-foreground whitespace-nowrap">
+              NEXOS
+            </span>
           </button>
           <SyncStatusBadge compact />
         </div>
 
-        {/* Primary Quick Add CTA */}
-        <button
-          type="button"
-          onClick={() => openQuickCreate(null, 'create')}
-          className="mb-2 flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 whitespace-nowrap shrink-0"
-        >
-          <Plus size={16} />
-          <span>{t('common.add')}</span>
-        </button>
-
-        {/* Secondary Assistant & Search Actions */}
-        <div className="mb-4 flex gap-1.5">
+        {/* Linear-style Quick Actions */}
+        <div className="mb-4 space-y-1.5">
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              onClick={() => openQuickCreate(null, 'create')}
+              className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary-hover whitespace-nowrap shrink-0"
+            >
+              <Plus size={14} />
+              <span>{t('common.add')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              title={`${t('cmdk.openBtn')} (Ctrl+K)`}
+              aria-label={t('cmdk.openBtn')}
+              className="flex h-8 items-center justify-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground shrink-0"
+            >
+              <Search size={13} />
+              <span className="text-[11px] font-mono">⌘K</span>
+            </button>
+          </div>
           <button
             type="button"
             onClick={openDefaultAi}
-            className="flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
+            className="flex h-8 w-full items-center justify-between rounded-lg px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground whitespace-nowrap"
           >
-            <Sparkles size={14} className="text-blue-600 dark:text-blue-400 shrink-0" />
-            <span className="truncate">{t('nav.ai')}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setSearchOpen(true)}
-            title={`${t('cmdk.openBtn')} (Ctrl+K)`}
-            aria-label={t('cmdk.openBtn')}
-            className="flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-2.5 text-xs font-medium text-slate-600 dark:text-slate-300 transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
-          >
-            <Search size={14} />
-            <span className="hidden lg:inline text-[11px] font-mono text-slate-400">⌘K</span>
+            <span className="flex items-center gap-2 truncate">
+              <Sparkles size={13} className="text-primary-ink shrink-0" />
+              <span className="truncate">{t('nav.ai')}</span>
+            </span>
           </button>
         </div>
 
-        {/* Adaptive Main Navigation */}
-        <nav className="flex-1 space-y-1 overflow-y-auto" aria-label="Main Navigation">
+        {/* Main Navigation */}
+        <nav className="flex-1 space-y-0.5 overflow-y-auto" aria-label="Main Navigation">
           {navItems.map(item => (
             <NavLink
               key={item.to}
               to={item.to}
               end={item.to === '/'}
               className={({ isActive }) =>
-                `flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
+                `flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-[13px] transition-colors whitespace-nowrap ${
                   isActive
-                    ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
-                    : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100'
+                    ? 'bg-muted font-semibold text-foreground'
+                    : 'font-medium text-muted-foreground hover:bg-muted/50 hover:text-foreground'
                 }`
               }
             >
-              <span className="flex items-center gap-2.5 min-w-0">
-                {item.icon}
-                <span className="truncate">{item.label}</span>
-              </span>
-              {item.meta && (
-                <span className="text-xs font-mono tabular-nums text-slate-400 dark:text-slate-500">
-                  {item.meta}
-                </span>
+              {({ isActive }) => (
+                <>
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <span className={isActive ? 'text-primary-ink' : 'text-muted-foreground'}>
+                      {item.icon}
+                    </span>
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {item.meta && (
+                    <span
+                      className={`text-[11px] font-mono tabular-nums ${
+                        isActive ? 'text-foreground' : 'text-muted-foreground'
+                      }`}
+                    >
+                      {item.meta}
+                    </span>
+                  )}
+                </>
               )}
             </NavLink>
           ))}
         </nav>
 
-        {/* Evolution Progress Strip */}
-        <div className="mt-3 mb-3">
-          <button
-            type="button"
-            onClick={() => navigate('/evolution')}
-            className={`w-full rounded-xl border p-3 text-left transition-colors ${
-              location.pathname === '/evolution'
-                ? 'border-blue-300 bg-blue-50/70 dark:border-blue-800 dark:bg-blue-950/40'
-                : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 hover:bg-slate-100/70 dark:hover:bg-slate-800/60'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
-                <Compass size={14} className="text-blue-600 dark:text-blue-400 shrink-0" />
-                <span className="truncate">{t('nav.evolution')}</span>
-              </span>
-              <span className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
-                {t('evo.levelShort', { num: stageDef.levelNumber })}
-              </span>
-            </div>
-            <div className="mt-2 h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-              <div
-                className="h-full rounded-full bg-blue-600 transition-all duration-300"
-                style={{ width: `${stagePct}%` }}
-              />
-            </div>
-            <p className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-              <span className="truncate">{t(`evo.stage.${evolution.currentStage}.title`)}</span>
-              <span className="font-mono tabular-nums shrink-0">{stagePct}%</span>
-            </p>
-          </button>
-        </div>
-
         {/* Footer System Links */}
-        <div className="space-y-1 border-t border-slate-200 dark:border-slate-800 pt-3">
+        <div className="space-y-0.5 border-t border-border pt-2.5">
           <button
             type="button"
             onClick={() => navigate('/notifications')}
-            className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100/80 dark:text-slate-300 dark:hover:bg-slate-800/60 transition-colors"
+            className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
           >
             <span className="flex items-center gap-2.5">
-              <Bell size={17} />
+              <Bell size={15} />
               <span>{t('notif.title')}</span>
             </span>
             {unreadCount > 0 && (
-              <span className="font-mono text-xs font-semibold tabular-nums text-blue-600 dark:text-blue-400">
+              <span className="font-mono text-[11px] font-semibold tabular-nums text-primary-ink">
                 {unreadCount}
               </span>
             )}
@@ -727,17 +730,17 @@ export function Layout() {
           <button
             type="button"
             onClick={() => navigate('/history')}
-            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100/80 dark:text-slate-300 dark:hover:bg-slate-800/60 transition-colors"
+            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
           >
-            <HistoryIcon size={17} />
+            <HistoryIcon size={15} />
             <span>{t('history.title')}</span>
           </button>
           <button
             type="button"
             onClick={() => navigate('/settings')}
-            className="mt-1 flex w-full items-center gap-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-2 text-left transition-colors hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="mt-1 flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted/60"
           >
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-900 dark:bg-slate-700 text-xs font-semibold text-white">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted text-xs font-semibold text-foreground">
               {userProfile.avatar ? (
                 <img src={userProfile.avatar} alt={t('settings.avatar')} className="h-full w-full object-cover" />
               ) : (
@@ -745,36 +748,76 @@ export function Layout() {
               )}
             </div>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+              <p className="truncate text-xs font-medium text-foreground">
                 {userProfile.firstName} {userProfile.lastName}
               </p>
-              <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">{t('nav.settings')}</p>
+              <p className="truncate text-[11px] text-muted-foreground">{t('nav.settings')}</p>
             </div>
-            <SettingsIcon size={14} className="text-slate-400 shrink-0" />
+            <SettingsIcon size={13} className="text-muted-foreground shrink-0" />
           </button>
         </div>
       </aside>
 
       {/* Main Content Viewport */}
-      <main className="flex-1 flex flex-col overflow-y-auto overflow-x-hidden pb-20 md:pb-6">
+      <main className="flex-1 flex flex-col overflow-y-auto overflow-x-hidden pb-20 md:pb-8">
+        {/* Desktop Minimal Top Bar */}
+        <header className="sticky top-0 z-20 hidden h-12 items-center justify-between gap-4 border-b border-border bg-background/85 px-6 lg:px-8 backdrop-blur-md md:flex shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0 text-xs">
+            <span className="font-semibold text-foreground truncate">
+              {activeRouteLabel}
+            </span>
+            <span className="text-border" aria-hidden="true">/</span>
+            <span className="text-muted-foreground capitalize whitespace-nowrap">
+              {headerDateFormatted}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <ThemeCustomizerPopover />
+            <button
+              type="button"
+              onClick={toggleDarkMode}
+              aria-label={isDarkMode ? (isUk ? 'Світла тема' : 'Light mode') : (isUk ? 'Темна тема' : 'Dark mode')}
+              title={isDarkMode ? (isUk ? 'Світла тема' : 'Light mode') : (isUk ? 'Темна тема' : 'Dark mode')}
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:bg-muted/70 hover:text-foreground transition-colors"
+            >
+              {isDarkMode ? <Sun size={14} /> : <Moon size={14} />}
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/notifications')}
+              aria-label={t('notif.title')}
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-card px-2 text-muted-foreground hover:bg-muted/70 hover:text-foreground transition-colors"
+            >
+              <Bell size={14} />
+              {unreadCount > 0 && (
+                <span className="font-mono text-[11px] font-semibold tabular-nums text-primary-ink">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+          </div>
+        </header>
+
         {/* Mobile Top Bar (compact <= 52px) */}
-        <header className="sticky top-0 z-30 flex h-[52px] items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#111827]/95 px-3.5 backdrop-blur-md md:hidden shrink-0">
+        <header className="sticky top-0 z-30 flex h-[52px] items-center justify-between gap-2 border-b border-border bg-sidebar/95 px-3.5 backdrop-blur-md md:hidden shrink-0">
           <button
             type="button"
             onClick={() => navigate('/')}
             className="flex items-center gap-2 min-w-0 whitespace-nowrap shrink-0"
           >
             <NexosLogo size={24} />
-            <span className="text-sm font-bold tracking-wider text-slate-900 dark:text-slate-100">NEXOS</span>
+            <span className="text-sm font-bold tracking-wider text-foreground">NEXOS</span>
           </button>
 
           <div className="flex items-center gap-1.5 shrink-0">
             <SyncStatusBadge compact />
+            <ThemeCustomizerPopover compact />
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
               aria-label={t('cmdk.openBtn')}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground"
             >
               <Search size={15} />
             </button>
@@ -782,16 +825,16 @@ export function Layout() {
               type="button"
               onClick={openDefaultAi}
               aria-label={t('nav.ai')}
-              className="flex h-9 items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
+              className="flex h-9 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-foreground whitespace-nowrap"
             >
-              <Sparkles size={13} className="text-blue-600 dark:text-blue-400" />
+              <Sparkles size={13} className="text-primary-ink" />
               <span>{t('layout.aiShort')}</span>
             </button>
             <button
               type="button"
               onClick={() => openQuickCreate(null, 'create')}
               aria-label={t('common.add')}
-              className="flex h-9 items-center gap-1 rounded-lg bg-blue-600 px-2.5 text-xs font-medium text-white hover:bg-blue-700 whitespace-nowrap"
+              className="flex h-9 items-center gap-1 rounded-lg bg-primary px-2.5 text-xs font-medium text-primary-foreground hover:bg-primary-hover whitespace-nowrap"
             >
               <Plus size={14} />
               <span>{t('common.add')}</span>
@@ -807,7 +850,7 @@ export function Layout() {
       {/* Mobile Bottom Tab Bar (max 4 primary + More sheet) */}
       <nav
         aria-label="Mobile Navigation"
-        className="fixed bottom-0 left-0 right-0 z-40 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#111827]/95 backdrop-blur-md pb-safe md:hidden"
+        className="fixed bottom-0 left-0 right-0 z-40 border-t border-border bg-sidebar/95 backdrop-blur-md pb-safe md:hidden"
       >
         <div className="mx-auto flex h-[56px] max-w-lg items-center justify-around px-1">
           {mobilePrimaryTabs.map(item => (
@@ -817,7 +860,7 @@ export function Layout() {
               end={item.to === '/'}
               className={({ isActive }) =>
                 `flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap min-w-0 ${
-                  isActive ? 'text-blue-600 dark:text-blue-400' : 'text-slate-500 dark:text-slate-400'
+                  isActive ? 'text-primary-ink' : 'text-muted-foreground'
                 }`
               }
             >
@@ -829,13 +872,13 @@ export function Layout() {
             type="button"
             onClick={() => setMoreSheetOpen(true)}
             className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
-              moreSheetOpen ? 'text-blue-600 dark:text-blue-400' : 'text-slate-500 dark:text-slate-400'
+              moreSheetOpen ? 'text-primary-ink' : 'text-muted-foreground'
             }`}
           >
             <MoreHorizontal size={18} strokeWidth={1.9} />
             <span>{t('nav.more')}</span>
             {unreadCount > 0 && (
-              <span className="absolute top-1 right-4 h-2 w-2 rounded-full bg-blue-600" aria-hidden="true" />
+              <span className="absolute top-1 right-4 h-2 w-2 rounded-full bg-primary" aria-hidden="true" />
             )}
           </button>
         </div>
@@ -848,9 +891,9 @@ export function Layout() {
             className="absolute inset-0 bg-slate-950/40 backdrop-blur-[2px]"
             onClick={() => setMoreSheetOpen(false)}
           />
-          <div className="absolute bottom-0 left-0 right-0 rounded-t-2xl border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 pb-safe shadow-xl">
+          <div className="absolute bottom-0 left-0 right-0 rounded-t-2xl border-t border-border bg-card p-4 pb-safe shadow-xl">
             <div className="mb-3 flex items-center justify-between">
-              <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <span className="text-sm font-semibold text-foreground">
                 {t('nav.more')}
               </span>
               <button
@@ -872,7 +915,7 @@ export function Layout() {
                     setMoreSheetOpen(false);
                     navigate(item.to);
                   }}
-                  className="flex w-full items-center justify-between rounded-xl border border-slate-200 dark:border-slate-800 px-3.5 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                  className="flex w-full items-center justify-between rounded-xl border border-border px-3.5 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/60"
                 >
                   <span className="flex items-center gap-2.5">
                     {item.icon}
@@ -886,33 +929,16 @@ export function Layout() {
                 type="button"
                 onClick={() => {
                   setMoreSheetOpen(false);
-                  navigate('/evolution');
-                }}
-                className="flex w-full items-center justify-between rounded-xl border border-slate-200 dark:border-slate-800 px-3.5 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/60"
-              >
-                <span className="flex items-center gap-2.5">
-                  <Compass size={18} className="text-blue-600 dark:text-blue-400" />
-                  <span>{t('nav.evolution')}</span>
-                </span>
-                <span className="text-xs font-mono text-slate-500">
-                  {t('evo.levelShort', { num: stageDef.levelNumber })}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setMoreSheetOpen(false);
                   navigate('/notifications');
                 }}
-                className="flex w-full items-center justify-between rounded-xl border border-slate-200 dark:border-slate-800 px-3.5 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                className="flex w-full items-center justify-between rounded-xl border border-border px-3.5 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/60"
               >
                 <span className="flex items-center gap-2.5">
                   <Bell size={18} />
                   <span>{t('notif.title')}</span>
                 </span>
                 {unreadCount > 0 && (
-                  <span className="font-mono text-xs font-semibold text-blue-600 dark:text-blue-400">
+                  <span className="font-mono text-xs font-semibold text-primary-ink">
                     {unreadCount}
                   </span>
                 )}
@@ -924,7 +950,7 @@ export function Layout() {
                   setMoreSheetOpen(false);
                   navigate('/history');
                 }}
-                className="flex w-full items-center justify-between rounded-xl border border-slate-200 dark:border-slate-800 px-3.5 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                className="flex w-full items-center justify-between rounded-xl border border-border px-3.5 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/60"
               >
                 <span className="flex items-center gap-2.5">
                   <HistoryIcon size={18} />
@@ -939,7 +965,7 @@ export function Layout() {
                   setMoreSheetOpen(false);
                   navigate('/settings');
                 }}
-                className="flex w-full items-center justify-between rounded-xl border border-slate-200 dark:border-slate-800 px-3.5 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                className="flex w-full items-center justify-between rounded-xl border border-border px-3.5 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/60"
               >
                 <span className="flex items-center gap-2.5">
                   <SettingsIcon size={18} />
@@ -961,13 +987,13 @@ export function Layout() {
       >
         {!createAction ? (
           <div className="space-y-4">
-            <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
+            <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1">
               <button
                 type="button"
                 onClick={() => setCommandTab('create')}
                 className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                   commandTab === 'create'
-                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                    ? 'bg-card text-card-foreground shadow-xs'
                     : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
                 }`}
               >
@@ -979,7 +1005,7 @@ export function Layout() {
                 onClick={() => setCommandTab('control')}
                 className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                   commandTab === 'control'
-                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                    ? 'bg-card text-card-foreground shadow-xs'
                     : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
                 }`}
               >
@@ -991,14 +1017,14 @@ export function Layout() {
                 onClick={() => setCommandTab('feedback')}
                 className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                   commandTab === 'feedback'
-                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                    ? 'bg-card text-card-foreground shadow-xs'
                     : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
                 }`}
               >
                 <MessageSquarePlus size={14} />
                 <span className="truncate">{t('quick.feedback')}</span>
                 {openFeedbackCount > 0 && (
-                  <span className="font-mono text-[11px] tabular-nums text-blue-600 dark:text-blue-400">
+                  <span className="font-mono text-[11px] tabular-nums text-primary-ink">
                     {openFeedbackCount}
                   </span>
                 )}
@@ -1014,16 +1040,16 @@ export function Layout() {
                       closeCreate();
                       openAiAssistant({ tab: 'co-plan', focus: 'general' });
                     }}
-                    className="flex items-center gap-3 rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/30 p-3.5 text-left transition-colors hover:bg-blue-100/70 dark:hover:bg-blue-950/50"
+                    className="flex items-center gap-3 rounded-xl border border-primary/25 bg-accent/80 p-3.5 text-left transition-colors hover:bg-accent"
                   >
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
                       <Sparkles size={18} />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      <p className="text-sm font-semibold text-foreground">
                         {isUk ? 'Спланувати з ШІ' : 'AI Guided Co-Plan'}
                       </p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                      <p className="text-xs text-muted-foreground">
                         {isUk ? 'Навідні питання, бачення і спільні правки' : 'Clarifying questions, vision & edits'}
                       </p>
                     </div>
@@ -1035,14 +1061,14 @@ export function Layout() {
                       closeCreate();
                       openDefaultAi();
                     }}
-                    className="flex items-center gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-3.5 text-left transition-colors hover:bg-slate-100/80 dark:hover:bg-slate-800"
+                    className="flex items-center gap-3 rounded-xl border border-border bg-muted/50 p-3.5 text-left transition-colors hover:bg-slate-100/80 dark:hover:bg-slate-800"
                   >
                     <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900">
                       <Sparkles size={18} />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{t('nav.ai')}</p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">{t('layout.aiBannerDesc')}</p>
+                      <p className="text-sm font-semibold text-foreground">{t('nav.ai')}</p>
+                      <p className="text-xs text-muted-foreground">{t('layout.aiBannerDesc')}</p>
                     </div>
                   </button>
                 </div>
@@ -1051,11 +1077,11 @@ export function Layout() {
                   <button
                     type="button"
                     onClick={() => setCreateAction('task')}
-                    className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                    className="rounded-xl border border-border p-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60"
                   >
-                    <CheckSquare size={18} className="mb-2 text-blue-600 dark:text-blue-400" />
-                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{t('quickCreate.task')}</p>
-                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    <CheckSquare size={18} className="mb-2 text-primary-ink" />
+                    <p className="text-sm font-semibold text-foreground">{t('quickCreate.task')}</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
                       {isUk ? 'У Вхідні (Inbox) або на конкретний день' : 'To Inbox or a specific date'}
                     </p>
                   </button>
@@ -1064,13 +1090,13 @@ export function Layout() {
                     <button
                       type="button"
                       onClick={() => setCreateAction('note')}
-                      className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                      className="rounded-xl border border-border p-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60"
                     >
-                      <FileText size={18} className="mb-2 text-blue-600 dark:text-blue-400" />
-                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      <FileText size={18} className="mb-2 text-primary-ink" />
+                      <p className="text-sm font-semibold text-foreground">
                         {isUk ? 'Нотатка знань' : 'Knowledge Note'}
                       </p>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                      <p className="mt-0.5 text-xs text-muted-foreground">
                         {isUk ? 'Думка, рішення, конспект чи прив’язка' : 'Thought, decision, reference, or link'}
                       </p>
                     </button>
@@ -1080,11 +1106,11 @@ export function Layout() {
                     <button
                       type="button"
                       onClick={() => setCreateAction('goal')}
-                      className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                      className="rounded-xl border border-border p-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60"
                     >
-                      <Target size={18} className="mb-2 text-blue-600 dark:text-blue-400" />
-                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{t('quickCreate.goal')}</p>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{t('layout.createGoalDesc')}</p>
+                      <Target size={18} className="mb-2 text-primary-ink" />
+                      <p className="text-sm font-semibold text-foreground">{t('quickCreate.goal')}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">{t('layout.createGoalDesc')}</p>
                     </button>
                   ) : (
                     <button
@@ -1099,7 +1125,7 @@ export function Layout() {
                       <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
                         {t('quickCreate.goal')} · {isUk ? 'Активувати' : 'Enable'}
                       </p>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                      <p className="mt-0.5 text-xs text-muted-foreground">
                         {isUk ? 'Відкривається на Рівні 2 або зараз' : 'Unlocks at Level 2 or now'}
                       </p>
                     </button>
@@ -1109,24 +1135,42 @@ export function Layout() {
                     <button
                       type="button"
                       onClick={() => setCreateAction('habit')}
-                      className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                      className="rounded-xl border border-border p-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60"
                     >
-                      <Repeat2 size={18} className="mb-2 text-blue-600 dark:text-blue-400" />
-                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{t('quickCreate.habit')}</p>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{t('layout.createHabitDesc')}</p>
+                      <Repeat2 size={18} className="mb-2 text-primary-ink" />
+                      <p className="text-sm font-semibold text-foreground">{t('quickCreate.habit')}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">{t('layout.createHabitDesc')}</p>
                     </button>
                   )}
 
                   {financeEnabled ? (
-                    <button
-                      type="button"
-                      onClick={() => setCreateAction('transaction')}
-                      className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60"
-                    >
-                      <ReceiptText size={18} className="mb-2 text-blue-600 dark:text-blue-400" />
-                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{t('quickCreate.finance')}</p>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{t('layout.createTxDesc')}</p>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setCreateAction('transaction')}
+                        className="rounded-xl border border-border p-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                      >
+                        <ReceiptText size={18} className="mb-2 text-primary-ink" />
+                        <p className="text-sm font-semibold text-foreground">{t('quickCreate.finance')}</p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">{t('layout.createTxDesc')}</p>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCreateOpen(false);
+                          openAiAssistant({ tab: 'receipt' });
+                        }}
+                        className="rounded-xl border border-primary/25 bg-accent/50 p-3.5 text-left transition-colors hover:bg-accent"
+                      >
+                        <Receipt size={18} className="mb-2 text-primary-ink" />
+                        <p className="text-sm font-semibold text-foreground">
+                          {isUk ? 'Завантажити чек' : 'Upload receipt'}
+                        </p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          {isUk ? 'Розпізнати фото чеку у витрати' : 'Scan receipt photo into expenses'}
+                        </p>
+                      </button>
+                    </>
                   ) : (
                     <button
                       type="button"
@@ -1140,7 +1184,7 @@ export function Layout() {
                       <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
                         {t('quickCreate.finance')} · {isUk ? 'Активувати' : 'Enable'}
                       </p>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                      <p className="mt-0.5 text-xs text-muted-foreground">
                         {isUk ? 'Відкривається на Рівні 3 або зараз' : 'Unlocks at Level 3 or now'}
                       </p>
                     </button>
@@ -1152,14 +1196,27 @@ export function Layout() {
             {commandTab === 'control' && (
               <div className="space-y-4">
                 {financeEnabled && (
-                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 p-3.5">
+                  <div className="rounded-xl border border-border bg-muted/50 p-3.5">
                     <div className="mb-2 flex items-center justify-between gap-2 text-xs">
                       <span className="font-semibold text-slate-700 dark:text-slate-300">
                         {t('layout.fastOpTitle')}
                       </span>
-                      <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                        {formatMoney(operatingUahNet, 'UAH', language)}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCreateOpen(false);
+                            openAiAssistant({ tab: 'receipt' });
+                          }}
+                          className="inline-flex items-center gap-1 rounded-md border border-primary/25 bg-accent px-2 py-0.5 text-[11px] font-medium text-accent-foreground hover:opacity-90"
+                        >
+                          <Receipt size={11} />
+                          <span>{isUk ? 'Чек по фото' : 'Receipt'}</span>
+                        </button>
+                        <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                          {formatMoney(operatingUahNet, 'UAH', language)}
+                        </span>
+                      </div>
                     </div>
                     <div className="mb-2 flex gap-1.5">
                       <button
@@ -1168,7 +1225,7 @@ export function Layout() {
                         className={`flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded-lg py-1 text-xs font-medium ${
                           fastTxType === 'expense'
                             ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                            : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                            : 'border border-border bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                         }`}
                       >
                         <ArrowUpRight size={13} /> {t('quickCreate.expense')}
@@ -1179,7 +1236,7 @@ export function Layout() {
                         className={`flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded-lg py-1 text-xs font-medium ${
                           fastTxType === 'income'
                             ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                            : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                            : 'border border-border bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                         }`}
                       >
                         <ArrowDownRight size={13} /> {t('quickCreate.income')}
@@ -1195,7 +1252,7 @@ export function Layout() {
                             const acc = scopedQuickAccounts.find(a => String(a.id) === val);
                             if (acc) setFastTxCurrency(acc.currency);
                           }}
-                          className="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                          className="min-w-0 flex-1 rounded-lg border border-border bg-card px-2.5 py-2 text-xs text-foreground outline-none"
                         >
                           <option value="">{t('layout.noAccount')}</option>
                           {scopedQuickAccounts.map(a => (
@@ -1207,7 +1264,7 @@ export function Layout() {
                         <select
                           value={fastTxCurrency}
                           onChange={e => setFastTxCurrency(e.target.value as CurrencyCode)}
-                          className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-2 text-xs font-medium text-slate-900 dark:text-slate-100 outline-none"
+                          className="rounded-lg border border-border bg-card px-2 py-2 text-xs font-medium text-foreground outline-none"
                         >
                           {(['UAH', 'USD', 'EUR', 'PLN', 'GBP'] as CurrencyCode[]).map(cur => (
                             <option key={cur} value={cur}>{cur}</option>
@@ -1220,7 +1277,7 @@ export function Layout() {
                         value={fastTxTitle}
                         onChange={e => setFastTxTitle(e.target.value)}
                         placeholder={t('layout.descShort')}
-                        className="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                        className="min-w-0 flex-1 rounded-lg border border-border bg-card px-3 py-2 text-xs text-foreground outline-none"
                       />
                       <input
                         type="number"
@@ -1228,12 +1285,12 @@ export function Layout() {
                         value={fastTxAmount}
                         onChange={e => setFastTxAmount(e.target.value)}
                         placeholder={CURRENCY_META[fastTxCurrency].symbol}
-                        className="w-24 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs font-mono tabular-nums text-slate-900 dark:text-slate-100 outline-none"
+                        className="w-24 rounded-lg border border-border bg-card px-2.5 py-2 text-xs font-mono tabular-nums text-foreground outline-none"
                       />
                       <button
                         type="button"
                         onClick={handleFastTx}
-                        className="min-h-[36px] rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
+                        className="min-h-[36px] rounded-lg bg-primary px-3.5 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary-hover"
                       >
                         OK
                       </button>
@@ -1249,7 +1306,7 @@ export function Layout() {
                     })}
                   </p>
                   {todayTasks.length === 0 ? (
-                    <p className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 text-center text-xs text-slate-500">
+                    <p className="rounded-xl border border-border p-3 text-center text-xs text-slate-500">
                       {t('layout.noTasksToday')}
                     </p>
                   ) : (
@@ -1259,7 +1316,7 @@ export function Layout() {
                           key={item.id}
                           type="button"
                           onClick={() => toggleTask(item.id)}
-                          className="flex min-h-[40px] w-full items-center gap-2.5 rounded-xl border border-slate-200 dark:border-slate-800 px-3 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                          className="flex min-h-[40px] w-full items-center gap-2.5 rounded-xl border border-border px-3 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800/60"
                         >
                           {item.completed ? (
                             <CheckCircle2 size={16} className="shrink-0 text-emerald-600" />
@@ -1293,8 +1350,8 @@ export function Layout() {
                           onClick={() => toggleHabit(h.id)}
                           className={`flex min-h-[42px] items-center gap-2 rounded-xl border p-2 text-left transition-colors ${
                             h.completedToday
-                              ? 'border-blue-300 bg-blue-50/70 dark:border-blue-800 dark:bg-blue-950/40'
-                              : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                              ? 'border-primary/40 bg-accent'
+                              : 'border-border hover:bg-slate-50 dark:hover:bg-slate-800/60'
                           }`}
                         >
                           <span className="text-base">{h.icon}</span>
@@ -1311,7 +1368,7 @@ export function Layout() {
 
             {commandTab === 'feedback' && (
               <div className="space-y-4">
-                <div className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 p-3.5">
+                <div className="space-y-3 rounded-xl border border-border p-3.5">
                   <div className="grid grid-cols-3 gap-1.5">
                     {([
                       { key: 'comment', label: t('feedback.typeComment'), icon: MessageCircle },
@@ -1327,8 +1384,8 @@ export function Layout() {
                           onClick={() => setFbKind(item.key)}
                           className={`flex min-h-[38px] items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-medium transition-colors ${
                             active
-                              ? 'bg-blue-600 text-white'
-                              : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                              ? 'bg-primary text-primary-foreground'
+                              : 'border border-border text-slate-600 dark:text-slate-300'
                           }`}
                         >
                           <KindIcon size={13} />
@@ -1342,7 +1399,7 @@ export function Layout() {
                     <select
                       value={fbArea}
                       onChange={e => setFbArea(e.target.value)}
-                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                      className="rounded-lg border border-border bg-card px-3 py-2 text-xs text-foreground outline-none"
                     >
                       {feedbackAreas.map(area => (
                         <option key={area.id} value={area.id}>
@@ -1354,7 +1411,7 @@ export function Layout() {
                       value={fbTitle}
                       onChange={e => setFbTitle(e.target.value)}
                       placeholder={t('layout.feedbackSubjectPh')}
-                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                      className="rounded-lg border border-border bg-card px-3 py-2 text-xs text-foreground outline-none"
                     />
                   </div>
                   <textarea
@@ -1362,13 +1419,13 @@ export function Layout() {
                     onChange={e => setFbMessage(e.target.value)}
                     placeholder={t('layout.feedbackDetailPh')}
                     rows={3}
-                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 outline-none resize-none"
+                    className="w-full rounded-lg border border-border bg-card p-2.5 text-xs text-foreground outline-none resize-none"
                   />
                   <div className="flex items-center justify-between gap-2">
                     <button
                       type="button"
                       onClick={handleSubmitFeedback}
-                      className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700"
+                      className="rounded-lg bg-primary px-4 py-2 text-xs font-medium text-primary-foreground hover:bg-primary-hover"
                     >
                       {t('layout.feedbackSaveBtn')}
                     </button>
@@ -1400,7 +1457,7 @@ export function Layout() {
                       <button
                         type="button"
                         onClick={handleCopyFeedbackReport}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-primary-ink hover:underline"
                       >
                         {fbCopied ? <Check size={13} /> : <Copy size={13} />}
                         <span>{fbCopied ? t('common.copied') : t('layout.feedbackCopyBtn')}</span>
@@ -1410,13 +1467,13 @@ export function Layout() {
                       {filteredFeedback.map((entry: FeedbackEntry) => (
                         <div
                           key={entry.id}
-                          className="flex items-start justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800 p-2.5 text-xs"
+                          className="flex items-start justify-between gap-2 rounded-lg border border-border p-2.5 text-xs"
                         >
                           <div className="min-w-0 flex-1">
-                            <p className={`font-medium ${entry.resolved ? 'line-through text-slate-400' : 'text-slate-900 dark:text-slate-100'}`}>
+                            <p className={`font-medium ${entry.resolved ? 'line-through text-slate-400' : 'text-foreground'}`}>
                               {entry.title}
                             </p>
-                            <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                            <p className="mt-0.5 text-[11px] text-muted-foreground">
                               {entry.area} · {entry.message}
                             </p>
                           </div>
@@ -1451,7 +1508,7 @@ export function Layout() {
               <button
                 type="button"
                 onClick={() => setCreateAction(null)}
-                className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-medium text-primary-ink hover:underline"
               >
                 <ArrowLeft size={14} /> {t('common.back')}
               </button>
@@ -1480,7 +1537,7 @@ export function Layout() {
                     closeCreate();
                     openAiAssistant({ tab: 'co-plan', focus, seedPrompt: draftSeed.trim() });
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/30 px-2.5 py-1 text-xs font-medium text-blue-700 dark:text-blue-300 hover:bg-blue-100/80 dark:hover:bg-blue-950/50 transition-colors"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-primary/25 bg-accent/80 px-2.5 py-1 text-xs font-medium text-accent-foreground hover:bg-accent transition-colors"
                 >
                   <Sparkles size={12} />
                   <span>{isUk ? 'Спланувати через діалог з ШІ' : 'Co-plan with AI questions'}</span>
@@ -1495,14 +1552,14 @@ export function Layout() {
                   value={task.title}
                   onChange={e => setTask(c => ({ ...c, title: e.target.value }))}
                   placeholder={t('dashboard.task_title')}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-sm text-slate-900 dark:text-slate-100 outline-none focus:border-blue-500"
+                  className="w-full rounded-xl border border-border bg-card p-3 text-sm text-foreground outline-none focus:border-primary"
                 />
 
                 <div>
                   <p className="mb-1.5 text-xs font-medium text-slate-600 dark:text-slate-400">
                     {isUk ? 'Куди додати' : 'Where to place'}
                   </p>
-                  <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
+                  <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-muted p-1">
                     {([
                       { id: 'inbox', label: isUk ? 'Вхідні (Inbox)' : 'Inbox' },
                       { id: 'today', label: t('nav.today') },
@@ -1514,7 +1571,7 @@ export function Layout() {
                         onClick={() => setTask(c => ({ ...c, placement: opt.id }))}
                         className={`rounded-lg py-1.5 text-xs font-medium transition-colors ${
                           task.placement === opt.id
-                            ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                            ? 'bg-card text-card-foreground shadow-xs'
                             : 'text-slate-600 dark:text-slate-400'
                         }`}
                       >
@@ -1529,7 +1586,7 @@ export function Layout() {
                     type="date"
                     value={task.date}
                     onChange={e => setTask(c => ({ ...c, date: e.target.value }))}
-                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-sm text-slate-900 dark:text-slate-100 outline-none"
+                    className="w-full rounded-xl border border-border bg-card p-2.5 text-sm text-foreground outline-none"
                   />
                 )}
 
@@ -1537,7 +1594,7 @@ export function Layout() {
                   <select
                     value={task.priority}
                     onChange={e => setTask(c => ({ ...c, priority: e.target.value as 'High' | 'Medium' | 'Low' }))}
-                    className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                    className="rounded-xl border border-border bg-card p-2.5 text-xs text-foreground outline-none"
                   >
                     <option value="High">{t('common.high')}</option>
                     <option value="Medium">{t('common.medium')}</option>
@@ -1548,12 +1605,12 @@ export function Layout() {
                     value={task.time}
                     onChange={e => setTask(c => ({ ...c, time: e.target.value }))}
                     placeholder={t('planner.startTime')}
-                    className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                    className="rounded-xl border border-border bg-card p-2.5 text-xs text-foreground outline-none"
                   />
                   <select
                     value={task.duration}
                     onChange={e => setTask(c => ({ ...c, duration: Number(e.target.value) }))}
-                    className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                    className="rounded-xl border border-border bg-card p-2.5 text-xs text-foreground outline-none"
                   >
                     {[15, 30, 45, 60, 90, 120].map(m => (
                       <option key={m} value={m}>{m} {t('common.min')}</option>
@@ -1565,7 +1622,7 @@ export function Layout() {
                   <select
                     value={task.goalId}
                     onChange={e => setTask(c => ({ ...c, goalId: e.target.value }))}
-                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                    className="w-full rounded-xl border border-border bg-card p-2.5 text-xs text-foreground outline-none"
                   >
                     <option value="">{t('hub.noGoalOption')}</option>
                     {strategicGoals.map(g => (
@@ -1579,25 +1636,60 @@ export function Layout() {
                   onChange={e => setTask(c => ({ ...c, desc: e.target.value }))}
                   placeholder={t('planner.details')}
                   rows={2}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-sm text-slate-900 dark:text-slate-100 outline-none resize-none"
+                  className="w-full rounded-xl border border-border bg-card p-2.5 text-sm text-foreground outline-none resize-none"
                 />
               </div>
             )}
 
             {createAction === 'note' && (
               <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/25 bg-accent/70 px-3 py-2">
+                  <button
+                    type="button"
+                    onClick={quickNoteDictation.toggle}
+                    disabled={!quickNoteDictation.isSupported}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-40 ${
+                      quickNoteDictation.isRecording
+                        ? 'bg-red-600 text-white'
+                        : 'bg-primary text-primary-foreground hover:bg-primary-hover'
+                    }`}
+                  >
+                    {quickNoteDictation.isRecording ? <MicOff size={13} /> : <Mic size={13} />}
+                    <span>
+                      {quickNoteDictation.isRecording
+                        ? (isUk ? 'Зупинити запис' : 'Stop dictation')
+                        : (isUk ? 'Надиктувати голосом' : 'Dictate note')}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      quickNoteDictation.stop();
+                      setQuickDictateAiOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-card px-2.5 py-1.5 text-xs font-medium text-primary-ink hover:bg-accent"
+                  >
+                    <Sparkles size={13} />
+                    <span>{isUk ? 'Варіанти оформлення з ШІ' : 'AI format & setup'}</span>
+                  </button>
+                </div>
+                {quickNoteDictation.interimText && (
+                  <p className="text-xs text-primary-ink italic">
+                    🎙 {quickNoteDictation.interimText}
+                  </p>
+                )}
                 <input
                   autoFocus
                   value={noteForm.title}
                   onChange={e => setNoteForm(c => ({ ...c, title: e.target.value }))}
                   placeholder={isUk ? 'Заголовок нотатки' : 'Note title'}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-sm text-slate-900 dark:text-slate-100 outline-none"
+                  className="w-full rounded-xl border border-border bg-card p-3 text-sm text-foreground outline-none"
                 />
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <select
                     value={noteForm.category}
                     onChange={e => setNoteForm(c => ({ ...c, category: e.target.value as NoteCategory }))}
-                    className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                    className="rounded-xl border border-border bg-card p-2.5 text-xs text-foreground outline-none"
                   >
                     {NOTE_CATEGORIES.map(cat => (
                       <option key={cat} value={cat}>{cat}</option>
@@ -1607,10 +1699,10 @@ export function Layout() {
                     value={noteForm.tagsText}
                     onChange={e => setNoteForm(c => ({ ...c, tagsText: e.target.value }))}
                     placeholder={isUk ? 'Теги через кому' : 'Tags (comma separated)'}
-                    className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                    className="rounded-xl border border-border bg-card p-2.5 text-xs text-foreground outline-none"
                   />
                 </div>
-                <div className="space-y-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 p-3">
+                <div className="space-y-2 rounded-xl border border-border bg-slate-50/60 dark:bg-slate-900/40 p-3">
                   <p className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
                     {isUk
                       ? 'Прив’язка (опційно — залиште пустим, щоб створити окрему нотатку)'
@@ -1621,18 +1713,20 @@ export function Layout() {
                       <select
                         value={noteForm.goalId}
                         onChange={e => setNoteForm(c => ({ ...c, goalId: e.target.value }))}
-                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                        className="rounded-lg border border-border bg-card p-2 text-xs text-foreground outline-none"
                       >
                         <option value="">{isUk ? 'Ціль (опційно)' : 'Goal (optional)'}</option>
-                        {strategicGoals.map(g => (
-                          <option key={g.id} value={g.id}>{g.title}</option>
-                        ))}
+                        {strategicGoals
+                          .filter(g => matchesGoalScope(g, 'personal'))
+                          .map(g => (
+                            <option key={g.id} value={g.id}>{g.title}</option>
+                          ))}
                       </select>
                     )}
                     <select
                       value={noteForm.taskId}
                       onChange={e => setNoteForm(c => ({ ...c, taskId: e.target.value }))}
-                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                      className="rounded-lg border border-border bg-card p-2 text-xs text-foreground outline-none"
                     >
                       <option value="">{isUk ? 'Задача (опційно)' : 'Task (optional)'}</option>
                       {tasks.filter(tk => !tk.completed).slice(0, 30).map(tk => (
@@ -1644,7 +1738,7 @@ export function Layout() {
                     <select
                       value={noteForm.eventId}
                       onChange={e => setNoteForm(c => ({ ...c, eventId: e.target.value }))}
-                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                      className="rounded-lg border border-border bg-card p-2 text-xs text-foreground outline-none"
                     >
                       <option value="">{isUk ? 'План / подія (опційно)' : 'Plan / event (optional)'}</option>
                       {calendarEvents.slice(0, 30).map(ev => (
@@ -1658,9 +1752,9 @@ export function Layout() {
                 <textarea
                   value={noteForm.content}
                   onChange={e => setNoteForm(c => ({ ...c, content: e.target.value }))}
-                  placeholder={isUk ? 'Запишіть думку, конспект або рішення...' : 'Write your thought, summary, or decision...'}
+                  placeholder={isUk ? 'Запишіть або надиктуйте думку, конспект або рішення...' : 'Write or dictate your thought, summary, or decision...'}
                   rows={4}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-sm text-slate-900 dark:text-slate-100 outline-none resize-none"
+                  className="w-full rounded-xl border border-border bg-card p-3 text-sm text-foreground outline-none resize-none"
                 />
               </div>
             )}
@@ -1672,9 +1766,9 @@ export function Layout() {
                   value={habit.name}
                   onChange={e => setHabit(c => ({ ...c, name: e.target.value }))}
                   placeholder={t('dashboard.habit_placeholder')}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-sm text-slate-900 dark:text-slate-100 outline-none"
+                  className="w-full rounded-xl border border-border bg-card p-3 text-sm text-foreground outline-none"
                 />
-                <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
+                <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-muted p-1">
                   {([
                     { id: 'daily', label: isUk ? 'Щодня' : 'Daily' },
                     { id: 'weekly_target', label: isUk ? 'N / тиждень' : 'N / week' },
@@ -1686,7 +1780,7 @@ export function Layout() {
                       onClick={() => setHabit(c => ({ ...c, scheduleType: s.id }))}
                       className={`rounded-lg py-1.5 text-xs font-medium ${
                         habit.scheduleType === s.id
-                          ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                          ? 'bg-card text-card-foreground shadow-xs'
                           : 'text-slate-600 dark:text-slate-400'
                       }`}
                     >
@@ -1703,7 +1797,7 @@ export function Layout() {
                       max={7}
                       value={habit.weeklyTarget}
                       onChange={e => setHabit(c => ({ ...c, weeklyTarget: Math.max(1, Math.min(7, Number(e.target.value) || 1)) }))}
-                      className="w-20 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-center font-mono"
+                      className="w-20 rounded-lg border border-border bg-card px-2.5 py-1.5 text-center font-mono"
                     />
                   </label>
                 )}
@@ -1733,8 +1827,8 @@ export function Layout() {
                           }
                           className={`rounded-lg py-2 text-xs font-medium ${
                             active
-                              ? 'bg-blue-600 text-white'
-                              : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                              ? 'bg-primary text-primary-foreground'
+                              : 'border border-border text-slate-600 dark:text-slate-300'
                           }`}
                         >
                           {item.l}
@@ -1749,32 +1843,6 @@ export function Layout() {
 
             {createAction === 'transaction' && (
               <div className="space-y-3">
-                {fopEnabled && (
-                  <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
-                    <button
-                      type="button"
-                      onClick={() => setTransaction(c => ({ ...c, scope: 'personal', isFopIncome: false, accountId: '', category: '' }))}
-                      className={`rounded-lg py-1.5 text-xs font-medium ${
-                        transaction.scope === 'personal'
-                          ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                          : 'text-slate-500 dark:text-slate-400'
-                      }`}
-                    >
-                      {t('mode.personal')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTransaction(c => ({ ...c, scope: 'fop', isFopIncome: c.type === 'income', accountId: '', category: '' }))}
-                      className={`rounded-lg py-1.5 text-xs font-medium ${
-                        transaction.scope === 'fop'
-                          ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                          : 'text-slate-500 dark:text-slate-400'
-                      }`}
-                    >
-                      {t('mode.fop')}
-                    </button>
-                  </div>
-                )}
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -1782,18 +1850,18 @@ export function Layout() {
                     className={`rounded-xl py-2.5 text-xs font-medium ${
                       transaction.type === 'expense'
                         ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                        : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                        : 'border border-border text-slate-600 dark:text-slate-300'
                     }`}
                   >
                     {t('quickCreate.expense')}
                   </button>
                   <button
                     type="button"
-                    onClick={() => setTransaction(c => ({ ...c, type: 'income', category: '', isFopIncome: c.scope === 'fop' }))}
+                    onClick={() => setTransaction(c => ({ ...c, type: 'income', category: '', isFopIncome: false }))}
                     className={`rounded-xl py-2.5 text-xs font-medium ${
                       transaction.type === 'income'
                         ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                        : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                        : 'border border-border text-slate-600 dark:text-slate-300'
                     }`}
                   >
                     {t('quickCreate.income')}
@@ -1804,7 +1872,7 @@ export function Layout() {
                   value={transaction.title}
                   onChange={e => setTransaction(c => ({ ...c, title: e.target.value }))}
                   placeholder={t('finance.title_label')}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-sm text-slate-900 dark:text-slate-100 outline-none"
+                  className="w-full rounded-xl border border-border bg-card p-3 text-sm text-foreground outline-none"
                 />
                 <div className="grid grid-cols-3 gap-2">
                   <input
@@ -1813,12 +1881,12 @@ export function Layout() {
                     value={transaction.amount}
                     onChange={e => setTransaction(c => ({ ...c, amount: e.target.value }))}
                     placeholder={t('finance.amount')}
-                    className="col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-sm font-mono tabular-nums text-slate-900 dark:text-slate-100 outline-none"
+                    className="col-span-2 rounded-xl border border-border bg-card p-3 text-sm font-mono tabular-nums text-foreground outline-none"
                   />
                   <select
                     value={transaction.currency}
                     onChange={e => setTransaction(c => ({ ...c, currency: e.target.value as CurrencyCode }))}
-                    className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-xs font-medium text-slate-900 dark:text-slate-100 outline-none"
+                    className="rounded-xl border border-border bg-card p-3 text-xs font-medium text-foreground outline-none"
                   >
                     {(['UAH', 'USD', 'EUR', 'PLN', 'GBP'] as CurrencyCode[]).map(cur => (
                       <option key={cur} value={cur}>{cur}</option>
@@ -1828,18 +1896,18 @@ export function Layout() {
                 <select
                   value={transaction.category}
                   onChange={e => setTransaction(c => ({ ...c, category: e.target.value }))}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-sm text-slate-900 dark:text-slate-100 outline-none"
+                  className="w-full rounded-xl border border-border bg-card p-3 text-sm text-foreground outline-none"
                 >
                   <option value="">{t('layout.chooseCat')}</option>
                   {budgetCategories
-                    .filter(c => (c.type || 'expense') === transaction.type && matchesCategoryScope(c, transaction.scope))
+                    .filter(c => (c.type || 'expense') === transaction.type && matchesCategoryScope(c, 'personal'))
                     .map(c => (
                       <option key={c.id} value={c.name}>
                         {c.emoji} {translateBuiltInCategory(c.name, t)}
                       </option>
                     ))}
                 </select>
-                {financeAccounts.filter(a => getAccountScope(a) === transaction.scope).length > 0 && (
+                {financeAccounts.filter(a => getAccountScope(a) === 'personal').length > 0 && (
                   <select
                     value={transaction.accountId}
                     onChange={e => {
@@ -1847,11 +1915,11 @@ export function Layout() {
                       const acc = financeAccounts.find(a => String(a.id) === val);
                       setTransaction(c => ({ ...c, accountId: val, currency: acc ? acc.currency : c.currency }));
                     }}
-                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-sm text-slate-900 dark:text-slate-100 outline-none"
+                    className="w-full rounded-xl border border-border bg-card p-3 text-sm text-foreground outline-none"
                   >
                     <option value="">{t('layout.noAccount')}</option>
                     {financeAccounts
-                      .filter(a => getAccountScope(a) === transaction.scope)
+                      .filter(a => getAccountScope(a) === 'personal')
                       .map(a => (
                         <option key={a.id} value={String(a.id)}>
                           {a.name} ({a.currency})
@@ -1869,13 +1937,13 @@ export function Layout() {
                   value={goal.title}
                   onChange={e => setGoal(c => ({ ...c, title: e.target.value }))}
                   placeholder={t('strategy.obj_name')}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-sm text-slate-900 dark:text-slate-100 outline-none"
+                  className="w-full rounded-xl border border-border bg-card p-3 text-sm text-foreground outline-none"
                 />
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <select
                     value={goal.lifeAreaId}
                     onChange={e => setGoal(c => ({ ...c, lifeAreaId: e.target.value }))}
-                    className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                    className="rounded-xl border border-border bg-card p-2.5 text-xs text-foreground outline-none"
                   >
                     {lifeAreas.map(a => (
                       <option key={a.id} value={a.id}>{a.name}</option>
@@ -1885,20 +1953,20 @@ export function Layout() {
                     type="month"
                     value={goal.deadline}
                     onChange={e => setGoal(c => ({ ...c, deadline: e.target.value }))}
-                    className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                    className="rounded-xl border border-border bg-card p-2.5 text-xs text-foreground outline-none"
                   />
                 </div>
                 <input
                   value={goal.desiredResult}
                   onChange={e => setGoal(c => ({ ...c, desiredResult: e.target.value }))}
                   placeholder={isUk ? 'Бажаний результат (як зрозумієте, що досягли)' : 'Desired outcome'}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                  className="w-full rounded-xl border border-border bg-card p-2.5 text-xs text-foreground outline-none"
                 />
                 <input
                   value={goal.nextAction}
                   onChange={e => setGoal(c => ({ ...c, nextAction: e.target.value }))}
                   placeholder={isUk ? 'Наступна конкретна дія' : 'Immediate Next Action'}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                  className="w-full rounded-xl border border-border bg-card p-2.5 text-xs text-foreground outline-none"
                 />
                 <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
                   <input
@@ -1914,7 +1982,7 @@ export function Layout() {
                     <button
                       type="button"
                       onClick={() => setGoalSteps(c => [...c, { title: '', deadline: '', comment: '' }])}
-                      className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                      className="text-xs font-medium text-primary-ink hover:underline"
                     >
                       + {t('common.add')}
                     </button>
@@ -1927,7 +1995,7 @@ export function Layout() {
                         setGoalSteps(c => c.map((s, idx) => (idx === i ? { ...s, title: e.target.value } : s)))
                       }
                       placeholder={t('layout.goalStepTitlePh', { num: i + 1 })}
-                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                      className="w-full rounded-lg border border-border bg-card p-2 text-xs text-foreground outline-none"
                     />
                   ))}
                 </div>
@@ -1939,7 +2007,7 @@ export function Layout() {
                     <button
                       type="button"
                       onClick={() => setGoalTasks(c => [...c, { title: '', deadline: '' }])}
-                      className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                      className="text-xs font-medium text-primary-ink hover:underline"
                     >
                       + {t('common.add')}
                     </button>
@@ -1952,7 +2020,7 @@ export function Layout() {
                           setGoalTasks(c => c.map((x, idx) => (idx === i ? { ...x, title: e.target.value } : x)))
                         }
                         placeholder={t('layout.taskPh', { num: i + 1 })}
-                        className="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                        className="min-w-0 flex-1 rounded-lg border border-border bg-card p-2 text-xs text-foreground outline-none"
                       />
                       <input
                         type="date"
@@ -1960,7 +2028,7 @@ export function Layout() {
                         onChange={e =>
                           setGoalTasks(c => c.map((x, idx) => (idx === i ? { ...x, deadline: e.target.value } : x)))
                         }
-                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 text-xs text-slate-900 dark:text-slate-100 outline-none"
+                        className="rounded-lg border border-border bg-card p-2 text-xs text-foreground outline-none"
                       />
                     </div>
                   ))}
@@ -1971,7 +2039,7 @@ export function Layout() {
             <button
               type="button"
               onClick={saveQuickAction}
-              className="w-full rounded-xl bg-blue-600 py-3 text-sm font-medium text-white hover:bg-blue-700 transition-colors"
+              className="w-full rounded-xl bg-primary py-3 text-sm font-medium text-primary-foreground hover:bg-primary-hover transition-colors"
             >
               {t('common.save')}
             </button>
@@ -1992,6 +2060,32 @@ export function Layout() {
         onOpenAi={() => {
           setSearchOpen(false);
           openDefaultAi();
+        }}
+      />
+      <DictateNoteModal
+        isOpen={quickDictateAiOpen}
+        onClose={() => setQuickDictateAiOpen(false)}
+        mode="create"
+        initialText={noteForm.content || noteForm.title}
+        autoStartMic={false}
+        onConfirm={payload => {
+          const created = addNote({
+            ...payload,
+            externalLinks: [],
+          });
+          setNoteForm({
+            title: '',
+            category: 'quick',
+            tagsText: '',
+            content: '',
+            goalId: '',
+            taskId: '',
+            eventId: '',
+          });
+          setQuickDictateAiOpen(false);
+          closeCreate();
+          toast.success(isUk ? 'Нотатку створено з ШІ' : 'AI note created');
+          navigate(`/notes?note=${created.id}`);
         }}
       />
     </div>

@@ -26,10 +26,10 @@ const TYPE_STYLE: Record<NotificationType, { bg: string; border: string; icon: R
     iconBg: 'bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400',
   },
   info: {
-    bg: 'bg-blue-50 dark:bg-blue-900/10',
-    border: 'border-blue-200 dark:border-blue-800/50',
+    bg: 'bg-accent/60',
+    border: 'border-primary/25',
     icon: <Info size={18} />,
-    iconBg: 'bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400',
+    iconBg: 'bg-accent text-primary-ink',
   },
 };
 
@@ -76,20 +76,20 @@ export function Notifications() {
 
   return (
     <div className="flex min-h-full flex-col pb-6 md:pb-12">
-      <div className="md:sticky md:top-0 z-20 border-b border-gray-200/50 bg-white/95 px-4 pb-4 pt-4 md:pt-6 backdrop-blur-xl dark:border-gray-800 dark:bg-[#121212]/95">
+      <div className="md:sticky md:top-0 z-20 border-b border-border bg-card/95 px-4 pb-4 pt-4 md:pt-6 backdrop-blur-xl">
         <div className="mx-auto max-w-4xl">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-3">
               <button
                 onClick={() => navigate(-1)}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-muted text-muted-foreground hover:text-foreground"
               >
                 <ChevronLeft size={20} />
               </button>
               <div className="flex items-center gap-2">
                 <div>
-                  <h1 className="text-xl font-bold text-gray-900 dark:text-white">{t('notif.title')}</h1>
-                  {unreadCount > 0 && <p className="text-[11px] text-gray-500">{t('notif.unreadCount', { count: unreadCount })}</p>}
+                  <h1 className="text-xl font-bold text-foreground">{t('notif.title')}</h1>
+                  {unreadCount > 0 && <p className="text-[11px] text-muted-foreground">{t('notif.unreadCount', { count: unreadCount })}</p>}
                 </div>
                 <HelpTip
                   title={t('notif.helpTitle')}
@@ -101,14 +101,14 @@ export function Notifications() {
               {unreadCount > 0 && (
                 <button
                   onClick={markAllRead}
-                  className="flex items-center gap-1.5 rounded-xl bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-600 dark:bg-blue-900/20 dark:text-blue-400"
+                  className="flex items-center gap-1.5 rounded-xl bg-accent px-3 py-1.5 text-xs font-bold text-accent-foreground"
                 >
                   <CheckCheck size={14} /> {t('notif.mark_all')}
                 </button>
               )}
               <button
                 onClick={() => navigate('/settings')}
-                className="flex items-center gap-1.5 rounded-xl bg-gray-100 px-3 py-1.5 text-xs font-bold text-gray-700 dark:bg-gray-800 dark:text-gray-200"
+                className="flex items-center gap-1.5 rounded-xl bg-muted px-3 py-1.5 text-xs font-bold text-foreground hover:bg-accent"
               >
                 <Settings size={14} /> {t('notif.settingsBtn')}
               </button>
@@ -121,7 +121,7 @@ export function Notifications() {
                 key={f}
                 onClick={() => setFilter(f)}
                 className={`rounded-xl px-3 py-1.5 text-[11px] font-bold transition-all ${
-                  filter === f ? 'bg-gray-900 text-white dark:bg-white dark:text-gray-900' : 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400'
+                  filter === f ? 'bg-primary text-primary-foreground shadow-xs' : 'bg-muted text-muted-foreground hover:text-foreground'
                 }`}
               >
                 {f === 'all'
@@ -139,7 +139,7 @@ export function Notifications() {
 
       <div className="mx-auto w-full max-w-4xl flex-1 space-y-5 px-4 py-4">
         {webPerm !== 'unsupported' && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-100 bg-blue-50/70 px-4 py-3 dark:border-blue-900/40 dark:bg-blue-900/15">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/20 bg-accent/70 px-4 py-3">
             <div className="min-w-0 flex-1">
               <p className="text-xs font-bold text-gray-900 dark:text-white">{t('notif.browserTitle')}</p>
               <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('notif.browserDesc')}</p>
@@ -151,7 +151,7 @@ export function Notifications() {
                   const res = await requestWebNotificationPermission();
                   setWebPerm(res);
                 }}
-                className="rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700"
+                className="rounded-xl bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground hover:bg-primary-hover"
               >
                 {t('notif.browserBtn')}
               </button>
@@ -159,7 +159,7 @@ export function Notifications() {
               <button
                 type="button"
                 onClick={() => void showWebNotification('NEXOS', t('notif.browserTestBody'), 'nexos-test')}
-                className="rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-blue-700 shadow-xs dark:bg-gray-800 dark:text-blue-300"
+                className="rounded-xl bg-card px-3 py-1.5 text-xs font-bold text-accent-foreground shadow-xs"
               >
                 {t('notif.browserTestBtn')}
               </button>
@@ -226,7 +226,7 @@ function NotificationCard({
       onClick={() => !notif.read && onRead(notif.id)}
       className={`relative rounded-[20px] border p-4 transition-all ${cfg.bg} ${cfg.border} ${!notif.read ? 'shadow-sm' : 'opacity-75'}`}
     >
-      {!notif.read && <div className="absolute right-4 top-4 h-2 w-2 rounded-full bg-blue-600" />}
+      {!notif.read && <div className="absolute right-4 top-4 h-2 w-2 rounded-full bg-primary" />}
       <div className="flex items-start gap-3 pr-4">
         <div className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl ${cfg.iconBg}`}>{cfg.icon}</div>
         <div className="min-w-0 flex-1">
@@ -246,7 +246,7 @@ function NotificationCard({
                     e.stopPropagation();
                     onAction(notif.action!.path);
                   }}
-                  className="rounded-lg bg-white/60 px-2 py-1 text-[10px] font-bold text-blue-600 dark:bg-gray-800/60 dark:text-blue-400"
+                  className="rounded-lg bg-card/80 px-2 py-1 text-[10px] font-bold text-primary-ink"
                 >
                   {notif.action.label} →
                 </button>

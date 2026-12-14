@@ -18,12 +18,18 @@ function getInitialSplashIdx(): number {
 function Shell({ children }: { children: ReactNode }) {
   const { t, language, setLanguage } = useLanguage();
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-br from-[#0f172a] via-[#1e3a5f] to-[#0f172a] p-5">
+    <div
+      className="flex min-h-screen flex-col items-center justify-center p-5"
+      style={{
+        backgroundImage:
+          'linear-gradient(135deg, var(--shell-from, #0f172a), var(--shell-via, #1e3a5f), var(--shell-to, #0f172a))',
+      }}
+    >
       <div className="w-full max-w-sm">
         <div className="mb-6 flex flex-col items-center">
-          <NexosLogo size={72} />
-          <h1 className="mt-4 text-3xl font-black tracking-widest text-white">{t('app.name')}</h1>
-          <p className="mt-1 text-center text-sm text-blue-300">{t('app.tagline')}</p>
+          <NexosLogo size={64} />
+          <h1 className="mt-4 text-2xl font-bold tracking-tight text-white">{t('app.name')}</h1>
+          <p className="mt-1 text-center text-sm text-white/75">{t('app.tagline')}</p>
         </div>
 
         <div className="mb-4 flex flex-wrap justify-center gap-1.5">
@@ -35,7 +41,7 @@ function Shell({ children }: { children: ReactNode }) {
               className={`rounded-lg px-2 py-1 text-[11px] font-bold transition-all ${
                 language === code
                   ? 'bg-white text-slate-900 shadow-sm'
-                  : 'bg-white/10 text-blue-100 hover:bg-white/20'
+                  : 'bg-white/10 text-white/85 hover:bg-white/20'
               }`}
             >
               {meta.flag} {code.toUpperCase()}
@@ -51,7 +57,7 @@ function Shell({ children }: { children: ReactNode }) {
 
 function Card({ children }: { children: ReactNode }) {
   return (
-    <div className="rounded-[28px] border border-white/20 bg-white/95 p-6 shadow-2xl shadow-black/40 backdrop-blur-xl dark:bg-gray-900/95">
+    <div className="rounded-xl border border-white/15 bg-card p-6 shadow-xl">
       {children}
     </div>
   );
@@ -101,7 +107,7 @@ export function Splash({
   return (
     <Shell>
       <div className="space-y-4">
-        <div className="rounded-2xl border border-white/15 bg-white/10 p-5 shadow-xl backdrop-blur-md">
+        <div className="rounded-xl border border-white/15 bg-white/10 p-5 shadow-lg backdrop-blur-md">
           <div className="mb-3 flex items-center justify-between gap-2">
             <span className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold tracking-wide ${meta.badgeClass}`}>
               <Icon size={13} />
@@ -110,7 +116,7 @@ export function Splash({
             <button
               type="button"
               onClick={pickAnother}
-              className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-blue-100 transition-colors hover:bg-white/20 active:scale-[0.98]"
+              className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white/85 transition-colors hover:bg-white/20 active:scale-[0.98]"
             >
               <RefreshCw size={12} />
               {t('splash.another')}
@@ -125,7 +131,7 @@ export function Splash({
           {!readyToEnter ? (
             <>
               <div className="h-7 w-7 animate-spin rounded-full border-[3px] border-white/20 border-t-white" />
-              <p className="text-xs font-medium text-blue-200">{t('common.loading')}</p>
+              <p className="text-xs font-medium text-white/80">{t('common.loading')}</p>
             </>
           ) : (
             onSkip && (

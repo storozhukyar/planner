@@ -76,7 +76,7 @@ export interface DashboardDisplayPrefs {
 export const DEFAULT_DASHBOARD_PREFS: DashboardDisplayPrefs = {
   showSchedule: true,
   showQuickNotes: true,
-  showEvolutionStrip: true,
+  showEvolutionStrip: false,
   showActiveGoals: true,
   showHabits: true,
   showFinanceSummary: true,

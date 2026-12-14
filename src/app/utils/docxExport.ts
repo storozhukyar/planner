@@ -18,6 +18,12 @@ import type { AIAnalyticsAudit, SystemSnapshotInput } from '../ai/nexosAi';
 import { getDateLocale, getIntlLocale } from '../i18n/LanguageContext';
 import { getStoredLanguage, getTranslation, type Language } from '../i18n/translations';
 import { DOCX_BUNDLES } from '../i18n/locales/docxStrings';
+import {
+  getBudgetCategoryScope,
+  getSavingsGoalScope,
+  getTransactionScope,
+  matchesGoalScope,
+} from './fop';
 import { habitAnalytics, monthlyStats, weeklyStats } from './stats';
 
 function heading(text: string, level: (typeof HeadingLevel)[keyof typeof HeadingLevel] = HeadingLevel.HEADING_2) {
@@ -109,14 +115,20 @@ export async function generateAnalyticsDocxBlob(
     userProfile,
     tasks,
     habits,
-    transactions,
-    budgetCategories,
-    savingsGoals,
-    strategicGoals,
+    transactions: rawTransactions,
+    budgetCategories: rawBudgetCategories,
+    savingsGoals: rawSavingsGoals,
+    strategicGoals: rawStrategicGoals,
+    financeAccounts = [],
     attentionSignals,
     evolutionStage = 'organizer',
     todayStr,
   } = snapshot;
+
+  const transactions = rawTransactions.filter(t => getTransactionScope(t, financeAccounts) === 'personal');
+  const budgetCategories = rawBudgetCategories.filter(c => getBudgetCategoryScope(c) !== 'fop');
+  const savingsGoals = rawSavingsGoals.filter(g => getSavingsGoalScope(g) === 'personal');
+  const strategicGoals = rawStrategicGoals.filter(g => matchesGoalScope(g, 'personal'));
 
   const week = weeklyStats(tasks, new Date(), dateLoc);
   const month = monthlyStats(tasks);

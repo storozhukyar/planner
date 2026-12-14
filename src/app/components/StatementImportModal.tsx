@@ -22,12 +22,8 @@ import { useLanguage, type TranslateFn } from '../i18n/LanguageContext';
 import { translateBuiltInCategory } from '../i18n/helpers';
 import { toDateStr } from '../utils/date';
 import {
-  FOP_TAX_CATEGORY,
   getAccountScope,
-  isFopTaxableIncomeTx,
-  isTaxPaymentTx,
   matchesGoalScope,
-  type WorkspaceMode,
 } from '../utils/fop';
 
 interface StatementImportModalProps {
@@ -71,8 +67,6 @@ interface ImportRow {
   externalId?: string;
   isDuplicate: boolean;
   selected: boolean;
-  isFopIncome?: boolean;
-  isTaxPayment?: boolean;
 }
 
 const CURRENCIES: CurrencyCode[] = ['UAH', 'USD', 'EUR', 'PLN', 'GBP'];
@@ -184,9 +178,6 @@ function guessCategory(title: string, rawCategory: string, type: 'income' | 'exp
     if (/фріланс|upwork|fiverr|консульт|гонорар/.test(q)) return 'Фріланс';
     if (/кешбек|cashback|відсотк|депозит|дивіденд/.test(q)) return 'Інвестиції';
     return 'Інший дохід';
-  }
-  if (type === 'expense' && /єсв|єдиний податок|військовий збір|податок|дпс|казначейств|tax service|unified tax/.test(q)) {
-    return FOP_TAX_CATEGORY;
   }
   if (/сільпо|атб|фора|новус|варус|ашан|metro|продукт|супермаркет|кафе|кав|coffee|food|restaurant|glovo|bolt food|мак|kfc/.test(q)) {
     return 'Продукти';
@@ -357,7 +348,6 @@ function txDuplicateKey(date: string, type: 'income' | 'expense', amount: number
 
 export function StatementImportModal({ isOpen, onClose }: StatementImportModalProps) {
   const {
-    workspaceMode,
     transactions,
     addTransaction,
     ensureBudgetCategory,
@@ -365,12 +355,14 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
     getAccountBalance,
     updateFinanceAccount,
     strategicGoals,
-    userProfile,
   } = useAppContext();
   const { language, t } = useLanguage();
-  const fopConfig = userProfile.fopConfig;
 
-  const [importScope, setImportScope] = useState<WorkspaceMode>(workspaceMode);
+  const personalAccounts = useMemo(
+    () => financeAccounts.filter(a => getAccountScope(a) === 'personal'),
+    [financeAccounts]
+  );
+
   const [fileName, setFileName] = useState('');
   const [parseError, setParseError] = useState('');
   const [workbook, setWorkbook] = useState<ParsedWorkbook | null>(null);
@@ -394,16 +386,15 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
   const [autoCreateCategories, setAutoCreateCategories] = useState(true);
   const [closingBalanceInput, setClosingBalanceInput] = useState('');
   const [rowOverrides, setRowOverrides] = useState<
-    Record<number, { selected?: boolean; type?: 'income' | 'expense'; category?: string; isFopIncome?: boolean; isTaxPayment?: boolean }>
+    Record<number, { selected?: boolean; type?: 'income' | 'expense'; category?: string }>
   >({});
 
   useEffect(() => {
     if (!isOpen) return;
-    setImportScope(workspaceMode);
-    const matched = financeAccounts.find(a => getAccountScope(a) === workspaceMode);
+    const matched = personalAccounts[0];
     setTargetAccountId(matched ? String(matched.id) : '');
     setFallbackCurrency(matched?.currency || 'UAH');
-  }, [isOpen, workspaceMode, financeAccounts]);
+  }, [isOpen, personalAccounts]);
 
   const resetState = () => {
     setFileName('');
@@ -580,17 +571,6 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
       const override = rowOverrides[idx];
       const finalType = override?.type ?? type;
       const category = override?.category ?? guessCategory(title, rawCat, finalType);
-      const parsedGoalId = targetGoalId ? Number(targetGoalId) : undefined;
-      const autoTaxPayment =
-        importScope === 'fop' &&
-        finalType === 'expense' &&
-        isTaxPaymentTx({ type: finalType, category, title });
-      const isTaxPayment = importScope === 'fop' ? (override?.isTaxPayment ?? autoTaxPayment) : false;
-      const autoFopIncome =
-        importScope === 'fop' &&
-        finalType === 'income' &&
-        isFopTaxableIncomeTx({ title, type: finalType, category, goalId: parsedGoalId, scope: 'fop' }, fopConfig, financeAccounts);
-      const isFopIncome = importScope === 'fop' ? (override?.isFopIncome ?? autoFopIncome) : false;
 
       const isDupByExt = Boolean(externalId && existingDuplicateKeys.extIds.has(externalId));
       const isDupByKey = existingDuplicateKeys.keys.has(txDuplicateKey(date, finalType, amount, title));
@@ -606,18 +586,16 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
         amount: Math.round(amount * 100) / 100,
         type: finalType,
         currency,
-        category: isTaxPayment && finalType === 'expense' && category === 'Інші витрати' ? FOP_TAX_CATEGORY : category,
+        category,
         note,
         externalId,
         isDuplicate,
         selected,
-        isFopIncome: finalType === 'income' ? isFopIncome : undefined,
-        isTaxPayment: finalType === 'expense' ? isTaxPayment : undefined,
       });
     });
 
     return out;
-  }, [sheetData, mapping, targetAccount, fallbackCurrency, rowOverrides, existingDuplicateKeys, skipDuplicates, targetGoalId, importScope, fopConfig, financeAccounts, t]);
+  }, [sheetData, mapping, targetAccount, fallbackCurrency, rowOverrides, existingDuplicateKeys, skipDuplicates, t]);
 
   const selectedRows = useMemo(() => parsedRows.filter(r => r.selected), [parsedRows]);
   const duplicateCount = useMemo(() => parsedRows.filter(r => r.isDuplicate).length, [parsedRows]);
@@ -671,7 +649,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
         const key = `${r.type}:${r.category.toLowerCase()}`;
         if (!seen.has(key)) {
           seen.add(key);
-          ensureBudgetCategory(r.category, r.type, undefined, 0, importScope);
+          ensureBudgetCategory(r.category, r.type, undefined, 0, 'personal');
         }
       });
     }
@@ -691,9 +669,9 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
         note: r.note ? `${r.note} (${importTag})` : importTag,
         externalId: r.externalId,
         goalId: parsedGoalId,
-        scope: importScope,
-        isFopIncome: importScope === 'fop' && r.type === 'income' ? r.isFopIncome : false,
-        isTaxPayment: importScope === 'fop' && r.type === 'expense' ? r.isTaxPayment : false,
+        scope: 'personal',
+        isFopIncome: false,
+        isTaxPayment: false,
       });
     });
 
@@ -721,7 +699,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
       <div className="space-y-4">
         {/* Dropzone / file picker */}
         <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-blue-200 bg-blue-50/40 p-5 text-center transition-colors hover:bg-blue-50 dark:border-blue-900/50 dark:bg-blue-900/10">
-          <div className="mb-2 flex h-11 w-11 items-center justify-center rounded-xl bg-blue-100 text-blue-600 dark:bg-blue-900/40 dark:text-blue-300">
+          <div className="mb-2 flex h-11 w-11 items-center justify-center rounded-xl bg-blue-100 text-primary-ink dark:bg-blue-900/40 dark:text-blue-300">
             {fileName ? <FileSpreadsheet size={22} /> : <Upload size={22} />}
           </div>
           <p className="text-sm font-bold text-gray-900 dark:text-white">
@@ -763,38 +741,8 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
               </label>
             )}
 
-            {/* Import contour switcher: Personal vs FOP */}
-            <div className="flex items-center justify-between gap-2 rounded-2xl border border-gray-100 bg-gray-50/70 p-2.5 dark:border-gray-700 dark:bg-gray-800/60">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
-                {t('stmt.contourLabel')}
-              </span>
-              <div className="inline-flex rounded-xl bg-gray-200/70 p-0.5 dark:bg-gray-900">
-                {([['personal', t('mode.personal')], ['fop', t('mode.fop')]] as const).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => {
-                      setImportScope(key);
-                      const matched = financeAccounts.find(a => getAccountScope(a) === key);
-                      setTargetAccountId(matched ? String(matched.id) : '');
-                      if (matched) setFallbackCurrency(matched.currency);
-                    }}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
-                      importScope === key
-                        ? key === 'fop'
-                          ? 'bg-emerald-600 text-white shadow-xs'
-                          : 'bg-white text-gray-900 shadow-xs dark:bg-gray-700 dark:text-white'
-                        : 'text-gray-500 dark:text-gray-400'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
             {/* Target account, default currency, and optional project link */}
-            <div className={`grid grid-cols-1 gap-2.5 ${strategicGoals.some(g => matchesGoalScope(g, importScope)) ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
+            <div className={`grid grid-cols-1 gap-2.5 ${strategicGoals.some(g => matchesGoalScope(g, 'personal')) ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
               <label className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
                 {t('stmt.targetAccount')}
                 <select
@@ -802,18 +750,17 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                   onChange={e => {
                     const val = e.target.value;
                     setTargetAccountId(val);
-                    const acc = financeAccounts.find(a => String(a.id) === val);
+                    const acc = personalAccounts.find(a => String(a.id) === val);
                     if (acc) {
                       setFallbackCurrency(acc.currency);
-                      setImportScope(getAccountScope(acc));
                     }
                   }}
                   className="mt-1 w-full rounded-xl bg-gray-50 p-2.5 text-xs font-semibold text-gray-900 dark:bg-gray-800 dark:text-white"
                 >
                   <option value="">{t('stmt.noAccountBinding')}</option>
-                  {financeAccounts.map(acc => (
+                  {personalAccounts.map(acc => (
                     <option key={acc.id} value={String(acc.id)}>
-                      {acc.icon || '💳'} [{getAccountScope(acc) === 'fop' ? t('mode.fop') : t('mode.personal')}] {acc.name} ({acc.currency})
+                      {acc.icon || '💳'} {acc.name} ({acc.currency})
                     </option>
                   ))}
                 </select>
@@ -833,7 +780,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                 </select>
               </label>
 
-              {strategicGoals.some(g => matchesGoalScope(g, importScope)) && (
+              {strategicGoals.some(g => matchesGoalScope(g, 'personal')) && (
                 <label className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
                   {t('hub.goalLinkLabel')}
                   <select
@@ -843,7 +790,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                   >
                     <option value="">{t('hub.noGoalOption')}</option>
                     {strategicGoals
-                      .filter(g => matchesGoalScope(g, importScope))
+                      .filter(g => matchesGoalScope(g, 'personal'))
                       .map(g => (
                         <option key={g.id} value={String(g.id)}>
                           🎯 {g.title}
@@ -893,7 +840,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                   type="checkbox"
                   checked={skipDuplicates}
                   onChange={e => setSkipDuplicates(e.target.checked)}
-                  className="h-4 w-4 rounded accent-blue-600"
+                  className="h-4 w-4 rounded accent-primary"
                 />
                 {t('stmt.skipDuplicatesCount', { count: duplicateCount })}
               </label>
@@ -902,7 +849,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                   type="checkbox"
                   checked={autoCreateCategories}
                   onChange={e => setAutoCreateCategories(e.target.checked)}
-                  className="h-4 w-4 rounded accent-blue-600"
+                  className="h-4 w-4 rounded accent-primary"
                 />
                 <span className="flex items-center gap-1">
                   <Sparkles size={12} className="text-indigo-500" />
@@ -957,7 +904,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                   <button
                     type="button"
                     onClick={() => toggleAllSelected(true)}
-                    className="text-[11px] font-bold text-blue-600 hover:underline"
+                    className="text-[11px] font-bold text-primary-ink hover:underline"
                   >
                     {t('stmt.selectAll')}
                   </button>
@@ -994,7 +941,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                             [r.rowIndex]: { ...prev[r.rowIndex], selected: !r.selected },
                           }))
                         }
-                        className="shrink-0 text-blue-600"
+                        className="shrink-0 text-primary-ink"
                         aria-label={t('stmt.selectAll')}
                       >
                         {r.selected ? <CheckSquare size={16} /> : <Square size={16} className="text-gray-400" />}
@@ -1013,46 +960,6 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                           {r.date} · {translateBuiltInCategory(r.category, t)}
                         </p>
                       </div>
-
-                      {importScope === 'fop' && r.type === 'income' && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setRowOverrides(prev => ({
-                              ...prev,
-                              [r.rowIndex]: { ...prev[r.rowIndex], isFopIncome: !r.isFopIncome },
-                            }))
-                          }
-                          className={`shrink-0 rounded-md px-1.5 py-1 text-[10px] font-bold transition-colors ${
-                            r.isFopIncome
-                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
-                              : 'bg-gray-100 text-gray-400 dark:bg-gray-700 dark:text-gray-400'
-                          }`}
-                          title={t('fop.includeInFopIncome')}
-                        >
-                          {t('fop.txIncomeBadge')}
-                        </button>
-                      )}
-
-                      {importScope === 'fop' && r.type === 'expense' && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setRowOverrides(prev => ({
-                              ...prev,
-                              [r.rowIndex]: { ...prev[r.rowIndex], isTaxPayment: !r.isTaxPayment },
-                            }))
-                          }
-                          className={`shrink-0 rounded-md px-1.5 py-1 text-[10px] font-bold transition-colors ${
-                            r.isTaxPayment
-                              ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'
-                              : 'bg-gray-100 text-gray-400 dark:bg-gray-700 dark:text-gray-400'
-                          }`}
-                          title={t('fop.markAsTaxPayment')}
-                        >
-                          🧾
-                        </button>
-                      )}
 
                       <button
                         type="button"
@@ -1089,7 +996,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
               type="button"
               disabled={selectedRows.length === 0}
               onClick={handleCommitImport}
-              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-3 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-40"
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-primary py-3 text-sm font-bold text-primary-foreground hover:bg-primary-hover disabled:opacity-40"
             >
               <Check size={16} /> {t('stmt.importBtn', { count: selectedRows.length })}
             </button>

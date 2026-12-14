@@ -1,33 +1,41 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import {
   ArrowDownRight,
   ArrowLeftRight,
   ArrowUpRight,
-  Building2,
-  CalendarClock,
+  CalendarRange,
   Check,
-  CheckCircle2,
-  Circle,
+  ChevronDown,
+  ChevronUp,
   CreditCard,
   FileSpreadsheet,
-  Landmark,
   Loader2,
   Pencil,
   PiggyBank,
   Plus,
   Receipt,
   Search,
-  SlidersHorizontal,
   Sparkles,
   Trash2,
   Wallet,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { AIAssistantModal } from '../components/AIAssistantModal';
 import { AiErrorCallout } from '../components/AiErrorCallout';
 import { EvolutionHint } from '../components/EvolutionHint';
 import { Modal } from '../components/Modal';
+import { ReceiptScannerPanel } from '../components/ReceiptScannerPanel';
 import { StatementImportModal } from '../components/StatementImportModal';
 import {
   CURRENCY_META,
@@ -41,32 +49,31 @@ import {
   type Transaction,
 } from '../context/AppContext';
 import { useLanguage } from '../i18n/LanguageContext';
-import { buildFopDeadlineLabels, translateBuiltInCategory } from '../i18n/helpers';
+import { translateBuiltInCategory } from '../i18n/helpers';
 import { generateFinanceOptimization, type FinanceOptimizationResult } from '../ai/nexosAi';
 import { toDateStr } from '../utils/date';
 import { isModuleEnabled } from '../utils/evolution';
 import {
-  FOP_TAX_CATEGORY,
-  calculateFopSummary,
+  buildPeriodBreakdowns,
+  formatPeriodLabel,
+  transactionMatchesPeriodKey,
+  type FinancePeriodGranularity,
+} from '../utils/financePeriods';
+import {
   computeTotalCashUah,
-  generateFopTaxDeadlines,
   getAccountScope,
-  getDefaultFopConfig,
   getSavingsGoalScope,
   getTransactionScope,
   matchesCategoryScope,
-  normalizeFopConfig,
-  type FopConfig,
-  type FopGroup,
-  type WorkspaceMode,
+  matchesGoalScope,
 } from '../utils/fop';
+import { getEffectiveThemeTokens } from '../themes/colorPalettes';
 
 const CURRENCIES: CurrencyCode[] = ['UAH', 'USD', 'EUR', 'PLN', 'GBP'];
 
 export function Finance() {
   const { t, language, dateLocale } = useLanguage();
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
   const isUk = language === 'uk';
   const todayStr = toDateStr();
   const currentMonthPrefix = todayStr.slice(0, 7);
@@ -75,9 +82,6 @@ export function Finance() {
     evolution,
     activateEvolutionModule,
     userProfile,
-    updateUserProfile,
-    setEntrepreneurshipEnabled,
-    toggleFopDeadline,
     transactions,
     addTransaction,
     updateTransaction,
@@ -96,32 +100,28 @@ export function Finance() {
     strategicGoals,
     budgetCategories,
     addBudgetCategory,
-    ensureBudgetCategory,
     updateBudgetCategory,
     removeBudgetCategory,
     openAiAssistant,
+    uiPreferences,
+    isDarkMode,
   } = useAppContext();
 
+  const themeTokens = useMemo(
+    () =>
+      getEffectiveThemeTokens(uiPreferences.designTheme, isDarkMode, {
+        primaryHex: uiPreferences.customPrimaryHex,
+        chartAccentHex: uiPreferences.customChartHex,
+      }),
+    [uiPreferences.designTheme, uiPreferences.customPrimaryHex, uiPreferences.customChartHex, isDarkMode]
+  );
   const financeEnabled = isModuleEnabled(evolution, 'finance');
-  const fopConfig = userProfile.fopConfig;
-  const fopEnabled = Boolean(fopConfig?.enabled);
+  const fxRates = userProfile.fopConfig?.fxRates;
 
-  // Contour defaults to 'personal'; FOP contour only visible when opt-in fopEnabled === true
-  const [contour, setContour] = useState<WorkspaceMode>('personal');
-  const activeContour: WorkspaceMode = fopEnabled ? contour : 'personal';
-
-  useEffect(() => {
-    if (searchParams.get('fop') === '1') {
-      if (!fopEnabled) setEntrepreneurshipEnabled(true);
-      setContour('fop');
-      searchParams.delete('fop');
-      setSearchParams(searchParams, { replace: true });
-    }
-  }, [searchParams, setSearchParams, fopEnabled, setEntrepreneurshipEnabled]);
-
-  // Modals
+  // Modals & Inline Panels
   const [importOpen, setImportOpen] = useState(false);
   const [receiptOpen, setReceiptOpen] = useState(false);
+  const [receiptPanelOpen, setReceiptPanelOpen] = useState(true);
 
   // Transaction Modal
   const [txModalOpen, setTxModalOpen] = useState(false);
@@ -136,8 +136,6 @@ export function Finance() {
     date: todayStr,
     note: '',
     goalId: '',
-    isFopIncome: false,
-    isTaxPayment: false,
   });
 
   // Account Modals
@@ -183,15 +181,16 @@ export function Finance() {
   const [fundAmount, setFundAmount] = useState('');
   const [fundDirection, setFundDirection] = useState<'in' | 'out'>('in');
 
-  // FOP Settings Modal
-  const [fopModalOpen, setFopModalOpen] = useState(false);
-  const [fopDraft, setFopDraft] = useState<FopConfig>(() => normalizeFopConfig(fopConfig));
-
   // AI Finance Optimization Modal
   const [aiFinOpen, setAiFinOpen] = useState(false);
   const [aiFinLoading, setAiFinLoading] = useState(false);
   const [aiFinError, setAiFinError] = useState<unknown>(null);
   const [aiFinResult, setAiFinResult] = useState<FinanceOptimizationResult | null>(null);
+
+  // Period Breakdown state (day / week / month / quarter / year)
+  const [periodGranularity, setPeriodGranularity] = useState<FinancePeriodGranularity>('month');
+  const [selectedPeriodKey, setSelectedPeriodKey] = useState<string | null>(null);
+  const [txPeriodFilterKey, setTxPeriodFilterKey] = useState<string | null>(null);
 
   // Filters for transaction list
   const [txSearch, setTxSearch] = useState('');
@@ -200,25 +199,30 @@ export function Finance() {
   const [txAccountFilter, setTxAccountFilter] = useState('all');
   const [showAllTx, setShowAllTx] = useState(false);
 
-  // Scoped datasets
+  // Personal-only datasets
   const scopedAccounts = useMemo(
-    () => financeAccounts.filter(acc => getAccountScope(acc) === activeContour),
-    [financeAccounts, activeContour]
+    () => financeAccounts.filter(acc => getAccountScope(acc) === 'personal'),
+    [financeAccounts]
   );
 
   const scopedTransactions = useMemo(
-    () => transactions.filter(tx => getTransactionScope(tx, financeAccounts) === activeContour),
-    [transactions, financeAccounts, activeContour]
+    () => transactions.filter(tx => getTransactionScope(tx, financeAccounts) === 'personal'),
+    [transactions, financeAccounts]
   );
 
   const scopedSavingsGoals = useMemo(
-    () => savingsGoals.filter(g => getSavingsGoalScope(g) === activeContour),
-    [savingsGoals, activeContour]
+    () => savingsGoals.filter(g => getSavingsGoalScope(g) === 'personal'),
+    [savingsGoals]
   );
 
   const scopedCategories = useMemo(
-    () => budgetCategories.filter(c => matchesCategoryScope(c, activeContour)),
-    [budgetCategories, activeContour]
+    () => budgetCategories.filter(c => matchesCategoryScope(c, 'personal')),
+    [budgetCategories]
+  );
+
+  const scopedStrategicGoals = useMemo(
+    () => strategicGoals.filter(g => matchesGoalScope(g, 'personal')),
+    [strategicGoals]
   );
 
   const monthOperatingUah = useMemo(
@@ -240,14 +244,39 @@ export function Finance() {
     .reduce((s, t) => s + t.amount, 0);
   const monthNet = monthIncome - monthExpenses;
   const totalCashUah = useMemo(
-    () => computeTotalCashUah(transactions, financeAccounts, fopConfig?.fxRates, activeContour),
-    [transactions, financeAccounts, fopConfig?.fxRates, activeContour]
+    () => computeTotalCashUah(transactions, financeAccounts, fxRates, 'personal'),
+    [transactions, financeAccounts, fxRates]
   );
+
+  const periodBreakdowns = useMemo(
+    () =>
+      buildPeriodBreakdowns({
+        transactions: scopedTransactions,
+        fxRates,
+        granularity: periodGranularity,
+        dateLocale,
+        isUk,
+        maxChartBuckets: 14,
+      }),
+    [scopedTransactions, fxRates, periodGranularity, dateLocale, isUk]
+  );
+
+  const activePeriodBucket = useMemo(() => {
+    if (periodBreakdowns.rowsDesc.length === 0) return null;
+    if (selectedPeriodKey) {
+      const found = periodBreakdowns.rowsDesc.find(b => b.key === selectedPeriodKey);
+      if (found) return found;
+    }
+    return periodBreakdowns.rowsDesc[0];
+  }, [periodBreakdowns.rowsDesc, selectedPeriodKey]);
 
   const filteredTx = useMemo(() => {
     const q = txSearch.trim().toLowerCase();
     return scopedTransactions
       .filter(tx => {
+        if (txPeriodFilterKey && !transactionMatchesPeriodKey(tx.date, txPeriodFilterKey, periodGranularity)) {
+          return false;
+        }
         if (txTypeFilter !== 'all' && tx.type !== txTypeFilter) return false;
         if (txCatFilter !== 'all' && tx.category !== txCatFilter) return false;
         if (txAccountFilter !== 'all' && String(tx.accountId || '') !== txAccountFilter) return false;
@@ -258,28 +287,9 @@ export function Finance() {
         return true;
       })
       .sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id - a.id);
-  }, [scopedTransactions, txTypeFilter, txCatFilter, txAccountFilter, txSearch]);
+  }, [scopedTransactions, txPeriodFilterKey, periodGranularity, txTypeFilter, txCatFilter, txAccountFilter, txSearch]);
 
   const visibleTx = showAllTx ? filteredTx : filteredTx.slice(0, 15);
-
-  const fopSummary = useMemo(
-    () =>
-      fopEnabled
-        ? calculateFopSummary(transactions, financeAccounts, fopConfig, new Date(`${todayStr}T12:00:00`))
-        : null,
-    [fopEnabled, transactions, financeAccounts, fopConfig, todayStr]
-  );
-
-  const upcomingFopDeadlines = useMemo(() => {
-    if (!fopEnabled) return [];
-    const labels = buildFopDeadlineLabels(t, dateLocale);
-    return generateFopTaxDeadlines(
-      normalizeFopConfig(fopConfig),
-      new Date().getFullYear(),
-      labels,
-      userProfile.completedFopDeadlines || []
-    ).filter(d => d.date >= todayStr || !d.completed).slice(0, 5);
-  }, [fopEnabled, fopConfig, userProfile.completedFopDeadlines, t, dateLocale, todayStr]);
 
   const spentForCategory = (catName: string) =>
     monthOperatingUah
@@ -300,8 +310,6 @@ export function Finance() {
       date: todayStr,
       note: '',
       goalId: '',
-      isFopIncome: activeContour === 'fop',
-      isTaxPayment: false,
       ...preset,
     });
     setTxModalOpen(true);
@@ -319,8 +327,6 @@ export function Finance() {
       date: tx.date || todayStr,
       note: tx.note || '',
       goalId: tx.goalId ? String(tx.goalId) : '',
-      isFopIncome: Boolean(tx.isFopIncome),
-      isTaxPayment: Boolean(tx.isTaxPayment),
     });
     setTxModalOpen(true);
   };
@@ -346,9 +352,9 @@ export function Finance() {
       date: txForm.date || todayStr,
       note: txForm.note.trim() || undefined,
       goalId: txForm.goalId ? Number(txForm.goalId) : undefined,
-      scope: activeContour,
-      isFopIncome: activeContour === 'fop' && txForm.type === 'income' ? txForm.isFopIncome : false,
-      isTaxPayment: activeContour === 'fop' && txForm.type === 'expense' ? txForm.isTaxPayment : false,
+      scope: 'personal',
+      isFopIncome: false,
+      isTaxPayment: false,
     };
 
     if (editingTx) {
@@ -384,7 +390,7 @@ export function Finance() {
         currency: accountForm.currency,
         initialBalance,
         icon: accountForm.icon,
-        scope: activeContour,
+        scope: 'personal',
       });
       toast.success(isUk ? 'Рахунок створено' : 'Account created');
     }
@@ -432,7 +438,7 @@ export function Finance() {
         emoji: catForm.emoji || '📦',
         limit,
         type: catForm.type,
-        scope: activeContour,
+        scope: 'personal',
       });
     }
     setCatModalOpen(false);
@@ -460,7 +466,7 @@ export function Finance() {
         icon: savingsForm.kind === 'cushion' ? '🛡️' : '🏦',
         color: '#2563eb',
         kind: savingsForm.kind,
-        scope: activeContour,
+        scope: 'personal',
         strategicGoalId: savingsForm.strategicGoalId ? Number(savingsForm.strategicGoalId) : undefined,
       });
     }
@@ -473,9 +479,9 @@ export function Finance() {
     const amt = Number(fundAmount.replace(',', '.'));
     if (!Number.isFinite(amt) || amt <= 0) return;
     if (fundDirection === 'in') {
-      transferSavingsFunds('balance', fundTarget.id, amt, undefined, activeContour);
+      transferSavingsFunds('balance', fundTarget.id, amt, undefined, 'personal');
     } else {
-      transferSavingsFunds(fundTarget.id, 'balance', amt, undefined, activeContour);
+      transferSavingsFunds(fundTarget.id, 'balance', amt, undefined, 'personal');
     }
     setFundTarget(null);
     setFundAmount('');
@@ -507,7 +513,7 @@ export function Finance() {
           currency: a.currency,
           balance: getAccountBalance(a.id),
         })),
-        fopSummary: activeContour === 'fop' ? fopSummary : null,
+        fopSummary: null,
       });
       setAiFinResult(res);
     } catch (err) {
@@ -517,35 +523,25 @@ export function Finance() {
     }
   };
 
-  const saveFopModal = () => {
-    if (fopDraft.enabled) {
-      ensureBudgetCategory(FOP_TAX_CATEGORY, 'expense', '🧾', 0, 'fop');
-    }
-    updateUserProfile({ fopConfig: normalizeFopConfig(fopDraft) });
-    if (!fopDraft.enabled) setContour('personal');
-    setFopModalOpen(false);
-    toast.success(isUk ? 'Налаштування ФОП збережено' : 'Business settings saved');
-  };
-
   if (!financeEnabled) {
     return (
       <div className="space-y-6">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
             {t('nav.finance')}
           </h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+          <p className="mt-1 text-sm text-muted-foreground">
             {isUk
-              ? 'Особисті рахунки, бюджет, резерви та опціональний контур ФОП'
-              : 'Personal accounts, budgets, reserves, and optional business tracking'}
+              ? 'Особисті рахунки, бюджет, резерви та фінансова аналітика'
+              : 'Personal accounts, budgets, reserves, and financial analytics'}
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 space-y-4">
+        <div className="rounded-xl border border-border bg-card p-6 sm:p-8 space-y-4">
           <div className="flex items-start gap-3">
-            <Wallet className="h-5 w-5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+            <Wallet className="h-5 w-5 text-primary-ink shrink-0 mt-0.5" />
             <div className="space-y-2">
-              <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+              <h2 className="text-lg font-semibold text-foreground">
                 {isUk ? 'Етап «Менеджер ресурсів»: Фінанси' : 'Resource Manager Stage: Finance'}
               </h2>
               <p className="text-sm text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
@@ -563,7 +559,7 @@ export function Finance() {
                 activateEvolutionModule('finance');
                 toast.success(isUk ? 'Модуль «Фінанси» активовано' : 'Finance module activated');
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 text-sm font-medium"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground px-4 py-2 text-sm font-medium"
             >
               <Wallet className="h-4 w-4" />
               <span>{isUk ? 'Активувати достроково' : 'Activate early'}</span>
@@ -571,7 +567,7 @@ export function Finance() {
             <button
               type="button"
               onClick={() => navigate('/evolution')}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="rounded-xl border border-border px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
             >
               {isUk ? 'Мапа еволюції' : 'Evolution map'}
             </button>
@@ -586,90 +582,67 @@ export function Finance() {
       {/* Header */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
             {t('nav.finance')}
           </h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            {activeContour === 'fop'
-              ? isUk
-                ? 'Ізольований контур підприємця: дохід, ліміти та податки ФОП'
-                : 'Isolated business contour: revenue, annual limits, and tax reserve'
-              : isUk
-              ? 'Особисті рахунки, операції, місячні ліміти та фінансова подушка'
-              : 'Personal accounts, cashflow, monthly limits, and emergency cushion'}
+          <p className="mt-1 text-sm text-muted-foreground">
+            {isUk
+              ? 'Особисті рахунки, операції, аналітика за періодами та фінансова подушка'
+              : 'Personal accounts, cashflow, period breakdowns, and emergency cushion'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {fopEnabled && (
-            <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1">
-              <button
-                type="button"
-                onClick={() => setContour('personal')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
-                  activeContour === 'personal'
-                    ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-                }`}
-              >
-                {isUk ? 'Особисті' : 'Personal'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setContour('fop')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
-                  activeContour === 'fop'
-                    ? 'bg-blue-600 text-white'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-                }`}
-              >
-                {isUk ? 'ФОП' : 'Business (FOP)'}
-              </button>
-            </div>
-          )}
-
           <button
             type="button"
             onClick={() => setImportOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 px-3 py-2 text-xs font-medium whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card hover:bg-muted/60 text-foreground px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors"
           >
-            <FileSpreadsheet className="h-3.5 w-3.5" />
+            <FileSpreadsheet className="h-3.5 w-3.5 text-muted-foreground" />
             <span>{isUk ? 'Імпорт CSV' : 'Import CSV'}</span>
           </button>
 
           <button
             type="button"
-            onClick={() => setReceiptOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 px-3 py-2 text-xs font-medium whitespace-nowrap"
+            onClick={() => {
+              setReceiptPanelOpen(true);
+              requestAnimationFrame(() => {
+                document.getElementById('finance-receipt-section')?.scrollIntoView({
+                  behavior: 'smooth',
+                  block: 'nearest',
+                });
+              });
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card hover:bg-muted/60 text-foreground px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors"
           >
-            <Receipt className="h-3.5 w-3.5" />
+            <Receipt className="h-3.5 w-3.5 text-primary-ink" />
             <span>{isUk ? 'Чек по фото' : 'Scan receipt'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => openAiAssistant({ tab: 'co-plan', focus: 'finance' })}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/30 hover:bg-blue-100/70 text-blue-700 dark:text-blue-300 px-3 py-2 text-xs font-medium whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card hover:bg-muted/60 text-foreground px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors"
           >
-            <Sparkles className="h-3.5 w-3.5" />
+            <Sparkles className="h-3.5 w-3.5 text-primary-ink" />
             <span>{isUk ? 'Фінплан з ШІ' : 'Finance co-plan'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => void runAiBudgetAdvice()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 px-3 py-2 text-xs font-medium whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card hover:bg-muted/60 text-foreground px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors"
           >
-            <Sparkles className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+            <Sparkles className="h-3.5 w-3.5 text-primary-ink" />
             <span>{isUk ? 'ШІ-аналіз' : 'AI review'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => openCreateTx()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-2 text-sm font-medium whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground px-3.5 py-2 text-xs font-medium whitespace-nowrap transition-colors"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-3.5 w-3.5" />
             <span>{isUk ? 'Операція' : 'Transaction'}</span>
           </button>
         </div>
@@ -680,47 +653,47 @@ export function Finance() {
         title={isUk ? 'Ясність особистого бюджету без зайвого шуму' : 'Personal budget clarity first'}
         description={
           isUk
-            ? 'Спочатку відстежуйте особисті рахунки, щомісячні ліміти та подушку безпеки. Якщо ви підприємець — окремий контур ФОП вмикається внизу сторінки.'
-            : 'Track personal accounts, monthly limits, and reserves calmly. Need business tax tracking? Enable the separate FOP contour below.'
+            ? 'Відстежуйте особисті рахунки, розбивку доходів і витрат по днях, тижнях, місяцях, кварталах і роках, а також подушку безпеки.'
+            : 'Track personal accounts, cashflow breakdowns by day, week, month, quarter, and year, and your financial reserves.'
         }
       />
 
-      {/* Top 4 Metrics */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+      {/* Top 4 Metrics (Unified Mercury-style ledger strip) */}
+      <div className="rounded-xl border border-border bg-card grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-border overflow-hidden">
+        <div className="p-4">
+          <p className="text-xs text-muted-foreground">
             {isUk ? 'На рахунках (UAH екв.)' : 'Accounts total (UAH)'}
           </p>
-          <p className="mt-1.5 text-xl font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+          <p className="mt-1.5 text-xl font-semibold font-mono text-foreground tabular-nums">
             {formatMoney(totalCashUah, 'UAH', language)}
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+        <div className="p-4">
+          <p className="text-xs text-muted-foreground">
             {isUk ? 'Дохід за місяць' : 'Monthly income'}
           </p>
-          <p className="mt-1.5 text-xl font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
+          <p className="mt-1.5 text-xl font-semibold font-mono text-emerald-600 dark:text-emerald-400 tabular-nums">
             +{formatMoney(monthIncome, 'UAH', language)}
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+        <div className="p-4">
+          <p className="text-xs text-muted-foreground">
             {isUk ? 'Витрати за місяць' : 'Monthly expenses'}
           </p>
-          <p className="mt-1.5 text-xl font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+          <p className="mt-1.5 text-xl font-semibold font-mono text-foreground tabular-nums">
             −{formatMoney(monthExpenses, 'UAH', language)}
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+        <div className="p-4">
+          <p className="text-xs text-muted-foreground">
             {isUk ? 'Чистий потік (місяць)' : 'Net cashflow (month)'}
           </p>
           <p
-            className={`mt-1.5 text-xl font-semibold tabular-nums ${
-              monthNet >= 0 ? 'text-blue-600 dark:text-blue-400' : 'text-red-600 dark:text-red-400'
+            className={`mt-1.5 text-xl font-semibold font-mono tabular-nums ${
+              monthNet >= 0 ? 'text-primary-ink' : 'text-destructive'
             }`}
           >
             {monthNet >= 0 ? '+' : ''}
@@ -729,137 +702,340 @@ export function Finance() {
         </div>
       </div>
 
-      {/* Dedicated FOP Summary Panel (ONLY when fopEnabled && activeContour === 'fop') */}
-      {fopEnabled && activeContour === 'fop' && fopSummary && (
-        <section className="rounded-xl border border-blue-200/80 dark:border-blue-900/60 bg-white dark:bg-slate-900 p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                {isUk ? `ФОП ${fopSummary.group} група · Податковий огляд` : `FOP Group ${fopSummary.group} · Tax overview`}
+      {/* Inline Receipt Upload & Recognition Panel — opens together with Finance */}
+      <section
+        id="finance-receipt-section"
+        className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-3"
+      >
+        <button
+          type="button"
+          onClick={() => setReceiptPanelOpen(prev => !prev)}
+          className="w-full flex items-center justify-between gap-3 text-left"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-primary-ink shrink-0">
+              <Receipt className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-foreground">
+                {isUk ? 'Завантаження чеку по фото' : 'Receipt photo upload'}
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                {isUk ? 'Дохід за рік (YTD):' : 'YTD revenue:'} {formatMoney(fopSummary.ytdFopIncomeUah, 'UAH', language)} ·{' '}
-                {isUk ? 'Використано ліміту:' : 'Limit used:'} {fopSummary.limitUsedPct}%
+              <p className="text-xs text-muted-foreground truncate">
+                {isUk
+                  ? 'Завантажте або перетягніть чек, щоб автоматично додати витрату й позиції'
+                  : 'Upload or drop a receipt photo to extract expense details automatically'}
               </p>
             </div>
+          </div>
+          <span className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-xs font-medium text-muted-foreground shrink-0">
+            <span>{receiptPanelOpen ? (isUk ? 'Згорнути' : 'Hide') : (isUk ? 'Відкрити' : 'Open')}</span>
+            {receiptPanelOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+          </span>
+        </button>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  ensureBudgetCategory(FOP_TAX_CATEGORY, 'expense', '🧾', 0, 'fop');
-                  openCreateTx({
-                    title: isUk ? 'Сплата податків ФОП' : 'FOP tax payment',
-                    amount:
-                      fopSummary.taxReserveRemainingUah > 0
-                        ? String(Math.round(fopSummary.taxReserveRemainingUah))
-                        : String(Math.round(fopSummary.monthTotalTaxUah)),
-                    type: 'expense',
-                    category: FOP_TAX_CATEGORY,
-                    isTaxPayment: true,
-                    isFopIncome: false,
-                  });
-                }}
-                className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 text-xs font-medium"
-              >
-                {isUk ? 'Сплатити податок' : 'Log tax payment'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setFopDraft(normalizeFopConfig(fopConfig));
-                  setFopModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-              >
-                <SlidersHorizontal className="h-3.5 w-3.5" />
-                <span>{isUk ? 'Параметри ФОП' : 'FOP settings'}</span>
-              </button>
-            </div>
+        {receiptPanelOpen && <ReceiptScannerPanel compact />}
+      </section>
+
+      {/* Period Breakdowns: Day / Week / Month / Quarter / Year */}
+      <section className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+              <CalendarRange className="h-4 w-4 text-primary-ink" />
+              <span>{isUk ? 'Розбивка за періодами' : 'Breakdown by period'}</span>
+            </h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              {isUk
+                ? 'Доходи, витрати та чистий потік в еквіваленті UAH без внутрішніх переказів'
+                : 'Income, expenses, and net cashflow in UAH equivalent excluding transfers'}
+            </p>
           </div>
 
-          <div className="space-y-1.5">
-            <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all ${
-                  fopSummary.limitStatus === 'danger'
-                    ? 'bg-red-600'
-                    : fopSummary.limitStatus === 'warning'
-                    ? 'bg-amber-500'
-                    : 'bg-blue-600'
+          <div className="inline-flex flex-wrap rounded-lg border border-border bg-muted/50 p-1 gap-0.5">
+            {(
+              [
+                { id: 'day', uk: 'День', en: 'Day' },
+                { id: 'week', uk: 'Тиждень', en: 'Week' },
+                { id: 'month', uk: 'Місяць', en: 'Month' },
+                { id: 'quarter', uk: 'Квартал', en: 'Quarter' },
+                { id: 'year', uk: 'Рік', en: 'Year' },
+              ] as const
+            ).map(item => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setPeriodGranularity(item.id);
+                  setSelectedPeriodKey(null);
+                  setTxPeriodFilterKey(null);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
+                  periodGranularity === item.id
+                    ? 'bg-primary text-primary-foreground shadow-xs'
+                    : 'text-muted-foreground hover:bg-card hover:text-foreground'
                 }`}
-                style={{ width: `${Math.min(100, fopSummary.limitUsedPct)}%` }}
-              />
+              >
+                {isUk ? item.uk : item.en}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {periodBreakdowns.rowsDesc.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
+            {isUk
+              ? 'Додайте операції або імпортуйте виписку, щоб побачити динаміку по днях, тижнях, місяцях, кварталах і роках.'
+              : 'Add transactions or import a statement to see breakdowns by day, week, month, quarter, and year.'}
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {/* Bar Chart */}
+            <div className="h-[220px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={periodBreakdowns.chartAsc} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={themeTokens.chartGrid} vertical={false} />
+                  <XAxis
+                    dataKey="shortLabel"
+                    tick={{ fontSize: 11, fill: themeTokens.mutedForeground }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tick={{ fontSize: 11, fill: themeTokens.mutedForeground }}
+                    axisLine={false}
+                    tickLine={false}
+                    tickFormatter={val => (Math.abs(val) >= 1000 ? `${Math.round(val / 1000)}k` : String(val))}
+                  />
+                  <Tooltip
+                    content={({ active, payload }) => {
+                      if (!active || !payload || payload.length === 0) return null;
+                      const bucket = payload[0]?.payload as (typeof periodBreakdowns.chartAsc)[number];
+                      if (!bucket) return null;
+                      return (
+                        <div className="rounded-xl border border-border bg-card px-3 py-2 shadow-md text-xs space-y-1">
+                          <p className="font-semibold text-foreground">{bucket.label}</p>
+                          <p className="text-emerald-600 dark:text-emerald-400 tabular-nums">
+                            {isUk ? 'Дохід:' : 'Income:'} +{formatMoney(bucket.incomeUah, 'UAH', language)}
+                          </p>
+                          <p className="text-muted-foreground tabular-nums">
+                            {isUk ? 'Витрати:' : 'Expenses:'} −{formatMoney(bucket.expenseUah, 'UAH', language)}
+                          </p>
+                          <p
+                            className={`font-semibold tabular-nums ${
+                              bucket.netUah >= 0
+                                ? 'text-primary-ink'
+                                : 'text-red-600 dark:text-red-400'
+                            }`}
+                          >
+                            {isUk ? 'Чистий:' : 'Net:'} {bucket.netUah >= 0 ? '+' : ''}
+                            {formatMoney(bucket.netUah, 'UAH', language)}
+                          </p>
+                        </div>
+                      );
+                    }}
+                  />
+                  <Bar
+                    dataKey="incomeUah"
+                    name={isUk ? 'Дохід' : 'Income'}
+                    fill={themeTokens.chartSecondary}
+                    radius={[4, 4, 0, 0]}
+                    maxBarSize={28}
+                  />
+                  <Bar
+                    dataKey="expenseUah"
+                    name={isUk ? 'Витрати' : 'Expenses'}
+                    fill={themeTokens.chartPrimary}
+                    radius={[4, 4, 0, 0]}
+                    maxBarSize={28}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
             </div>
-            <div className="flex flex-wrap justify-between text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-              <span>
-                {isUk ? 'Залишок річного ліміту:' : 'Remaining annual limit:'}{' '}
-                {formatMoney(fopSummary.limitRemainingUah, 'UAH', language)}
-              </span>
-              <span>
-                {isUk ? 'Податковий резерв до сплати:' : 'Tax reserve due:'}{' '}
-                <strong className="text-slate-800 dark:text-slate-200">
-                  {formatMoney(fopSummary.taxReserveRemainingUah, 'UAH', language)}
-                </strong>
-              </span>
+
+            {/* Breakdown Table + Selected Period Categories */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+              <div className="lg:col-span-7 overflow-hidden rounded-xl border border-border">
+                <div className="max-h-72 overflow-y-auto divide-y divide-border">
+                  {periodBreakdowns.rowsDesc.map(bucket => {
+                    const isSelected = activePeriodBucket?.key === bucket.key;
+                    const isFiltered = txPeriodFilterKey === bucket.key;
+                    return (
+                      <button
+                        key={bucket.key}
+                        type="button"
+                        onClick={() => setSelectedPeriodKey(bucket.key)}
+                        className={`w-full px-3.5 py-2.5 text-left transition-colors flex flex-wrap items-center justify-between gap-2 ${
+                          isSelected
+                            ? 'bg-accent/80'
+                            : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-semibold text-foreground">
+                              {bucket.label}
+                            </span>
+                            {isFiltered && (
+                              <span className="rounded-md bg-primary px-1.5 py-0.5 text-[10px] font-medium text-primary-foreground">
+                                {isUk ? 'Фільтр' : 'Filtered'}
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[11px] text-muted-foreground tabular-nums">
+                            {bucket.txCount} {isUk ? 'опер.' : 'ops'}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-3 text-xs tabular-nums shrink-0">
+                          <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                            +{formatMoney(bucket.incomeUah, 'UAH', language)}
+                          </span>
+                          <span className="text-slate-600 dark:text-slate-300 font-medium">
+                            −{formatMoney(bucket.expenseUah, 'UAH', language)}
+                          </span>
+                          <span
+                            className={`font-semibold min-w-[78px] text-right ${
+                              bucket.netUah >= 0
+                                ? 'text-primary-ink'
+                                : 'text-red-600 dark:text-red-400'
+                            }`}
+                          >
+                            {bucket.netUah >= 0 ? '+' : ''}
+                            {formatMoney(bucket.netUah, 'UAH', language)}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {activePeriodBucket && (
+                <div className="lg:col-span-5 rounded-xl border border-border bg-slate-50/70 dark:bg-slate-950/40 p-3.5 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-semibold text-foreground">
+                        {activePeriodBucket.label}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground tabular-nums">
+                        {isUk ? 'Чистий потік:' : 'Net:'}{' '}
+                        <span
+                          className={
+                            activePeriodBucket.netUah >= 0
+                              ? 'text-primary-ink font-semibold'
+                              : 'text-red-600 dark:text-red-400 font-semibold'
+                          }
+                        >
+                          {activePeriodBucket.netUah >= 0 ? '+' : ''}
+                          {formatMoney(activePeriodBucket.netUah, 'UAH', language)}
+                        </span>
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setTxPeriodFilterKey(prev =>
+                          prev === activePeriodBucket.key ? null : activePeriodBucket.key
+                        )
+                      }
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                        txPeriodFilterKey === activePeriodBucket.key
+                          ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                          : 'border border-border bg-card text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {txPeriodFilterKey === activePeriodBucket.key
+                        ? isUk
+                          ? 'Скинути фільтр'
+                          : 'Clear filter'
+                        : isUk
+                          ? 'Показати операції'
+                          : 'Filter transactions'}
+                    </button>
+                  </div>
+
+                  {activePeriodBucket.topExpenses.length > 0 && (
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        {isUk ? 'Основні витрати' : 'Top expenses'}
+                      </p>
+                      <div className="space-y-1">
+                        {activePeriodBucket.topExpenses.map(cat => {
+                          const share =
+                            activePeriodBucket.expenseUah > 0
+                              ? Math.round((cat.totalUah / activePeriodBucket.expenseUah) * 100)
+                              : 0;
+                          return (
+                            <div key={cat.category} className="space-y-0.5 text-xs">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="truncate text-slate-700 dark:text-slate-200">
+                                  {translateBuiltInCategory(cat.category, t)}
+                                </span>
+                                <span className="tabular-nums text-slate-600 dark:text-slate-300 shrink-0">
+                                  {formatMoney(cat.totalUah, 'UAH', language)} ({share}%)
+                                </span>
+                              </div>
+                              <div className="h-1 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-slate-500 dark:bg-slate-400"
+                                  style={{ width: `${Math.min(100, share)}%` }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {activePeriodBucket.topIncome.length > 0 && (
+                    <div className="space-y-1.5 pt-1 border-t border-slate-200/80 dark:border-slate-800">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        {isUk ? 'Джерела доходу' : 'Income sources'}
+                      </p>
+                      <div className="space-y-1">
+                        {activePeriodBucket.topIncome.map(cat => (
+                          <div key={cat.category} className="flex items-center justify-between gap-2 text-xs">
+                            <span className="truncate text-slate-700 dark:text-slate-200">
+                              {translateBuiltInCategory(cat.category, t)}
+                            </span>
+                            <span className="tabular-nums font-medium text-emerald-600 dark:text-emerald-400 shrink-0">
+                              +{formatMoney(cat.totalUah, 'UAH', language)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
-
-          {upcomingFopDeadlines.length > 0 && (
-            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                <CalendarClock className="h-3.5 w-3.5" />
-                <span>{isUk ? 'Найближчі податкові дедлайни' : 'Upcoming tax deadlines'}</span>
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {upcomingFopDeadlines.map(d => (
-                  <button
-                    key={d.deadlineKey}
-                    type="button"
-                    onClick={() => toggleFopDeadline(d.deadlineKey)}
-                    className="flex items-start gap-2.5 rounded-xl border border-slate-200 dark:border-slate-800 p-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/60"
-                  >
-                    {d.completed ? (
-                      <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-                    ) : (
-                      <Circle className="h-4 w-4 text-slate-400 shrink-0 mt-0.5" />
-                    )}
-                    <div className="min-w-0">
-                      <p className={`text-xs font-medium ${d.completed ? 'line-through text-slate-400' : 'text-slate-800 dark:text-slate-200'}`}>
-                        {d.title}
-                      </p>
-                      <p className="text-[11px] text-slate-500 tabular-nums">{d.date} · {d.description}</p>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </section>
-      )}
+        )}
+      </section>
 
       {/* Accounts Row */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <CreditCard className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+          <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+            <CreditCard className="h-4 w-4 text-primary-ink" />
             <span>{isUk ? 'Рахунки' : 'Accounts'}</span>
           </h2>
           <div className="flex items-center gap-2">
-            {financeAccounts.length >= 2 && (
+            {scopedAccounts.length >= 2 && (
               <button
                 type="button"
                 onClick={() => {
                   setAccTransferForm({
-                    fromId: String(scopedAccounts[0]?.id || financeAccounts[0]?.id || ''),
-                    toId: String(scopedAccounts[1]?.id || financeAccounts[1]?.id || ''),
+                    fromId: String(scopedAccounts[0]?.id || ''),
+                    toId: String(scopedAccounts[1]?.id || ''),
                     amount: '',
                     targetAmount: '',
                     note: '',
                   });
                   setAccTransferOpen(true);
                 }}
-                className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-blue-600"
+                className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-primary-ink"
               >
                 <ArrowLeftRight className="h-3.5 w-3.5" />
                 <span>{isUk ? 'Переказ' : 'Transfer'}</span>
@@ -878,7 +1054,7 @@ export function Finance() {
                 });
                 setAccountModalOpen(true);
               }}
-              className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+              className="inline-flex items-center gap-1 text-xs font-medium text-primary-ink hover:underline"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>{isUk ? 'Додати рахунок' : 'Add account'}</span>
@@ -887,7 +1063,7 @@ export function Finance() {
         </div>
 
         {scopedAccounts.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 text-sm text-slate-500 dark:text-slate-400">
+          <div className="rounded-xl border border-dashed border-border bg-card p-5 text-sm text-muted-foreground">
             {isUk ? 'Поки немає рахунків у цьому контурі.' : 'No accounts in this view yet.'}
           </div>
         ) : (
@@ -897,13 +1073,13 @@ export function Finance() {
               return (
                 <div
                   key={acc.id}
-                  className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex items-center justify-between gap-3"
+                  className="rounded-xl border border-border bg-card p-4 flex items-center justify-between gap-3"
                 >
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
+                    <p className="text-sm font-medium text-foreground truncate">
                       {acc.icon || '💳'} {acc.name}
                     </p>
-                    <p className="text-lg font-semibold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
+                    <p className="text-lg font-semibold text-foreground tabular-nums mt-0.5">
                       {formatMoney(bal, acc.currency, language)}
                     </p>
                   </div>
@@ -946,12 +1122,24 @@ export function Finance() {
       {/* Main 2-column grid: Transactions (left) + Budget Limits & Reserves (right) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Transactions List */}
-        <section className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4">
+        <section className="lg:col-span-7 rounded-xl border border-border bg-card p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              {isUk ? `Операції (${filteredTx.length})` : `Transactions (${filteredTx.length})`}
-            </h2>
-            <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-800 p-0.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm font-semibold text-foreground">
+                {isUk ? `Операції (${filteredTx.length})` : `Transactions (${filteredTx.length})`}
+              </h2>
+              {txPeriodFilterKey && (
+                <button
+                  type="button"
+                  onClick={() => setTxPeriodFilterKey(null)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-accent border border-primary/25 px-2 py-0.5 text-[11px] font-medium text-accent-foreground"
+                >
+                  <span>{formatPeriodLabel(txPeriodFilterKey, periodGranularity, dateLocale, isUk)}</span>
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+            <div className="inline-flex rounded-lg border border-border p-0.5 text-xs">
               {(['all', 'expense', 'income'] as const).map(tp => (
                 <button
                   key={tp}
@@ -960,7 +1148,7 @@ export function Finance() {
                   className={`px-2.5 py-1 rounded-md font-medium ${
                     txTypeFilter === tp
                       ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                      : 'text-slate-500 dark:text-slate-400'
+                      : 'text-muted-foreground'
                   }`}
                 >
                   {tp === 'all' ? (isUk ? 'Всі' : 'All') : tp === 'expense' ? (isUk ? 'Витрати' : 'Expenses') : (isUk ? 'Дохід' : 'Income')}
@@ -977,14 +1165,14 @@ export function Finance() {
                 value={txSearch}
                 onChange={e => setTxSearch(e.target.value)}
                 placeholder={isUk ? 'Пошук...' : 'Search...'}
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 pl-8 pr-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-100"
+                className="w-full rounded-lg border border-border bg-slate-50 dark:bg-slate-800 pl-8 pr-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-100"
               />
             </div>
 
             <select
               value={txCatFilter}
               onChange={e => setTxCatFilter(e.target.value)}
-              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200"
+              className="rounded-lg border border-border bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200"
             >
               <option value="all">{isUk ? 'Всі категорії' : 'All categories'}</option>
               {scopedCategories.map(c => (
@@ -997,7 +1185,7 @@ export function Finance() {
             <select
               value={txAccountFilter}
               onChange={e => setTxAccountFilter(e.target.value)}
-              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200"
+              className="rounded-lg border border-border bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200"
             >
               <option value="all">{isUk ? 'Всі рахунки' : 'All accounts'}</option>
               {scopedAccounts.map(a => (
@@ -1009,11 +1197,11 @@ export function Finance() {
           </div>
 
           {visibleTx.length === 0 ? (
-            <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
+            <div className="py-10 text-center text-sm text-muted-foreground">
               {isUk ? 'Операцій за цим фільтром поки немає.' : 'No transactions match this filter.'}
             </div>
           ) : (
-            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            <div className="divide-y divide-border">
               {visibleTx.map(tx => {
                 const isInc = tx.type === 'income';
                 const acc = financeAccounts.find(a => a.id === tx.accountId);
@@ -1030,7 +1218,7 @@ export function Finance() {
                         {isInc ? <ArrowDownRight className="h-4 w-4" /> : <ArrowUpRight className="h-4 w-4" />}
                       </div>
                       <div className="min-w-0">
-                        <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
+                        <p className="text-sm font-medium text-foreground truncate">
                           {tx.title}
                         </p>
                         <p className="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums truncate">
@@ -1044,7 +1232,7 @@ export function Finance() {
                     <div className="flex items-center gap-2 shrink-0">
                       <span
                         className={`text-sm font-semibold tabular-nums ${
-                          isInc ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-slate-100'
+                          isInc ? 'text-emerald-600 dark:text-emerald-400' : 'text-foreground'
                         }`}
                       >
                         {isInc ? '+' : '−'}
@@ -1078,7 +1266,7 @@ export function Finance() {
             <button
               type="button"
               onClick={() => setShowAllTx(p => !p)}
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-800 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="w-full rounded-lg border border-border py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
             >
               {showAllTx
                 ? isUk ? 'Згорнути' : 'Show less'
@@ -1090,9 +1278,9 @@ export function Finance() {
         {/* Right Column: Budget Limits + Savings Goals */}
         <div className="lg:col-span-5 space-y-5">
           {/* Category Budgets */}
-          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-3">
+          <section className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <h2 className="text-sm font-semibold text-foreground">
                 {isUk ? 'Місячні ліміти категорій' : 'Monthly budget limits'}
               </h2>
               <button
@@ -1102,7 +1290,7 @@ export function Finance() {
                   setCatForm({ name: '', emoji: '📦', limit: '', type: 'expense' });
                   setCatModalOpen(true);
                 }}
-                className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-medium text-primary-ink hover:underline"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>{isUk ? 'Категорія' : 'Category'}</span>
@@ -1123,7 +1311,7 @@ export function Finance() {
                           {cat.emoji} {translateBuiltInCategory(cat.name, t)}
                         </span>
                         <div className="flex items-center gap-2 shrink-0 tabular-nums">
-                          <span className={exceeded ? 'text-red-600 dark:text-red-400 font-semibold' : 'text-slate-500 dark:text-slate-400'}>
+                          <span className={exceeded ? 'text-red-600 dark:text-red-400 font-semibold' : 'text-muted-foreground'}>
                             {formatMoney(spent, 'UAH', language)}
                             {cat.limit > 0 ? ` / ${formatMoney(cat.limit, 'UAH', language)}` : ''}
                           </span>
@@ -1146,10 +1334,10 @@ export function Finance() {
                         </div>
                       </div>
                       {cat.limit > 0 && (
-                        <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                        <div className="h-1.5 rounded-full bg-muted overflow-hidden">
                           <div
                             className={`h-full rounded-full transition-all ${
-                              exceeded ? 'bg-red-600' : 'bg-blue-600'
+                              exceeded ? 'bg-red-600' : 'bg-primary'
                             }`}
                             style={{ width: `${pct}%` }}
                           />
@@ -1162,10 +1350,10 @@ export function Finance() {
           </section>
 
           {/* Savings Goals / Cushion */}
-          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-3">
+          <section className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                <PiggyBank className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+              <h2 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+                <PiggyBank className="h-4 w-4 text-primary-ink" />
                 <span>{isUk ? 'Резерви та скарбнички' : 'Reserves & savings goals'}</span>
               </h2>
               <button
@@ -1175,7 +1363,7 @@ export function Finance() {
                   setSavingsForm({ title: '', target: '', current: '0', kind: 'cushion', strategicGoalId: '' });
                   setSavingsModalOpen(true);
                 }}
-                className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-medium text-primary-ink hover:underline"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>{isUk ? 'Створити' : 'Add'}</span>
@@ -1183,7 +1371,7 @@ export function Finance() {
             </div>
 
             {scopedSavingsGoals.length === 0 ? (
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-muted-foreground">
                 {isUk
                   ? 'Створіть фінансову подушку або резерв під конкретну ціль.'
                   : 'Create an emergency cushion or goal reserve.'}
@@ -1195,22 +1383,22 @@ export function Finance() {
                   return (
                     <div
                       key={sg.id}
-                      className="rounded-xl border border-slate-100 dark:border-slate-800 p-3 space-y-2"
+                      className="rounded-xl border border-border p-3 space-y-2"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
+                        <span className="text-sm font-medium text-foreground truncate">
                           {sg.icon || '🏦'} {sg.title}
                         </span>
-                        <span className="text-xs font-semibold text-blue-600 dark:text-blue-400 tabular-nums shrink-0">
+                        <span className="text-xs font-semibold text-primary-ink tabular-nums shrink-0">
                           {pct}%
                         </span>
                       </div>
 
-                      <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                      <div className="h-1.5 rounded-full bg-muted overflow-hidden">
                         <div className="h-full rounded-full bg-emerald-600 transition-all" style={{ width: `${pct}%` }} />
                       </div>
 
-                      <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                      <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
                         <span>
                           {formatMoney(sg.current, 'UAH', language)} / {formatMoney(sg.target, 'UAH', language)}
                         </span>
@@ -1222,7 +1410,7 @@ export function Finance() {
                               setFundDirection('in');
                               setFundAmount('');
                             }}
-                            className="text-blue-600 dark:text-blue-400 hover:underline font-medium"
+                            className="text-primary-ink hover:underline font-medium"
                           >
                             {isUk ? 'Змінити баланс' : 'Adjust'}
                           </button>
@@ -1244,62 +1432,6 @@ export function Finance() {
         </div>
       </div>
 
-      {/* Quiet Opt-in FOP Toggle Card at Bottom */}
-      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <Building2 className="h-4 w-4 text-slate-500 shrink-0 mt-0.5" />
-          <div>
-            <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
-              {isUk ? 'Режим підприємництва (ФОП)' : 'Entrepreneurship / Business Mode (FOP)'}
-            </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {fopEnabled
-                ? isUk
-                  ? 'Окремий облік доходу ФОП, лімітів та податкових дедлайнів увімкнено.'
-                  : 'Separate business income, limits, and tax deadlines enabled.'
-                : isUk
-                ? 'Опціональний контур для українських ФОП: облік ліміту, ЄП/ВЗ/ЄСВ та дедлайнів окремо від особистих грошей.'
-                : 'Optional module for Ukrainian sole proprietors (FOP) kept separate from personal finances.'}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {fopEnabled && (
-            <button
-              type="button"
-              onClick={() => {
-                setFopDraft(normalizeFopConfig(fopConfig));
-                setFopModalOpen(true);
-              }}
-              className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200"
-            >
-              {isUk ? 'Налаштувати' : 'Configure'}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              const next = !fopEnabled;
-              setEntrepreneurshipEnabled(next);
-              setContour(next ? 'fop' : 'personal');
-              toast.success(
-                next
-                  ? isUk ? 'Режим ФОП увімкнено' : 'FOP mode enabled'
-                  : isUk ? 'Режим ФОП вимкнено (дані збережені)' : 'FOP mode disabled'
-              );
-            }}
-            className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
-              fopEnabled
-                ? 'border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
-                : 'bg-blue-600 text-white hover:bg-blue-700'
-            }`}
-          >
-            {fopEnabled ? (isUk ? 'Вимкнути ФОП' : 'Disable FOP') : (isUk ? 'Увімкнути ФОП' : 'Enable FOP')}
-          </button>
-        </div>
-      </section>
-
       {/* Modals */}
       <StatementImportModal isOpen={importOpen} onClose={() => setImportOpen(false)} />
       <AIAssistantModal isOpen={receiptOpen} onClose={() => setReceiptOpen(false)} initialTab="receipt" />
@@ -1319,8 +1451,8 @@ export function Finance() {
                 onClick={() => setTxForm(p => ({ ...p, type: tp }))}
                 className={`rounded-xl py-2 font-medium border ${
                   txForm.type === tp
-                    ? 'border-blue-600 bg-blue-600 text-white'
-                    : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'border-border text-slate-600 dark:text-slate-300'
                 }`}
               >
                 {tp === 'expense' ? (isUk ? 'Витрата' : 'Expense') : (isUk ? 'Дохід' : 'Income')}
@@ -1333,7 +1465,7 @@ export function Finance() {
             value={txForm.title}
             onChange={e => setTxForm(p => ({ ...p, title: e.target.value }))}
             placeholder={isUk ? 'Опис операції...' : 'Description...'}
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+            className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
           />
 
           <div className="grid grid-cols-2 gap-2">
@@ -1343,12 +1475,12 @@ export function Finance() {
               value={txForm.amount}
               onChange={e => setTxForm(p => ({ ...p, amount: e.target.value }))}
               placeholder="0.00"
-              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 tabular-nums"
+              className="rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground tabular-nums"
             />
             <select
               value={txForm.currency}
               onChange={e => setTxForm(p => ({ ...p, currency: e.target.value as CurrencyCode }))}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+              className="rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
             >
               {CURRENCIES.map(cur => (
                 <option key={cur} value={cur}>
@@ -1362,7 +1494,7 @@ export function Finance() {
             <select
               value={txForm.category}
               onChange={e => setTxForm(p => ({ ...p, category: e.target.value }))}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+              className="rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
             >
               <option value="">{isUk ? 'Оберіть категорію' : 'Select category'}</option>
               {scopedCategories
@@ -1378,7 +1510,7 @@ export function Finance() {
               type="date"
               value={txForm.date}
               onChange={e => setTxForm(p => ({ ...p, date: e.target.value }))}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+              className="rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
             />
           </div>
 
@@ -1393,7 +1525,7 @@ export function Finance() {
                   currency: nextAcc ? nextAcc.currency : p.currency,
                 }));
               }}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+              className="rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
             >
               <option value="">{isUk ? 'Без прив’язки до рахунку' : 'No account'}</option>
               {scopedAccounts.map(a => (
@@ -1406,10 +1538,10 @@ export function Finance() {
             <select
               value={txForm.goalId}
               onChange={e => setTxForm(p => ({ ...p, goalId: e.target.value }))}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+              className="rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
             >
               <option value="">{isUk ? 'Без прив’язки до цілі' : 'No linked goal'}</option>
-              {strategicGoals.map(g => (
+              {scopedStrategicGoals.map(g => (
                 <option key={g.id} value={String(g.id)}>
                   {g.title}
                 </option>
@@ -1421,14 +1553,14 @@ export function Finance() {
             <button
               type="button"
               onClick={() => setTxModalOpen(false)}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
+              className="rounded-xl border border-border px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
             >
               {t('common.cancel')}
             </button>
             <button
               type="button"
               onClick={saveTxModal}
-              className="rounded-xl bg-blue-600 text-white px-4 py-2 text-sm font-medium"
+              className="rounded-xl bg-primary text-primary-foreground px-4 py-2 text-sm font-medium"
             >
               {t('common.save')}
             </button>
@@ -1448,13 +1580,13 @@ export function Finance() {
             value={accountForm.name}
             onChange={e => setAccountForm(p => ({ ...p, name: e.target.value }))}
             placeholder={isUk ? 'Наприклад: Основна картка' : 'e.g., Main Card'}
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+            className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
           />
           <div className="grid grid-cols-3 gap-2">
             <select
               value={accountForm.kind}
               onChange={e => setAccountForm(p => ({ ...p, kind: e.target.value as FinanceAccount['kind'] }))}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs text-slate-900 dark:text-slate-100"
+              className="rounded-xl border border-border bg-card px-2.5 py-2 text-xs text-foreground"
             >
               <option value="card">{isUk ? 'Картка' : 'Card'}</option>
               <option value="cash">{isUk ? 'Готівка' : 'Cash'}</option>
@@ -1463,7 +1595,7 @@ export function Finance() {
             <select
               value={accountForm.currency}
               onChange={e => setAccountForm(p => ({ ...p, currency: e.target.value as CurrencyCode }))}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs text-slate-900 dark:text-slate-100"
+              className="rounded-xl border border-border bg-card px-2.5 py-2 text-xs text-foreground"
             >
               {CURRENCIES.map(cur => (
                 <option key={cur} value={cur}>
@@ -1477,21 +1609,21 @@ export function Finance() {
               value={accountForm.initialBalance}
               onChange={e => setAccountForm(p => ({ ...p, initialBalance: e.target.value }))}
               placeholder={isUk ? 'Поч. баланс' : 'Initial'}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs text-slate-900 dark:text-slate-100 tabular-nums"
+              className="rounded-xl border border-border bg-card px-2.5 py-2 text-xs text-foreground tabular-nums"
             />
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
               onClick={() => setAccountModalOpen(false)}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
+              className="rounded-xl border border-border px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
             >
               {t('common.cancel')}
             </button>
             <button
               type="button"
               onClick={saveAccountModal}
-              className="rounded-xl bg-blue-600 text-white px-4 py-2 text-sm font-medium"
+              className="rounded-xl bg-primary text-primary-foreground px-4 py-2 text-sm font-medium"
             >
               {t('common.save')}
             </button>
@@ -1510,10 +1642,10 @@ export function Finance() {
             <select
               value={accTransferForm.fromId}
               onChange={e => setAccTransferForm(p => ({ ...p, fromId: e.target.value }))}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+              className="rounded-xl border border-border bg-card px-3 py-2 text-xs text-foreground"
             >
               <option value="">{isUk ? 'З рахунку' : 'From'}</option>
-              {financeAccounts.map(a => (
+              {scopedAccounts.map(a => (
                 <option key={a.id} value={String(a.id)}>
                   {a.name} ({a.currency})
                 </option>
@@ -1522,10 +1654,10 @@ export function Finance() {
             <select
               value={accTransferForm.toId}
               onChange={e => setAccTransferForm(p => ({ ...p, toId: e.target.value }))}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+              className="rounded-xl border border-border bg-card px-3 py-2 text-xs text-foreground"
             >
               <option value="">{isUk ? 'На рахунок' : 'To'}</option>
-              {financeAccounts.map(a => (
+              {scopedAccounts.map(a => (
                 <option key={a.id} value={String(a.id)}>
                   {a.name} ({a.currency})
                 </option>
@@ -1539,7 +1671,7 @@ export function Finance() {
             value={accTransferForm.amount}
             onChange={e => setAccTransferForm(p => ({ ...p, amount: e.target.value }))}
             placeholder={isUk ? 'Сума списання' : 'Amount'}
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+            className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
           />
           <input
             type="number"
@@ -1547,21 +1679,21 @@ export function Finance() {
             value={accTransferForm.targetAmount}
             onChange={e => setAccTransferForm(p => ({ ...p, targetAmount: e.target.value }))}
             placeholder={isUk ? 'Сума зарахування (якщо інша валюта)' : 'Target amount (if different currency)'}
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+            className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
           />
 
           <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setAccTransferOpen(false)}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
+              className="rounded-xl border border-border px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
             >
               {t('common.cancel')}
             </button>
             <button
               type="button"
               onClick={handleAccountTransfer}
-              className="rounded-xl bg-blue-600 text-white px-4 py-2 text-sm font-medium"
+              className="rounded-xl bg-primary text-primary-foreground px-4 py-2 text-sm font-medium"
             >
               {isUk ? 'Переказати' : 'Transfer'}
             </button>
@@ -1581,14 +1713,14 @@ export function Finance() {
               type="text"
               value={catForm.emoji}
               onChange={e => setCatForm(p => ({ ...p, emoji: e.target.value }))}
-              className="w-14 text-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-2 text-base"
+              className="w-14 text-center rounded-xl border border-border bg-card px-2 py-2 text-base"
             />
             <input
               type="text"
               value={catForm.name}
               onChange={e => setCatForm(p => ({ ...p, name: e.target.value }))}
               placeholder={isUk ? 'Назва категорії' : 'Category name'}
-              className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+              className="flex-1 rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
             />
           </div>
           <input
@@ -1596,7 +1728,7 @@ export function Finance() {
             value={catForm.limit}
             onChange={e => setCatForm(p => ({ ...p, limit: e.target.value }))}
             placeholder={isUk ? 'Місячний ліміт (UAH, 0 = без ліміту)' : 'Monthly limit (0 = no limit)'}
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+            className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
           />
           <div className="flex justify-between gap-2 pt-2">
             {editingCat ? (
@@ -1615,14 +1747,14 @@ export function Finance() {
               <button
                 type="button"
                 onClick={() => setCatModalOpen(false)}
-                className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
+                className="rounded-xl border border-border px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
               >
                 {t('common.cancel')}
               </button>
               <button
                 type="button"
                 onClick={saveCatModal}
-                className="rounded-xl bg-blue-600 text-white px-4 py-2 text-sm font-medium"
+                className="rounded-xl bg-primary text-primary-foreground px-4 py-2 text-sm font-medium"
               >
                 {t('common.save')}
               </button>
@@ -1643,7 +1775,7 @@ export function Finance() {
             value={savingsForm.title}
             onChange={e => setSavingsForm(p => ({ ...p, title: e.target.value }))}
             placeholder={isUk ? 'Наприклад: Подушка безпеки' : 'e.g., Emergency Cushion'}
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+            className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
           />
           <div className="grid grid-cols-2 gap-2">
             <input
@@ -1651,37 +1783,37 @@ export function Finance() {
               value={savingsForm.target}
               onChange={e => setSavingsForm(p => ({ ...p, target: e.target.value }))}
               placeholder={isUk ? 'Ціль (UAH)' : 'Target (UAH)'}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+              className="rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
             />
             <input
               type="number"
               value={savingsForm.current}
               onChange={e => setSavingsForm(p => ({ ...p, current: e.target.value }))}
               placeholder={isUk ? 'Вже відкладено' : 'Current'}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+              className="rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
             />
           </div>
           <select
             value={savingsForm.kind}
             onChange={e => setSavingsForm(p => ({ ...p, kind: e.target.value as SavingsGoal['kind'] }))}
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+            className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
           >
             <option value="cushion">{isUk ? 'Фінансова подушка' : 'Emergency cushion'}</option>
-            <option value="reserve">{isUk ? 'Резерв під задачу / податки' : 'Reserve'}</option>
+            <option value="reserve">{isUk ? 'Резерв під ціль або задачу' : 'Goal reserve'}</option>
             <option value="piggybank">{isUk ? 'Скарбничка' : 'Savings goal'}</option>
           </select>
           <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setSavingsModalOpen(false)}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
+              className="rounded-xl border border-border px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
             >
               {t('common.cancel')}
             </button>
             <button
               type="button"
               onClick={saveSavingsModal}
-              className="rounded-xl bg-blue-600 text-white px-4 py-2 text-sm font-medium"
+              className="rounded-xl bg-primary text-primary-foreground px-4 py-2 text-sm font-medium"
             >
               {t('common.save')}
             </button>
@@ -1702,8 +1834,8 @@ export function Finance() {
               onClick={() => setFundDirection('in')}
               className={`rounded-xl py-2 font-medium border ${
                 fundDirection === 'in'
-                  ? 'border-blue-600 bg-blue-600 text-white'
-                  : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : 'border-border text-slate-600 dark:text-slate-300'
               }`}
             >
               {isUk ? 'Поповнити' : 'Deposit'}
@@ -1713,8 +1845,8 @@ export function Finance() {
               onClick={() => setFundDirection('out')}
               className={`rounded-xl py-2 font-medium border ${
                 fundDirection === 'out'
-                  ? 'border-blue-600 bg-blue-600 text-white'
-                  : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : 'border-border text-slate-600 dark:text-slate-300'
               }`}
             >
               {isUk ? 'Вивести' : 'Withdraw'}
@@ -1725,121 +1857,22 @@ export function Finance() {
             value={fundAmount}
             onChange={e => setFundAmount(e.target.value)}
             placeholder={isUk ? 'Сума (UAH)' : 'Amount (UAH)'}
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+            className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
           />
           <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setFundTarget(null)}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
+              className="rounded-xl border border-border px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
             >
               {t('common.cancel')}
             </button>
             <button
               type="button"
               onClick={handleFundTransfer}
-              className="rounded-xl bg-blue-600 text-white px-4 py-2 text-sm font-medium"
+              className="rounded-xl bg-primary text-primary-foreground px-4 py-2 text-sm font-medium"
             >
               {isUk ? 'Підтвердити' : 'Confirm'}
-            </button>
-          </div>
-        </div>
-      </Modal>
-
-      {/* FOP Settings Modal */}
-      <Modal
-        isOpen={fopModalOpen}
-        onClose={() => setFopModalOpen(false)}
-        title={isUk ? 'Налаштування контуру ФОП' : 'FOP Business Settings'}
-      >
-        <div className="space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-              {isUk ? 'Група ФОП' : 'FOP Group'}
-            </label>
-            <div className="grid grid-cols-3 gap-2 text-xs">
-              {([1, 2, 3] as FopGroup[]).map(grp => (
-                <button
-                  key={grp}
-                  type="button"
-                  onClick={() => setFopDraft({ ...getDefaultFopConfig(grp), fxRates: fopDraft.fxRates })}
-                  className={`rounded-xl py-2 font-medium border ${
-                    fopDraft.group === grp
-                      ? 'border-blue-600 bg-blue-600 text-white'
-                      : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
-                  }`}
-                >
-                  {grp} {isUk ? 'група' : 'Group'}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 text-xs">
-            <div>
-              <label className="block text-slate-500 mb-1">{isUk ? 'ЄП (%)' : 'Single tax (%)'}</label>
-              <input
-                type="number"
-                step="0.1"
-                value={fopDraft.singleTaxRatePct}
-                onChange={e => setFopDraft(p => ({ ...p, singleTaxRatePct: Number(e.target.value) || 0 }))}
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-slate-900 dark:text-slate-100"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-500 mb-1">{isUk ? 'ВЗ (%)' : 'Military levy (%)'}</label>
-              <input
-                type="number"
-                step="0.1"
-                value={fopDraft.militaryLevyPct}
-                onChange={e => setFopDraft(p => ({ ...p, militaryLevyPct: Number(e.target.value) || 0 }))}
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-slate-900 dark:text-slate-100"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-500 mb-1">{isUk ? 'ЄСВ / міс. (UAH)' : 'ESV / month'}</label>
-              <input
-                type="number"
-                value={fopDraft.monthlyEsvUah}
-                onChange={e => setFopDraft(p => ({ ...p, monthlyEsvUah: Number(e.target.value) || 0 }))}
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-slate-900 dark:text-slate-100"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-500 mb-1">{isUk ? 'Річний ліміт (UAH)' : 'Annual limit'}</label>
-              <input
-                type="number"
-                value={fopDraft.annualLimitUah}
-                onChange={e => setFopDraft(p => ({ ...p, annualLimitUah: Number(e.target.value) || 0 }))}
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-slate-900 dark:text-slate-100"
-              />
-            </div>
-          </div>
-
-          <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={fopDraft.showTaxDeadlines !== false}
-              onChange={e => setFopDraft(p => ({ ...p, showTaxDeadlines: e.target.checked }))}
-              className="rounded text-blue-600"
-            />
-            <span>{isUk ? 'Показувати податкові дедлайни у Планері' : 'Show tax deadlines in Planner'}</span>
-          </label>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setFopModalOpen(false)}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
-            >
-              {t('common.cancel')}
-            </button>
-            <button
-              type="button"
-              onClick={saveFopModal}
-              className="rounded-xl bg-blue-600 text-white px-4 py-2 text-sm font-medium"
-            >
-              {t('common.save')}
             </button>
           </div>
         </div>
@@ -1854,8 +1887,8 @@ export function Finance() {
         <div className="space-y-4">
           {aiFinLoading && (
             <div className="py-10 text-center space-y-2">
-              <Loader2 className="h-6 w-6 animate-spin text-blue-600 mx-auto" />
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <Loader2 className="h-6 w-6 animate-spin text-primary-ink mx-auto" />
+              <p className="text-xs text-muted-foreground">
                 {isUk ? 'Аналізуємо операції та ліміти...' : 'Analyzing transactions and limits...'}
               </p>
             </div>
@@ -1888,7 +1921,7 @@ export function Finance() {
                   {aiFinResult.limitSuggestions.map(sug => (
                     <div
                       key={sug.categoryId}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 p-3 text-xs"
+                      className="flex items-center justify-between gap-3 rounded-xl border border-border p-3 text-xs"
                     >
                       <div className="min-w-0">
                         <p className="font-semibold text-slate-800 dark:text-slate-200">
@@ -1906,7 +1939,7 @@ export function Finance() {
                             toast.success(isUk ? 'Ліміт оновлено' : 'Limit updated');
                           }
                         }}
-                        className="rounded-lg bg-blue-600 text-white px-2.5 py-1.5 font-medium shrink-0 inline-flex items-center gap-1"
+                        className="rounded-lg bg-primary text-primary-foreground px-2.5 py-1.5 font-medium shrink-0 inline-flex items-center gap-1"
                       >
                         <Check className="h-3 w-3" />
                         <span>{isUk ? 'Застосувати' : 'Apply'}</span>

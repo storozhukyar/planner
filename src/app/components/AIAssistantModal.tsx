@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
-  Camera,
   Check,
   Crop,
   FileText,
@@ -21,27 +20,25 @@ import { AiErrorCallout } from './AiErrorCallout';
 import { GuidedCoPlannerTab } from './GuidedCoPlannerTab';
 import { ImageCropper } from './ImageCropper';
 import { Modal } from './Modal';
+import { fileToBase64Resized, ReceiptScannerPanel } from './ReceiptScannerPanel';
 import {
-  CURRENCY_META,
   formatMoney,
   newId,
   useAppContext,
-  type CurrencyCode,
 } from '../context/AppContext';
 import { useLanguage } from '../i18n/LanguageContext';
-import { getStoredLanguage, getTranslation, type Language } from '../i18n/translations';
+import type { Language } from '../i18n/translations';
 import {
   askContextualAiAssistant,
   parseNaturalLanguageInput,
   scanNotePhotoImage,
-  scanReceiptImage,
   type CoPlanFocusArea,
   type ContextualAiResponse,
   type NaturalLanguageParseResult,
   type NotePhotoScanResult,
-  type ReceiptScanResult,
 } from '../ai/nexosAi';
 import { toDateStr } from '../utils/date';
+import { isModuleEnabled } from '../utils/evolution';
 import { emptyNoteLinks } from '../utils/notes';
 
 export type AIAssistantTab = 'assistant' | 'co-plan' | 'agent' | 'receipt' | 'note-photo';
@@ -84,39 +81,6 @@ function getSpeechRecognitionCtor(): (new () => SpeechRecognitionInstance) | nul
     | null;
 }
 
-async function fileToBase64Resized(file: File): Promise<{ base64: string; mimeType: string; previewUrl: string }> {
-  const previewUrl = URL.createObjectURL(file);
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => {
-      const maxDim = 1600;
-      let { width, height } = img;
-      if (width > maxDim || height > maxDim) {
-        const scale = maxDim / Math.max(width, height);
-        width = Math.round(width * scale);
-        height = Math.round(height * scale);
-      }
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        reject(new Error(getTranslation(getStoredLanguage(), 'aiModal.errImageProcess')));
-        return;
-      }
-      ctx.drawImage(img, 0, 0, width, height);
-      const mimeType = 'image/jpeg';
-      const dataUrl = canvas.toDataURL(mimeType, 0.85);
-      const base64 = dataUrl.split(',')[1] || '';
-      resolve({ base64, mimeType, previewUrl });
-    };
-    img.onerror = () => reject(new Error(getTranslation(getStoredLanguage(), 'aiModal.errImageRead')));
-    img.src = previewUrl;
-  });
-}
-
-const CURRENCIES: CurrencyCode[] = ['UAH', 'USD', 'EUR', 'PLN', 'GBP'];
-
 export function AIAssistantModal({
   isOpen,
   onClose,
@@ -126,6 +90,7 @@ export function AIAssistantModal({
 }: AIAssistantModalProps) {
   const {
     evolution,
+    activateEvolutionModule,
     aiPrivacy,
     tasks,
     notes,
@@ -148,6 +113,7 @@ export function AIAssistantModal({
   const navigate = useNavigate();
   const isUk = language === 'uk';
   const todayStr = toDateStr();
+  const financeEnabled = isModuleEnabled(evolution, 'finance');
 
   const [tab, setTab] = useState<AIAssistantTab>(initialTab);
   useEffect(() => {
@@ -170,17 +136,6 @@ export function AIAssistantModal({
   const [parsed, setParsed] = useState<NaturalLanguageParseResult | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<Record<string, boolean>>({});
   const [agentAccountId, setAgentAccountId] = useState<string>('');
-
-  // Receipt photo state
-  const [receiptOriginalUrl, setReceiptOriginalUrl] = useState('');
-  const [receiptFilePreview, setReceiptFilePreview] = useState('');
-  const [receiptCropping, setReceiptCropping] = useState(false);
-  const [receiptBase64, setReceiptBase64] = useState<{ base64: string; mimeType: string } | null>(null);
-  const [receiptLoading, setReceiptLoading] = useState(false);
-  const [receiptError, setReceiptError] = useState<unknown>(null);
-  const [receiptDraft, setReceiptDraft] = useState<ReceiptScanResult | null>(null);
-  const [receiptAccountId, setReceiptAccountId] = useState<string>('');
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Note photo state
   const [noteOriginalUrl, setNoteOriginalUrl] = useState('');
@@ -451,61 +406,6 @@ export function AIAssistantModal({
     onClose();
   };
 
-  // Receipt Photo Handlers
-  const handleReceiptFile = async (file: File) => {
-    try {
-      const processed = await fileToBase64Resized(file);
-      setReceiptOriginalUrl(processed.previewUrl);
-      setReceiptFilePreview(processed.previewUrl);
-      setReceiptBase64({ base64: processed.base64, mimeType: processed.mimeType });
-      setReceiptDraft(null);
-      setReceiptError(null);
-      setReceiptCropping(false);
-    } catch (err) {
-      setReceiptError(err);
-    }
-  };
-
-  const runReceiptScan = async () => {
-    if (!receiptBase64) return;
-    setReceiptLoading(true);
-    setReceiptError(null);
-    try {
-      const res = await scanReceiptImage(receiptBase64.base64, receiptBase64.mimeType, budgetCategories, todayStr);
-      setReceiptDraft(res);
-    } catch (err) {
-      setReceiptError(err);
-    } finally {
-      setReceiptLoading(false);
-    }
-  };
-
-  const saveReceiptTransaction = () => {
-    if (!receiptDraft) return;
-    ensureBudgetCategory(
-      receiptDraft.category,
-      'expense',
-      receiptDraft.categoryEmoji || '🧾',
-      receiptDraft.suggestedCategoryLimit || 0
-    );
-    addTransaction({
-      title: receiptDraft.title || receiptDraft.merchant || (isUk ? 'Чек' : 'Receipt'),
-      amount: receiptDraft.totalAmount,
-      type: 'expense',
-      category: receiptDraft.category,
-      currency: receiptDraft.currency || 'UAH',
-      accountId: receiptAccountId ? Number(receiptAccountId) : undefined,
-      date: receiptDraft.date || todayStr,
-      merchant: receiptDraft.merchant,
-      items: receiptDraft.items,
-      note: receiptDraft.note,
-      scope: 'personal',
-    });
-    toast.success(isUk ? 'Витрату за чеком збережено' : 'Receipt transaction saved');
-    setReceiptDraft(null);
-    onClose();
-  };
-
   // Note Photo Handlers
   const handleNoteFile = async (file: File) => {
     try {
@@ -601,9 +501,9 @@ export function AIAssistantModal({
     >
       <div className="space-y-4">
         {/* Privacy scope transparency bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 px-3 py-2 text-[11px] text-slate-600 dark:text-slate-300">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-slate-50/70 dark:bg-slate-800/40 px-3 py-2 text-[11px] text-slate-600 dark:text-slate-300">
           <div className="flex items-center gap-1.5 min-w-0">
-            <Shield className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+            <Shield className="h-3.5 w-3.5 text-primary-ink shrink-0" />
             <span className="truncate">
               {isUk ? 'Доступ ШІ:' : 'AI scope:'}{' '}
               {permittedLabels.length > 0 ? permittedLabels.join(' · ') : (isUk ? 'мінімальний контекст' : 'minimal')}
@@ -615,20 +515,24 @@ export function AIAssistantModal({
               onClose();
               navigate('/settings');
             }}
-            className="font-medium text-blue-600 dark:text-blue-400 hover:underline shrink-0"
+            className="font-medium text-primary-ink hover:underline shrink-0"
           >
             {isUk ? 'Приватність' : 'Privacy'}
           </button>
         </div>
 
         {/* Mode Tabs */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-1 rounded-xl border border-slate-200 dark:border-slate-800 p-1 text-xs">
+        <div
+          className={`grid grid-cols-2 ${
+            financeEnabled ? 'sm:grid-cols-5' : 'sm:grid-cols-4'
+          } gap-1 rounded-xl border border-border p-1 text-xs`}
+        >
           <button
             type="button"
             onClick={() => setTab('assistant')}
             className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 px-2 font-medium whitespace-nowrap ${
               tab === 'assistant'
-                ? 'bg-blue-600 text-white'
+                ? 'bg-primary text-primary-foreground'
                 : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
             }`}
           >
@@ -641,7 +545,7 @@ export function AIAssistantModal({
             onClick={() => setTab('co-plan')}
             className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 px-2 font-medium whitespace-nowrap ${
               tab === 'co-plan'
-                ? 'bg-blue-600 text-white'
+                ? 'bg-primary text-primary-foreground'
                 : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
             }`}
           >
@@ -654,7 +558,7 @@ export function AIAssistantModal({
             onClick={() => setTab('agent')}
             className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 px-2 font-medium whitespace-nowrap ${
               tab === 'agent'
-                ? 'bg-blue-600 text-white'
+                ? 'bg-primary text-primary-foreground'
                 : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
             }`}
           >
@@ -662,25 +566,27 @@ export function AIAssistantModal({
             <span>{isUk ? 'Текст / Голос' : 'Smart parse'}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setTab('receipt')}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 px-2 font-medium whitespace-nowrap ${
-              tab === 'receipt'
-                ? 'bg-blue-600 text-white'
-                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-            }`}
-          >
-            <Receipt className="h-3.5 w-3.5" />
-            <span>{isUk ? 'Фото чека' : 'Receipt'}</span>
-          </button>
+          {financeEnabled && (
+            <button
+              type="button"
+              onClick={() => setTab('receipt')}
+              className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 px-2 font-medium whitespace-nowrap ${
+                tab === 'receipt'
+                  ? 'bg-primary text-primary-foreground'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Receipt className="h-3.5 w-3.5" />
+              <span>{isUk ? 'Фото чека' : 'Receipt'}</span>
+            </button>
+          )}
 
           <button
             type="button"
             onClick={() => setTab('note-photo')}
             className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 px-2 font-medium whitespace-nowrap ${
               tab === 'note-photo'
-                ? 'bg-blue-600 text-white'
+                ? 'bg-primary text-primary-foreground'
                 : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
             }`}
           >
@@ -710,7 +616,7 @@ export function AIAssistantModal({
                   ? 'Запитайте по своїх задачах, нотатках або попросіть скласти спокійний план...'
                   : 'Ask about your tasks, notes, or request a realistic plan...'
               }
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+              className="w-full rounded-xl border border-border bg-card p-3 text-sm text-foreground placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-ring/30"
             />
 
             <AiErrorCallout
@@ -722,14 +628,14 @@ export function AIAssistantModal({
               type="button"
               disabled={assistantLoading || !assistantPrompt.trim()}
               onClick={() => void handleAskAssistant()}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white py-2.5 text-sm font-medium"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-primary hover:bg-primary-hover disabled:opacity-50 text-primary-foreground py-2.5 text-sm font-medium"
             >
               {assistantLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
               <span>{assistantLoading ? (isUk ? 'Думаю...' : 'Thinking...') : (isUk ? 'Отримати відповідь' : 'Ask assistant')}</span>
             </button>
 
             {assistantResult && (
-              <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800 max-h-72 overflow-y-auto">
+              <div className="space-y-3 pt-2 border-t border-border max-h-72 overflow-y-auto">
                 <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed whitespace-pre-wrap">
                   {assistantResult.answer}
                 </p>
@@ -748,7 +654,7 @@ export function AIAssistantModal({
                             onClose();
                             navigate(cn.id ? `/notes?note=${cn.id}` : '/notes');
                           }}
-                          className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                          className="inline-flex items-center gap-1 text-xs font-medium text-primary-ink hover:underline"
                         >
                           <FileText className="h-3.5 w-3.5" />
                           <span>{cn.title}</span>
@@ -762,7 +668,7 @@ export function AIAssistantModal({
                   assistantResult.proposedEvents.length > 0 ||
                   assistantResult.proposedNotes.length > 0 ||
                   assistantResult.proposedGoals.length > 0) && (
-                  <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className="space-y-2 pt-2 border-t border-border">
                     <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
                       {isUk ? 'Пропозиції до збереження (перевірте перед додаванням)' : 'Proposed additions (confirm to save)'}
                     </p>
@@ -773,7 +679,7 @@ export function AIAssistantModal({
                           type="checkbox"
                           checked={Boolean(assistantChecks[`pt-${i}`])}
                           onChange={e => setAssistantChecks(p => ({ ...p, [`pt-${i}`]: e.target.checked }))}
-                          className="mt-0.5 rounded text-blue-600"
+                          className="mt-0.5 rounded text-primary-ink"
                         />
                         <span className="text-slate-800 dark:text-slate-200">
                           {isUk ? 'Задача:' : 'Task:'} {tk.title} {tk.date ? `(${tk.date})` : '(Inbox)'}
@@ -787,7 +693,7 @@ export function AIAssistantModal({
                           type="checkbox"
                           checked={Boolean(assistantChecks[`pe-${i}`])}
                           onChange={e => setAssistantChecks(p => ({ ...p, [`pe-${i}`]: e.target.checked }))}
-                          className="mt-0.5 rounded text-blue-600"
+                          className="mt-0.5 rounded text-primary-ink"
                         />
                         <span className="text-slate-800 dark:text-slate-200">
                           {isUk ? 'Подія:' : 'Event:'} {ev.title} ({ev.date} {ev.time})
@@ -801,7 +707,7 @@ export function AIAssistantModal({
                           type="checkbox"
                           checked={Boolean(assistantChecks[`pn-${i}`])}
                           onChange={e => setAssistantChecks(p => ({ ...p, [`pn-${i}`]: e.target.checked }))}
-                          className="mt-0.5 rounded text-blue-600"
+                          className="mt-0.5 rounded text-primary-ink"
                         />
                         <span className="text-slate-800 dark:text-slate-200">
                           {isUk ? 'Нотатка:' : 'Note:'} {nt.title}
@@ -815,7 +721,7 @@ export function AIAssistantModal({
                           type="checkbox"
                           checked={Boolean(assistantChecks[`pg-${i}`])}
                           onChange={e => setAssistantChecks(p => ({ ...p, [`pg-${i}`]: e.target.checked }))}
-                          className="mt-0.5 rounded text-blue-600"
+                          className="mt-0.5 rounded text-primary-ink"
                         />
                         <span className="text-slate-800 dark:text-slate-200">
                           {isUk ? 'Ціль:' : 'Goal:'} {gl.title}
@@ -850,7 +756,7 @@ export function AIAssistantModal({
                     ? 'Напишіть або надиктуйте вільним текстом задачі, події, витрати чи нотатки...'
                     : 'Type or dictate tasks, events, expenses, or notes...'
                 }
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 pr-11 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                className="w-full rounded-xl border border-border bg-card p-3 pr-11 text-sm text-foreground placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-ring/30"
               />
               <button
                 type="button"
@@ -859,7 +765,7 @@ export function AIAssistantModal({
                 className={`absolute right-2.5 bottom-2.5 rounded-lg p-2 transition-colors ${
                   listening
                     ? 'bg-red-600 text-white'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                    : 'bg-muted text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                 }`}
               >
                 {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
@@ -875,21 +781,21 @@ export function AIAssistantModal({
               type="button"
               disabled={agentLoading || !promptText.trim()}
               onClick={() => void handleParseText()}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white py-2.5 text-sm font-medium"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-primary hover:bg-primary-hover disabled:opacity-50 text-primary-foreground py-2.5 text-sm font-medium"
             >
               {agentLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
               <span>{agentLoading ? (isUk ? 'Розбираємо...' : 'Parsing...') : (isUk ? 'Розібрати через ШІ' : 'Parse with AI')}</span>
             </button>
 
             {parsed && (
-              <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800 max-h-72 overflow-y-auto">
+              <div className="space-y-3 pt-2 border-t border-border max-h-72 overflow-y-auto">
                 <p className="text-xs text-slate-600 dark:text-slate-300">{parsed.summary}</p>
 
                 {parsed.transactions.length > 0 && financeAccounts.length > 0 && (
                   <select
                     value={agentAccountId}
                     onChange={e => setAgentAccountId(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-100"
+                    className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-100"
                   >
                     <option value="">{isUk ? 'Рахунок для транзакцій (опціонально)' : 'Account (optional)'}</option>
                     {financeAccounts.map(a => (
@@ -907,7 +813,7 @@ export function AIAssistantModal({
                         type="checkbox"
                         checked={Boolean(selectedKeys[`t-${i}`])}
                         onChange={e => setSelectedKeys(p => ({ ...p, [`t-${i}`]: e.target.checked }))}
-                        className="mt-0.5 rounded text-blue-600"
+                        className="mt-0.5 rounded text-primary-ink"
                       />
                       <span className="text-slate-800 dark:text-slate-200">
                         ✅ {tk.title} {tk.date ? `(${tk.date})` : '(Inbox)'}
@@ -920,7 +826,7 @@ export function AIAssistantModal({
                         type="checkbox"
                         checked={Boolean(selectedKeys[`e-${i}`])}
                         onChange={e => setSelectedKeys(p => ({ ...p, [`e-${i}`]: e.target.checked }))}
-                        className="mt-0.5 rounded text-blue-600"
+                        className="mt-0.5 rounded text-primary-ink"
                       />
                       <span className="text-slate-800 dark:text-slate-200">
                         📅 {ev.title} ({ev.date} {ev.time})
@@ -933,7 +839,7 @@ export function AIAssistantModal({
                         type="checkbox"
                         checked={Boolean(selectedKeys[`tx-${i}`])}
                         onChange={e => setSelectedKeys(p => ({ ...p, [`tx-${i}`]: e.target.checked }))}
-                        className="mt-0.5 rounded text-blue-600"
+                        className="mt-0.5 rounded text-primary-ink"
                       />
                       <span className="text-slate-800 dark:text-slate-200">
                         {tx.type === 'income' ? '+' : '−'}
@@ -947,7 +853,7 @@ export function AIAssistantModal({
                         type="checkbox"
                         checked={Boolean(selectedKeys[`h-${i}`])}
                         onChange={e => setSelectedKeys(p => ({ ...p, [`h-${i}`]: e.target.checked }))}
-                        className="mt-0.5 rounded text-blue-600"
+                        className="mt-0.5 rounded text-primary-ink"
                       />
                       <span className="text-slate-800 dark:text-slate-200">
                         {hb.icon || '🎯'} {hb.name}
@@ -960,7 +866,7 @@ export function AIAssistantModal({
                         type="checkbox"
                         checked={Boolean(selectedKeys[`g-${i}`])}
                         onChange={e => setSelectedKeys(p => ({ ...p, [`g-${i}`]: e.target.checked }))}
-                        className="mt-0.5 rounded text-blue-600"
+                        className="mt-0.5 rounded text-primary-ink"
                       />
                       <span className="text-slate-800 dark:text-slate-200">🎯 {gl.title}</span>
                     </label>
@@ -971,7 +877,7 @@ export function AIAssistantModal({
                         type="checkbox"
                         checked={Boolean(selectedKeys[`n-${i}`])}
                         onChange={e => setSelectedKeys(p => ({ ...p, [`n-${i}`]: e.target.checked }))}
-                        className="mt-0.5 rounded text-blue-600"
+                        className="mt-0.5 rounded text-primary-ink"
                       />
                       <span className="text-slate-800 dark:text-slate-200">📝 {nt.title}</span>
                     </label>
@@ -993,132 +899,36 @@ export function AIAssistantModal({
 
         {/* TAB 3: RECEIPT SCAN */}
         {tab === 'receipt' && (
-          <div className="space-y-3">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={e => {
-                const f = e.target.files?.[0];
-                if (f) void handleReceiptFile(f);
-                e.target.value = '';
-              }}
-            />
-
-            {!receiptFilePreview ? (
+          financeEnabled ? (
+            <ReceiptScannerPanel onSaved={onClose} />
+          ) : (
+            <div className="rounded-xl border border-border bg-muted/40 p-5 text-center space-y-3">
+              <Receipt className="h-6 w-6 text-primary-ink mx-auto" />
+              <div className="space-y-1">
+                <p className="text-sm font-semibold text-foreground">
+                  {isUk
+                    ? 'Завантаження чеків відкривається разом із блоком «Фінанси»'
+                    : 'Receipt upload unlocks together with Finance'}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {isUk
+                    ? 'Активуйте розділ «Фінанси», щоб завантажувати та розпізнавати чеки прямо у витрати.'
+                    : 'Activate the Finance module to scan and save receipts directly into your expenses.'}
+                </p>
+              </div>
               <button
                 type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="w-full rounded-xl border border-dashed border-slate-300 dark:border-slate-700 py-10 flex flex-col items-center gap-2 text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800/50"
-              >
-                <Camera className="h-6 w-6" />
-                <span className="text-xs font-medium">
-                  {isUk ? 'Завантажити або сфотографувати чек' : 'Upload or snap a receipt'}
-                </span>
-              </button>
-            ) : receiptCropping && receiptOriginalUrl ? (
-              <ImageCropper
-                src={receiptOriginalUrl}
-                onApply={cropped => {
-                  setReceiptFilePreview(cropped.previewUrl);
-                  setReceiptBase64({ base64: cropped.base64, mimeType: cropped.mimeType });
-                  setReceiptCropping(false);
+                onClick={() => {
+                  activateEvolutionModule('finance');
+                  toast.success(isUk ? 'Модуль «Фінанси» та чеки активовано' : 'Finance & receipts enabled');
                 }}
-                onCancel={() => setReceiptCropping(false)}
-              />
-            ) : (
-              <div className="space-y-3">
-                <img
-                  src={receiptFilePreview}
-                  alt="Receipt preview"
-                  className="max-h-48 w-full object-contain rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950"
-                />
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setReceiptCropping(true)}
-                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200"
-                  >
-                    <Crop className="h-3.5 w-3.5" />
-                    <span>{isUk ? 'Обрізати' : 'Crop'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200"
-                  >
-                    <Upload className="h-3.5 w-3.5" />
-                    <span>{isUk ? 'Інше фото' : 'Change'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={receiptLoading}
-                    onClick={() => void runReceiptScan()}
-                    className="flex-1 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white py-2 text-xs font-medium"
-                  >
-                    {receiptLoading ? (isUk ? 'Сканую...' : 'Scanning...') : (isUk ? 'Розпізнати чек' : 'Scan receipt')}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <AiErrorCallout
-              error={receiptError as string | Error | null}
-              onRetry={() => void runReceiptScan()}
-            />
-
-            {receiptDraft && (
-              <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={receiptDraft.title}
-                    onChange={e => setReceiptDraft(p => (p ? { ...p, title: e.target.value } : p))}
-                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-slate-900 dark:text-slate-100"
-                  />
-                  <input
-                    type="number"
-                    value={receiptDraft.totalAmount}
-                    onChange={e =>
-                      setReceiptDraft(p => (p ? { ...p, totalAmount: Number(e.target.value) || 0 } : p))
-                    }
-                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-slate-900 dark:text-slate-100 tabular-nums"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <select
-                    value={receiptDraft.currency}
-                    onChange={e =>
-                      setReceiptDraft(p => (p ? { ...p, currency: e.target.value as CurrencyCode } : p))
-                    }
-                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-slate-900 dark:text-slate-100"
-                  >
-                    {CURRENCIES.map(cur => (
-                      <option key={cur} value={cur}>{cur} ({CURRENCY_META[cur].symbol})</option>
-                    ))}
-                  </select>
-                  <select
-                    value={receiptAccountId}
-                    onChange={e => setReceiptAccountId(e.target.value)}
-                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-slate-900 dark:text-slate-100"
-                  >
-                    <option value="">{isUk ? 'Без рахунку' : 'No account'}</option>
-                    {financeAccounts.map(a => (
-                      <option key={a.id} value={String(a.id)}>{a.name}</option>
-                    ))}
-                  </select>
-                </div>
-                <button
-                  type="button"
-                  onClick={saveReceiptTransaction}
-                  className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white py-2 text-xs font-medium"
-                >
-                  {isUk ? 'Зберегти у витрати' : 'Save expense'}
-                </button>
-              </div>
-            )}
-          </div>
+                className="inline-flex items-center gap-1.5 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground px-4 py-2 text-xs font-semibold"
+              >
+                <Receipt className="h-3.5 w-3.5" />
+                <span>{isUk ? 'Активувати Фінанси і чеки' : 'Enable Finance & receipts'}</span>
+              </button>
+            </div>
+          )
         )}
 
         {/* TAB 4: NOTE PHOTO SCAN */}
@@ -1162,13 +972,13 @@ export function AIAssistantModal({
                 <img
                   src={noteFilePreview}
                   alt="Note preview"
-                  className="max-h-48 w-full object-contain rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950"
+                  className="max-h-48 w-full object-contain rounded-xl border border-border bg-slate-50 dark:bg-slate-950"
                 />
                 <div className="flex gap-2">
                   <button
                     type="button"
                     onClick={() => setNoteCropping(true)}
-                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200"
+                    className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200"
                   >
                     <Crop className="h-3.5 w-3.5" />
                     <span>{isUk ? 'Обрізати' : 'Crop'}</span>
@@ -1176,7 +986,7 @@ export function AIAssistantModal({
                   <button
                     type="button"
                     onClick={() => noteFileInputRef.current?.click()}
-                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200"
+                    className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200"
                   >
                     <Upload className="h-3.5 w-3.5" />
                     <span>{isUk ? 'Інше фото' : 'Change'}</span>
@@ -1185,7 +995,7 @@ export function AIAssistantModal({
                     type="button"
                     disabled={noteLoading}
                     onClick={() => void runNotePhotoScan()}
-                    className="flex-1 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white py-2 text-xs font-medium"
+                    className="flex-1 rounded-xl bg-primary hover:bg-primary-hover disabled:opacity-50 text-primary-foreground py-2 text-xs font-medium"
                   >
                     {noteLoading ? (isUk ? 'Оцифровую...' : 'Scanning...') : (isUk ? 'Розпізнати текст' : 'Transcribe')}
                   </button>
@@ -1199,13 +1009,13 @@ export function AIAssistantModal({
             />
 
             {noteDraft && (
-              <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs max-h-72 overflow-y-auto">
+              <div className="space-y-3 pt-2 border-t border-border text-xs max-h-72 overflow-y-auto">
                 <label className="flex items-center gap-2 cursor-pointer font-medium text-slate-800 dark:text-slate-200">
                   <input
                     type="checkbox"
                     checked={saveAsNote}
                     onChange={e => setSaveAsNote(e.target.checked)}
-                    className="rounded text-blue-600"
+                    className="rounded text-primary-ink"
                   />
                   <span>{isUk ? 'Зберегти у Базу знань' : 'Save to Knowledge Notes'}: {noteDraft.noteTitle}</span>
                 </label>
@@ -1220,7 +1030,7 @@ export function AIAssistantModal({
                       type="checkbox"
                       checked={Boolean(noteSelectedKeys[`nt-${i}`])}
                       onChange={e => setNoteSelectedKeys(p => ({ ...p, [`nt-${i}`]: e.target.checked }))}
-                      className="mt-0.5 rounded text-blue-600"
+                      className="mt-0.5 rounded text-primary-ink"
                     />
                     <span>✅ {tk.title}</span>
                   </label>

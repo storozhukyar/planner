@@ -1387,7 +1387,7 @@ async function createApp() {
 
       const response = await generateWithFallback(ai, {
         contents:
-          `Analyze the user's finances based strictly on provided categories, accounts, savings, and optional fopSummary. Propose practical budget adjustments (use exact categoryId from input):\n` +
+          `Analyze the user's finances based strictly on provided categories, accounts, and savings. Propose practical budget adjustments (use exact categoryId from input):\n` +
           JSON.stringify(params),
         config: {
           systemInstruction: getSystemToneInstruction(lang),
@@ -1810,6 +1810,105 @@ async function createApp() {
       return handleAiError(res, err, lang);
     }
   });
+
+  // 11. AI-документування та налаштування нотаток з диктування або сирого тексту
+  app.post('/api/ai/note-structure', async (req: Request, res: Response) => {
+    const lang = normalizeLang(req.body?.language);
+    try {
+      const {
+        rawText,
+        todayStr,
+        existingTags = [],
+        existingGoals = [],
+        existingTasks = [],
+        existingEvents = [],
+      } = req.body as {
+        rawText?: string;
+        todayStr?: string;
+        existingTags?: string[];
+        existingGoals?: { id: number; title: string }[];
+        existingTasks?: { id: number; title: string; date?: string }[];
+        existingEvents?: { id: number; title: string; date: string }[];
+        language?: string;
+      };
+
+      const cleanRaw = (rawText || '').trim();
+      if (!cleanRaw) {
+        return res.status(400).json({ error: SERVER_ERRORS[lang].noPrompt });
+      }
+
+      const ai = getAiClient(lang);
+
+      const response = await generateWithFallback(ai, {
+        contents: JSON.stringify({
+          todayStr: todayStr || new Date().toISOString().slice(0, 10),
+          rawText: cleanRaw,
+          existingTags: existingTags.slice(0, 30),
+          existingGoals: existingGoals.slice(0, 20),
+          existingTasks: existingTasks.slice(0, 30),
+          existingEvents: existingEvents.slice(0, 25),
+        }),
+        config: {
+          systemInstruction:
+            `${getSystemToneInstruction(lang)} ` +
+            `You are the NEXOS Knowledge Architect. The user dictated or quickly typed raw thoughts for a note. ` +
+            `1) Clean up speech artifacts, punctuation, and sentence breaks in cleanedTranscript without losing meaning. ` +
+            `2) Explain in setupRecommendation (2-3 calm sentences) the best category, tags, checklist, and any relevant system links from the provided existingGoals/existingTasks/existingEvents. ` +
+            `3) Propose 3 distinct, genuinely useful documentation variants in variants[] (for example: "Структурований конспект", "План дій і рішення", "Короткі тези / Довідник" in the user's language) so the user can choose the best format and configuration. ` +
+            `For each variant, provide: a crisp id, styleName, short description of when this format fits, title, category (one of quick, work, idea, research, meeting, decision, reference), cleanly structured Markdown content (with headings/bullets), 2-5 concise lowercase tags (reusing matching existingTags when appropriate), concrete checklist[] items if any actions exist (or []), and suggestedGoalIds / suggestedTaskIds / suggestedEventIds using ONLY exact numeric IDs from the provided context when genuinely relevant (otherwise []).`,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              cleanedTranscript: { type: Type.STRING },
+              setupRecommendation: { type: Type.STRING },
+              variants: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    id: { type: Type.STRING },
+                    styleName: { type: Type.STRING },
+                    description: { type: Type.STRING },
+                    title: { type: Type.STRING },
+                    category: {
+                      type: Type.STRING,
+                      enum: ['quick', 'work', 'idea', 'research', 'meeting', 'decision', 'reference'],
+                    },
+                    content: { type: Type.STRING },
+                    tags: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    checklist: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    suggestedGoalIds: { type: Type.ARRAY, items: { type: Type.INTEGER } },
+                    suggestedTaskIds: { type: Type.ARRAY, items: { type: Type.INTEGER } },
+                    suggestedEventIds: { type: Type.ARRAY, items: { type: Type.INTEGER } },
+                  },
+                  required: [
+                    'id',
+                    'styleName',
+                    'description',
+                    'title',
+                    'category',
+                    'content',
+                    'tags',
+                    'checklist',
+                    'suggestedGoalIds',
+                    'suggestedTaskIds',
+                    'suggestedEventIds',
+                  ],
+                },
+              },
+            },
+            required: ['cleanedTranscript', 'setupRecommendation', 'variants'],
+          },
+        },
+      });
+
+      return res.json(parseJsonSafe(response.text, lang));
+    } catch (err) {
+      return handleAiError(res, err, lang);
+    }
+  });
+
 
 
   if (process.env.NODE_ENV !== 'production') {

@@ -116,7 +116,7 @@ export function ImageCropper({ src, onApply, onCancel }: ImageCropperProps) {
 
   return (
     <div className="space-y-2.5 rounded-2xl border border-blue-200 bg-blue-50/40 p-3 dark:border-blue-900/40 dark:bg-blue-950/20">
-      <div className="flex items-center justify-between text-[11px] font-bold text-blue-800 dark:text-blue-200">
+      <div className="flex items-center justify-between text-[11px] font-bold text-accent-foreground">
         <span className="flex items-center gap-1.5">
           <Crop size={13} /> {t('cropper.hint')}
         </span>
@@ -182,7 +182,7 @@ export function ImageCropper({ src, onApply, onCancel }: ImageCropperProps) {
               type="button"
               aria-label={`Resize ${corner}`}
               onPointerDown={e => handlePointerDown(corner, e)}
-              className={`absolute h-7 w-7 sm:h-5 sm:w-5 touch-none rounded-full border-2 border-white bg-blue-600 shadow-md ${posClass}`}
+              className={`absolute h-7 w-7 sm:h-5 sm:w-5 touch-none rounded-full border-2 border-white bg-primary shadow-md ${posClass}`}
             />
           ))}
         </div>
@@ -192,7 +192,7 @@ export function ImageCropper({ src, onApply, onCancel }: ImageCropperProps) {
         <button
           type="button"
           onClick={() => applyCrop(false)}
-          className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-600 py-2 text-xs font-bold text-white hover:bg-blue-700"
+          className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary py-2 text-xs font-bold text-primary-foreground hover:bg-primary-hover"
         >
           <Check size={14} /> {t('cropper.applyCrop')}
         </button>

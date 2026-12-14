@@ -53,7 +53,7 @@ export function EmojiPicker({
           maxLength={8}
           inputMode="text"
           placeholder={t('emoji.customPh')}
-          className="min-w-0 flex-1 rounded-xl bg-gray-50 p-3 text-sm outline-none focus:ring-2 focus:ring-blue-500/20 dark:bg-gray-800"
+          className="min-w-0 flex-1 rounded-xl bg-gray-50 p-3 text-sm outline-none focus:ring-2 focus:ring-ring/20 dark:bg-gray-800"
         />
       </div>
     </div>

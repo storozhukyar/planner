@@ -35,9 +35,9 @@ export function EvolutionHint({
       className={`rounded-xl border border-blue-200/70 dark:border-blue-900/50 bg-blue-50/55 dark:bg-blue-950/20 px-4 py-3 ${className}`}
     >
       <div className="flex items-start gap-3">
-        <Lightbulb className="h-4 w-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+        <Lightbulb className="h-4 w-4 text-primary-ink shrink-0 mt-0.5" />
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{title}</p>
+          <p className="text-sm font-semibold text-foreground">{title}</p>
           <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
             {description}
           </p>
@@ -48,7 +48,7 @@ export function EvolutionHint({
                 if (onAction) onAction();
                 else if (actionPath) navigate(actionPath);
               }}
-              className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+              className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-primary-ink hover:underline"
             >
               <span>{actionLabel}</span>
               <ArrowRight className="h-3 w-3" />
