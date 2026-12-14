@@ -22,6 +22,7 @@ import { toast } from 'sonner';
 import { DictateNoteModal, type StructuredNoteApplyPayload } from '../components/DictateNoteModal';
 import { EvolutionHint } from '../components/EvolutionHint';
 import { Modal } from '../components/Modal';
+import { PageHero } from '../components/PageHero';
 import {
   NoteFormattingToolbar,
   type NoteEditorViewMode,
@@ -502,67 +503,71 @@ export function Notes() {
       : 0;
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6">
+    <div className="p-4 sm:p-6 lg:p-7 space-y-5 max-w-[1440px] mx-auto">
       {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-            {t('nav.notes')}
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {isUk
-              ? 'Структуровані нотатки, ідеї, чеклісти та зв’язки з задачами і цілями'
-              : 'Structured notes, ideas, checklists, and links to tasks and goals'}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="inline-flex rounded-xl border border-border bg-card p-1">
+      <PageHero
+        title={t('nav.notes')}
+        subtitle={
+          isUk
+            ? 'Структуровані нотатки, ідеї, чеклісти та зв’язки з задачами і цілями'
+            : 'Structured notes, ideas, checklists, and links to tasks and goals'
+        }
+        actions={
+          <>
             <button
               type="button"
-              onClick={() => setActiveTab('knowledge')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
-                activeTab === 'knowledge'
-                  ? 'bg-primary text-primary-foreground'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-              }`}
+              onClick={() => {
+                if (activeTab === 'knowledge') handleCreateNote();
+                else setShowNewDayNote(true);
+              }}
+              className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs sm:text-sm font-semibold text-primary-foreground shadow-xs hover:bg-primary-hover transition-colors whitespace-nowrap shrink-0"
             >
-              {isUk ? `База знань (${notes.filter(n => !n.isArchived).length})` : `Knowledge (${notes.filter(n => !n.isArchived).length})`}
+              <Plus className="h-4 w-4" />
+              <span>{isUk ? 'Нова нотатка' : 'New note'}</span>
             </button>
+
             <button
               type="button"
-              onClick={() => setActiveTab('daily')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
-                activeTab === 'daily'
-                  ? 'bg-primary text-primary-foreground'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-              }`}
+              onClick={() => openDictateCreateModal(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card/90 backdrop-blur-xs px-3.5 py-2.5 text-xs font-medium text-foreground hover:bg-muted/70 transition-colors whitespace-nowrap shrink-0"
             >
-              {isUk ? `Підсумки дня (${dayNotes.length})` : `Daily notes (${dayNotes.length})`}
+              <Mic className="h-3.5 w-3.5 text-primary-ink" />
+              <span>{isUk ? 'Надиктувати з ШІ' : 'Dictate & AI'}</span>
             </button>
-          </div>
+          </>
+        }
+      />
 
-          <button
-            type="button"
-            onClick={() => openDictateCreateModal(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-primary/25 bg-accent/80 hover:bg-accent text-accent-foreground px-3.5 py-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors"
-          >
-            <Mic className="h-4 w-4" />
-            <span>{isUk ? 'Надиктувати з ШІ' : 'Dictate & AI'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (activeTab === 'knowledge') handleCreateNote();
-              else setShowNewDayNote(true);
-            }}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground px-3.5 py-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors"
-          >
-            <Plus className="h-4 w-4" />
-            <span>{isUk ? 'Нова нотатка' : 'New note'}</span>
-          </button>
-        </div>
+      {/* Segmented View Switcher */}
+      <div className="inline-flex rounded-xl border border-border bg-muted/50 p-1">
+        <button
+          type="button"
+          onClick={() => setActiveTab('knowledge')}
+          className={`px-3.5 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
+            activeTab === 'knowledge'
+              ? 'bg-card text-foreground shadow-xs'
+              : 'text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          {isUk ? 'База знань' : 'Knowledge'}{' '}
+          <span className="font-mono tabular-nums text-muted-foreground">
+            ({notes.filter(n => !n.isArchived).length})
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('daily')}
+          className={`px-3.5 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
+            activeTab === 'daily'
+              ? 'bg-card text-foreground shadow-xs'
+              : 'text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          {isUk ? 'Підсумки дня' : 'Daily notes'}{' '}
+          <span className="font-mono tabular-nums text-muted-foreground">
+            ({dayNotes.length})
+          </span>
+        </button>
       </div>
 
       {/* Dismissible contextual evolution hint */}
@@ -586,19 +591,19 @@ export function Notes() {
           >
             {/* Search */}
             <div className="relative">
-              <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 placeholder={isUk ? 'Пошук по заголовках, тексту, тегах...' : 'Search titles, text, tags...'}
-                className="w-full rounded-xl border border-border bg-card pl-9 pr-3 py-2 text-sm text-foreground placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-ring/30"
+                className="w-full rounded-xl border border-border bg-card pl-9 pr-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/30"
               />
             </div>
 
             {/* Scope + Category + Tag controls */}
-            <div className="rounded-xl border border-border bg-card p-3 space-y-2.5">
-              <div className="flex items-center gap-1 text-xs">
+            <div className="rounded-2xl border border-border bg-card p-3.5 space-y-2.5 shadow-xs">
+              <div className="flex items-center gap-1 rounded-xl border border-border bg-muted/50 p-0.5 text-xs">
                 {(['active', 'favorites', 'archived'] as const).map(scope => (
                   <button
                     key={scope}
@@ -606,8 +611,8 @@ export function Notes() {
                     onClick={() => setFilterScope(scope)}
                     className={`flex-1 py-1.5 px-2 rounded-lg font-medium whitespace-nowrap transition-colors ${
                       filterScope === scope
-                        ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                        : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
+                        ? 'bg-card text-foreground shadow-xs'
+                        : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     {scope === 'active'
@@ -623,7 +628,7 @@ export function Notes() {
                 <select
                   value={categoryFilter}
                   onChange={e => setCategoryFilter(e.target.value as NoteCategory | 'all')}
-                  className="rounded-lg border border-border bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200 focus:outline-none"
+                  className="rounded-lg border border-border bg-muted/60 px-2.5 py-1.5 text-xs text-foreground focus:outline-none"
                 >
                   <option value="all">{isUk ? 'Всі категорії' : 'All categories'}</option>
                   {NOTE_CATEGORIES.map(cat => (
@@ -636,7 +641,7 @@ export function Notes() {
                 <select
                   value={tagFilter}
                   onChange={e => setTagFilter(e.target.value)}
-                  className="rounded-lg border border-border bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200 focus:outline-none"
+                  className="rounded-lg border border-border bg-muted/60 px-2.5 py-1.5 text-xs text-foreground focus:outline-none"
                 >
                   <option value="all">{isUk ? 'Всі теги' : 'All tags'}</option>
                   {allTags.map(tg => (
@@ -650,7 +655,7 @@ export function Notes() {
               <select
                 value={linkFilter}
                 onChange={e => setLinkFilter(e.target.value as typeof linkFilter)}
-                className="w-full rounded-lg border border-border bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200 focus:outline-none"
+                className="w-full rounded-lg border border-border bg-muted/60 px-2.5 py-1.5 text-xs text-foreground focus:outline-none"
               >
                 <option value="all">{isUk ? 'Тип зв’язку: Усі нотатки' : 'Link scope: All notes'}</option>
                 <option value="standalone">{isUk ? 'Лише окремі (самостійні)' : 'Standalone only'}</option>
@@ -662,11 +667,11 @@ export function Notes() {
             </div>
 
             {/* Notes List */}
-            <div className="rounded-xl border border-border bg-card divide-y divide-border overflow-hidden">
+            <div className="rounded-2xl border border-border bg-card divide-y divide-border/80 shadow-xs overflow-hidden">
               {filteredNotes.length === 0 ? (
                 <div className="px-4 py-8 text-center">
-                  <FileText className="h-7 w-7 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
-                  <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                  <FileText className="h-7 w-7 text-muted-foreground/40 mx-auto mb-2" />
+                  <p className="text-sm font-medium text-foreground">
                     {isUk ? 'Нотаток поки немає' : 'No notes match this filter'}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
@@ -692,7 +697,7 @@ export function Notes() {
                       className={`w-full text-left px-4 py-3 transition-colors ${
                         isActive
                           ? 'bg-accent/80'
-                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                          : 'hover:bg-muted/50'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -706,7 +711,7 @@ export function Notes() {
                           {note.title || (isUk ? 'Без назви' : 'Untitled')}
                         </p>
                         {note.isFavorite && (
-                          <Star className="h-3.5 w-3.5 text-amber-500 fill-amber-500 shrink-0 mt-0.5" />
+                          <Star className="h-3.5 w-3.5 text-primary-ink fill-primary-ink shrink-0 mt-0.5" />
                         )}
                       </div>
 
@@ -716,7 +721,7 @@ export function Notes() {
                         </p>
                       )}
 
-                      <p className="mt-1.5 text-[11px] text-slate-400 dark:text-slate-500 tabular-nums truncate">
+                      <p className="mt-1.5 text-[11px] text-muted-foreground/80 tabular-nums truncate">
                         {categoryLabels[note.category]}
                         {' · '}
                         {format(new Date(note.updatedAt), 'd MMM', { locale: dateLocale })}
@@ -740,14 +745,14 @@ export function Notes() {
             }`}
           >
             {selectedNote ? (
-              <div className="rounded-xl border border-border bg-card p-4 sm:p-6 space-y-5">
+              <div className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-5 shadow-xs">
                 {/* Editor Top Bar */}
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => setMobileShowEditor(false)}
-                      className="lg:hidden inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      className="lg:hidden inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                     >
                       <ArrowLeft className="h-3.5 w-3.5" />
                       <span>{isUk ? 'Список' : 'List'}</span>
@@ -756,7 +761,7 @@ export function Notes() {
                     <select
                       value={selectedNote.category}
                       onChange={e => patchSelectedNote({ category: e.target.value as NoteCategory })}
-                      className="rounded-lg border border-border bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none"
+                      className="rounded-lg border border-border bg-muted/60 px-2.5 py-1.5 text-xs font-medium text-foreground focus:outline-none"
                     >
                       {NOTE_CATEGORIES.map(cat => (
                         <option key={cat} value={cat}>
@@ -765,7 +770,7 @@ export function Notes() {
                       ))}
                     </select>
 
-                    <span className="text-xs text-slate-400 dark:text-slate-500 tabular-nums hidden sm:inline">
+                    <span className="text-xs text-muted-foreground tabular-nums hidden sm:inline">
                       {isUk ? 'Оновлено' : 'Updated'}{' '}
                       {format(new Date(selectedNote.updatedAt), 'd MMM HH:mm', { locale: dateLocale })}
                     </span>
@@ -778,11 +783,11 @@ export function Notes() {
                       title={isUk ? 'Обране' : 'Star note'}
                       className={`rounded-lg p-2 transition-colors ${
                         selectedNote.isFavorite
-                          ? 'text-amber-500 bg-amber-50 dark:bg-amber-950/30'
-                          : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 dark:hover:text-slate-200'
+                          ? 'text-primary-ink bg-accent'
+                          : 'text-muted-foreground hover:text-foreground hover:bg-muted/60'
                       }`}
                     >
-                      <Star className={`h-4 w-4 ${selectedNote.isFavorite ? 'fill-amber-500' : ''}`} />
+                      <Star className={`h-4 w-4 ${selectedNote.isFavorite ? 'fill-primary-ink' : ''}`} />
                     </button>
 
                     <button
@@ -796,7 +801,7 @@ export function Notes() {
                         );
                       }}
                       title={selectedNote.isArchived ? (isUk ? 'Розархівувати' : 'Restore') : (isUk ? 'Архівувати' : 'Archive')}
-                      className="rounded-lg p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 dark:hover:text-slate-200 transition-colors"
+                      className="rounded-lg p-2 text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
                     >
                       {selectedNote.isArchived ? (
                         <ArchiveRestore className="h-4 w-4" />
@@ -809,7 +814,7 @@ export function Notes() {
                       type="button"
                       onClick={() => setConfirmDeleteNote(selectedNote)}
                       title={isUk ? 'Видалити' : 'Delete'}
-                      className="rounded-lg p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
+                      className="rounded-lg p-2 text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -822,7 +827,7 @@ export function Notes() {
                   value={selectedNote.title}
                   onChange={e => patchSelectedNote({ title: e.target.value })}
                   placeholder={isUk ? 'Заголовок нотатки...' : 'Note title...'}
-                  className="w-full text-xl font-semibold text-foreground bg-transparent placeholder:text-slate-400 focus:outline-none"
+                  className="w-full text-xl font-semibold text-foreground bg-transparent placeholder:text-muted-foreground focus:outline-none"
                 />
 
                 {/* Tags row */}
@@ -830,14 +835,14 @@ export function Notes() {
                   {selectedNote.tags.map(tag => (
                     <span
                       key={tag}
-                      className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300 font-medium"
+                      className="inline-flex items-center gap-1 text-foreground/85 font-medium"
                     >
                       <span>#{tag}</span>
                       <button
                         type="button"
                         onClick={() => handleRemoveTag(tag)}
                         aria-label={`Remove ${tag}`}
-                        className="text-slate-400 hover:text-red-500"
+                        className="text-muted-foreground hover:text-destructive"
                       >
                         <X className="h-3 w-3" />
                       </button>
@@ -855,7 +860,7 @@ export function Notes() {
                         }
                       }}
                       placeholder={isUk ? '+ тег' : '+ tag'}
-                      className="w-24 rounded-lg border border-border bg-slate-50 dark:bg-slate-800 px-2 py-1 text-xs text-slate-700 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-ring"
+                      className="w-24 rounded-lg border border-border bg-muted/60 px-2 py-1 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
                     />
                   </div>
                 </div>
@@ -877,7 +882,7 @@ export function Notes() {
                     disabled={!editorDictation.isSupported}
                     className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-medium transition-colors disabled:opacity-40 ${
                       editorDictation.isRecording
-                        ? 'border-red-500 bg-red-600 text-white'
+                        ? 'border-destructive bg-destructive text-destructive-foreground'
                         : 'border-primary/25 bg-accent/80 text-accent-foreground hover:bg-accent'
                     }`}
                   >
@@ -903,7 +908,7 @@ export function Notes() {
                           : '### Context\n\n### Options\n- \n\n### Decision\n'
                       )
                     }
-                    className="rounded-lg border border-border px-2.5 py-1 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                    className="rounded-lg border border-border px-2.5 py-1 text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
                   >
                     {isUk ? '+ Шаблон рішення' : '+ Decision template'}
                   </button>
@@ -916,7 +921,7 @@ export function Notes() {
                           : '### Agenda\n- \n\n### Takeaways\n- '
                       )
                     }
-                    className="rounded-lg border border-border px-2.5 py-1 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                    className="rounded-lg border border-border px-2.5 py-1 text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
                   >
                     {isUk ? '+ Нотатка зустрічі' : '+ Meeting notes'}
                   </button>
@@ -925,7 +930,7 @@ export function Notes() {
                     onClick={() =>
                       insertContentTemplate('| Колона 1 | Колона 2 |\n| --- | --- |\n| ... | ... |')
                     }
-                    className="rounded-lg border border-border px-2.5 py-1 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                    className="rounded-lg border border-border px-2.5 py-1 text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
                   >
                     {isUk ? '+ Таблиця' : '+ Table'}
                   </button>
@@ -974,7 +979,7 @@ export function Notes() {
                             ? 'Записуйте, форматуйте або диктуйте ідеї, конспекти, рішення. Підтримуються заголовки, жирний (Ctrl+B), курсив (Ctrl+I), списки та чекбокси...'
                             : 'Write, format, or dictate ideas, briefs, decisions. Supports headings, bold (Ctrl+B), italic (Ctrl+I), lists, and checkboxes...'
                         }
-                        className="w-full rounded-xl border border-border bg-slate-50/50 dark:bg-slate-950/40 p-3.5 text-sm leading-relaxed text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-ring/30 resize-y"
+                        className="w-full rounded-xl border border-border bg-muted/40 p-3.5 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/30 resize-y"
                       />
                     )}
 
@@ -1006,7 +1011,7 @@ export function Notes() {
                       <span>{isUk ? 'Чекліст всередині нотатки' : 'Checklist'}</span>
                     </h3>
                     {selectedNote.checklist.length > 0 && (
-                      <span className="text-xs text-slate-400 tabular-nums">
+                      <span className="text-xs text-muted-foreground tabular-nums">
                         {selectedNote.checklist.filter(c => c.done).length}/{selectedNote.checklist.length}
                       </span>
                     )}
@@ -1019,7 +1024,7 @@ export function Notes() {
                           <button
                             type="button"
                             onClick={() => handleToggleChecklistItem(item.id)}
-                            className="text-slate-500 hover:text-primary-ink dark:text-slate-400 shrink-0"
+                            className="text-muted-foreground hover:text-primary-ink shrink-0"
                           >
                             {item.done ? (
                               <CheckSquare className="h-4 w-4 text-primary-ink" />
@@ -1030,8 +1035,8 @@ export function Notes() {
                           <span
                             className={`flex-1 text-sm ${
                               item.done
-                                ? 'line-through text-slate-400 dark:text-slate-500'
-                                : 'text-slate-800 dark:text-slate-200'
+                                ? 'line-through text-muted-foreground'
+                                : 'text-foreground'
                             }`}
                           >
                             {item.text}
@@ -1040,7 +1045,7 @@ export function Notes() {
                             type="button"
                             onClick={() => handleRemoveChecklistItem(item.id)}
                             aria-label={isUk ? 'Видалити пункт' : 'Remove item'}
-                            className="opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 p-1 text-slate-400 hover:text-red-500 transition-opacity"
+                            className="opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 p-1 text-muted-foreground hover:text-destructive transition-opacity"
                           >
                             <X className="h-3.5 w-3.5" />
                           </button>
@@ -1061,12 +1066,12 @@ export function Notes() {
                         }
                       }}
                       placeholder={isUk ? 'Додати пункт чекліста...' : 'Add checklist item...'}
-                      className="flex-1 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-ring"
+                      className="flex-1 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
                     />
                     <button
                       type="button"
                       onClick={handleAddChecklistItem}
-                      className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                      className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted/60"
                     >
                       {isUk ? 'Додати' : 'Add'}
                     </button>
@@ -1085,7 +1090,7 @@ export function Notes() {
                       {selectedNote.externalLinks.map((lnk, idx) => (
                         <div
                           key={`${lnk.url}-${idx}`}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-border bg-slate-50/70 dark:bg-slate-800/40 px-3 py-1.5 text-xs"
+                          className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/50 px-3 py-1.5 text-xs"
                         >
                           <a
                             href={lnk.url}
@@ -1099,7 +1104,7 @@ export function Notes() {
                           <button
                             type="button"
                             onClick={() => handleRemoveExternalLink(idx)}
-                            className="text-slate-400 hover:text-red-500 shrink-0"
+                            className="text-muted-foreground hover:text-destructive shrink-0"
                           >
                             <X className="h-3.5 w-3.5" />
                           </button>
@@ -1114,7 +1119,7 @@ export function Notes() {
                       value={linkLabelInput}
                       onChange={e => setLinkLabelInput(e.target.value)}
                       placeholder={isUk ? 'Назва (необов’язково)' : 'Label (optional)'}
-                      className="sm:col-span-2 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-ring"
+                      className="sm:col-span-2 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
                     />
                     <input
                       type="url"
@@ -1127,12 +1132,12 @@ export function Notes() {
                         }
                       }}
                       placeholder="https://..."
-                      className="sm:col-span-2 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-ring"
+                      className="sm:col-span-2 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
                     />
                     <button
                       type="button"
                       onClick={handleAddExternalLink}
-                      className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                      className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted/60"
                     >
                       {isUk ? 'Прикріпити' : 'Attach'}
                     </button>
@@ -1140,9 +1145,9 @@ export function Notes() {
                 </div>
               </div>
             ) : (
-              <div className="rounded-xl border border-dashed border-border bg-card px-6 py-16 text-center">
-                <FileText className="h-8 w-8 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
-                <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+              <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-16 text-center shadow-xs">
+                <FileText className="h-8 w-8 text-muted-foreground/40 mx-auto mb-3" />
+                <p className="text-sm font-medium text-foreground">
                   {isUk ? 'Оберіть нотатку або створіть нову' : 'Select a note or create a new one'}
                 </p>
                 <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
@@ -1172,21 +1177,21 @@ export function Notes() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           <div className={`min-w-0 lg:col-span-4 space-y-3 ${mobileShowEditor ? 'hidden lg:block' : 'block'}`}>
             <div className="relative">
-              <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 placeholder={isUk ? 'Пошук по підсумках дня...' : 'Search daily notes...'}
-                className="w-full rounded-xl border border-border bg-card pl-9 pr-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring/30"
+                className="w-full rounded-xl border border-border bg-card pl-9 pr-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/30"
               />
             </div>
 
-            <div className="rounded-xl border border-border bg-card divide-y divide-border overflow-hidden">
+            <div className="rounded-2xl border border-border bg-card divide-y divide-border/80 shadow-xs overflow-hidden">
               {filteredDayNotes.length === 0 ? (
                 <div className="px-4 py-8 text-center">
-                  <Sparkles className="h-7 w-7 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
-                  <p className="text-sm text-slate-600 dark:text-slate-400">
+                  <Sparkles className="h-7 w-7 text-muted-foreground/40 mx-auto mb-2" />
+                  <p className="text-sm text-muted-foreground">
                     {isUk ? 'Підсумків дня поки немає' : 'No daily notes yet'}
                   </p>
                 </div>
@@ -1205,7 +1210,7 @@ export function Notes() {
                       className={`w-full text-left px-4 py-3 transition-colors ${
                         isActive
                           ? 'bg-accent/80'
-                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                          : 'hover:bg-muted/50'
                       }`}
                     >
                       <p className="text-sm font-medium text-foreground line-clamp-1">
@@ -1214,7 +1219,7 @@ export function Notes() {
                       <p className="mt-1 text-xs text-muted-foreground line-clamp-2">
                         {stripMarkdownPreview(dn.content)}
                       </p>
-                      <p className="mt-1.5 text-[11px] text-slate-400 tabular-nums">
+                      <p className="mt-1.5 text-[11px] text-muted-foreground/80 tabular-nums">
                         {dn.date}
                         {' · '}
                         {dn.source === 'ai-summary'
@@ -1233,13 +1238,13 @@ export function Notes() {
 
           <div className={`min-w-0 lg:col-span-8 ${mobileShowEditor ? 'block' : 'hidden lg:block'}`}>
             {selectedDayNote ? (
-              <div className="rounded-xl border border-border bg-card p-4 sm:p-6 space-y-4">
+              <div className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-4 shadow-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => setMobileShowEditor(false)}
-                      className="lg:hidden inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      className="lg:hidden inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                     >
                       <ArrowLeft className="h-3.5 w-3.5" />
                       <span>{isUk ? 'Список' : 'List'}</span>
@@ -1253,7 +1258,7 @@ export function Notes() {
                     <button
                       type="button"
                       onClick={() => handleConvertDayNoteToKnowledge(selectedDayNote)}
-                      className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                      className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted/60"
                     >
                       {isUk ? 'В Базу знань' : 'Convert to Knowledge Note'}
                     </button>
@@ -1265,7 +1270,7 @@ export function Notes() {
                         setMobileShowEditor(false);
                         toast.success(isUk ? 'Видалено' : 'Deleted');
                       }}
-                      className="rounded-lg p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                      className="rounded-lg p-1.5 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -1318,7 +1323,7 @@ export function Notes() {
                             dayTextareaRef.current
                           )
                         }
-                        className="w-full rounded-xl border border-border bg-slate-50/50 dark:bg-slate-950/40 p-3.5 text-sm leading-relaxed text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-ring/30 resize-y"
+                        className="w-full rounded-xl border border-border bg-muted/40 p-3.5 text-sm leading-relaxed text-foreground focus:outline-none focus:ring-2 focus:ring-ring/30 resize-y"
                       />
                     )}
 
@@ -1339,11 +1344,11 @@ export function Notes() {
                 </div>
 
                 {selectedDayNote.highlights && selectedDayNote.highlights.length > 0 && (
-                  <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 p-3.5 space-y-1">
-                    <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  <div className="rounded-xl bg-muted/50 p-3.5 space-y-1">
+                    <p className="text-xs font-semibold text-foreground">
                       {isUk ? 'Ключові моменти' : 'Highlights'}
                     </p>
-                    <ul className="space-y-1 text-xs text-slate-600 dark:text-slate-400">
+                    <ul className="space-y-1 text-xs text-muted-foreground">
                       {selectedDayNote.highlights.map((hl, i) => (
                         <li key={i}>• {hl}</li>
                       ))}
@@ -1352,7 +1357,7 @@ export function Notes() {
                 )}
               </div>
             ) : (
-              <div className="rounded-xl border border-dashed border-border bg-card px-6 py-16 text-center">
+              <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-16 text-center shadow-xs">
                 <p className="text-sm text-muted-foreground">
                   {isUk ? 'Оберіть або додайте щоденний запис' : 'Select or create a daily note'}
                 </p>
@@ -1370,7 +1375,7 @@ export function Notes() {
       >
         {confirmDeleteNote && (
           <div className="space-y-4">
-            <p className="text-sm text-slate-600 dark:text-slate-300">
+            <p className="text-sm text-muted-foreground">
               {isUk
                 ? `Нотатка «${confirmDeleteNote.title || 'Без назви'}» буде видалена назавжди.`
                 : `Note "${confirmDeleteNote.title || 'Untitled'}" will be permanently deleted.`}
@@ -1379,7 +1384,7 @@ export function Notes() {
               <button
                 type="button"
                 onClick={() => setConfirmDeleteNote(null)}
-                className="rounded-xl border border-border px-4 py-2 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                className="rounded-xl border border-border px-4 py-2 text-sm text-foreground hover:bg-muted/60"
               >
                 {t('common.cancel')}
               </button>
@@ -1392,7 +1397,7 @@ export function Notes() {
                   setMobileShowEditor(false);
                   toast.success(isUk ? 'Нотатку видалено' : 'Note deleted');
                 }}
-                className="rounded-xl bg-red-600 hover:bg-red-700 text-white px-4 py-2 text-sm font-medium"
+                className="rounded-xl bg-destructive hover:opacity-90 text-destructive-foreground px-4 py-2 text-sm font-medium"
               >
                 {t('common.delete')}
               </button>
@@ -1409,7 +1414,7 @@ export function Notes() {
       >
         <div className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+            <label className="block text-xs font-medium text-muted-foreground mb-1">
               {isUk ? 'Дата' : 'Date'}
             </label>
             <input
@@ -1420,7 +1425,7 @@ export function Notes() {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+            <label className="block text-xs font-medium text-muted-foreground mb-1">
               {isUk ? 'Заголовок' : 'Title'}
             </label>
             <input
@@ -1433,7 +1438,7 @@ export function Notes() {
           </div>
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+              <label className="block text-xs font-medium text-muted-foreground">
                 {isUk ? 'Зміст' : 'Content'}
               </label>
               <button
@@ -1442,7 +1447,7 @@ export function Notes() {
                 disabled={!dayNoteDictation.isSupported}
                 className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-40 ${
                   dayNoteDictation.isRecording
-                    ? 'bg-red-600 text-white'
+                    ? 'bg-destructive text-destructive-foreground'
                     : 'bg-accent text-accent-foreground'
                 }`}
               >
@@ -1505,7 +1510,7 @@ export function Notes() {
                 dayNoteDictation.stop();
                 setShowNewDayNote(false);
               }}
-              className="rounded-xl border border-border px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
+              className="rounded-xl border border-border px-4 py-2 text-sm text-foreground hover:bg-muted/60"
             >
               {t('common.cancel')}
             </button>

@@ -9,15 +9,20 @@ export function NexosLogo({ size = 40, showText = false, textSize = 'text-xl' }:
   return (
     <div className="flex items-center gap-2.5">
       <svg width={s} height={s} viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ flexShrink: 0 }}>
-        <rect width="120" height="120" rx="26" style={{ fill: 'var(--shell-from, #0f172a)' }} />
-        {/* Primary ring — top left */}
-        <circle cx="44" cy="42" r="23" fill="none" strokeWidth="7" opacity="0.95" style={{ stroke: 'var(--chart-2, #0d9488)' }} />
-        {/* Secondary ring — top right */}
-        <circle cx="76" cy="42" r="23" fill="none" strokeWidth="7" opacity="0.95" style={{ stroke: 'var(--chart-1, #2563eb)' }} />
-        {/* Tertiary ring — bottom center */}
-        <circle cx="60" cy="72" r="23" fill="none" strokeWidth="7" opacity="0.95" style={{ stroke: 'var(--chart-3, #f59e0b)' }} />
-        {/* Center dot */}
-        <circle cx="60" cy="52" r="5" fill="white" opacity="0.95" />
+        <defs>
+          <linearGradient id="nexosInfinityGrad" x1="12" y1="30" x2="108" y2="90" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" style={{ stopColor: 'var(--chart-4, #60A5FA)' }} />
+            <stop offset="50%" style={{ stopColor: 'var(--primary, #1D6CF2)' }} />
+            <stop offset="100%" style={{ stopColor: 'var(--chart-2, #10B981)' }} />
+          </linearGradient>
+        </defs>
+        <path
+          d="M36 42C22.7 42 12 50.1 12 60C12 69.9 22.7 78 36 78C52 78 68 42 84 42C97.3 42 108 50.1 108 60C108 69.9 97.3 78 84 78C68 78 52 42 36 42Z"
+          stroke="url(#nexosInfinityGrad)"
+          strokeWidth="12"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
       </svg>
       {showText && (
         <span className={`font-black tracking-widest text-foreground ${textSize}`}>

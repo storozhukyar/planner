@@ -325,7 +325,7 @@ export function DictateNoteModal({
                 disabled={!dictation.isSupported}
                 className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-all disabled:opacity-40 ${
                   dictation.isRecording
-                    ? 'bg-red-600 hover:bg-red-700 text-white shadow-sm'
+                    ? 'bg-destructive hover:opacity-90 text-destructive-foreground shadow-sm'
                     : 'bg-primary hover:bg-primary-hover text-primary-foreground'
                 }`}
               >
@@ -351,14 +351,14 @@ export function DictateNoteModal({
               </button>
 
               {dictation.isRecording && (
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-red-600 dark:text-red-400">
-                  <span className="h-2 w-2 rounded-full bg-red-600" />
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-destructive">
+                  <span className="h-2 w-2 rounded-full bg-destructive" />
                   <span>{isUk ? 'Слухаю...' : 'Listening...'}</span>
                 </span>
               )}
             </div>
 
-            <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+            <label className="inline-flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
               <input
                 type="checkbox"
                 checked={autoAnalyzeOnStop}
@@ -374,7 +374,7 @@ export function DictateNoteModal({
           </div>
 
           {!dictation.isSupported && (
-            <p className="text-xs text-amber-700 dark:text-amber-300">
+            <p className="text-xs text-muted-foreground">
               {isUk
                 ? 'У цьому браузері Web Speech API недоступний — можете ввести чи вставити текст нижче, а ШІ запропонує оформлення.'
                 : 'Browser speech recognition is unavailable here — type or paste text below for AI structuring.'}
@@ -390,7 +390,7 @@ export function DictateNoteModal({
                 ? 'Натисніть «Диктувати голосом» і розкажіть думку, підсумки зустрічі чи план дій. ШІ очистить текст і запропонує кілька варіантів оформлення та зв’язків...'
                 : 'Click "Start dictation" and speak naturally. AI will clean the transcript and propose documentation variants and setup...'
             }
-            className="w-full rounded-xl border border-border bg-card p-3 text-sm leading-relaxed text-foreground placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-ring/30 resize-y"
+            className="w-full rounded-xl border border-border bg-card p-3 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/30 resize-y"
           />
 
           {dictation.interimText && (
@@ -408,7 +408,7 @@ export function DictateNoteModal({
                     setRawText('');
                     setResult(null);
                   }}
-                  className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                  className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs text-muted-foreground hover:text-foreground"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   <span>{isUk ? 'Очистити' : 'Clear'}</span>
@@ -421,7 +421,7 @@ export function DictateNoteModal({
                 <button
                   type="button"
                   onClick={handleSaveRawDirectly}
-                  className="rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  className="rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-medium text-foreground hover:bg-muted/60"
                 >
                   {isUk ? 'Зберегти як є' : 'Save raw note'}
                 </button>
@@ -469,7 +469,7 @@ export function DictateNoteModal({
                       : 'Recommended note configuration'}
                   </span>
                 </p>
-                <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+                <p className="text-xs leading-relaxed text-foreground">
                   {result.setupRecommendation}
                 </p>
               </div>
@@ -493,7 +493,7 @@ export function DictateNoteModal({
                       className={`text-left rounded-xl border p-3 transition-all ${
                         active
                           ? 'border-primary bg-accent ring-1 ring-primary/30'
-                          : 'border-border bg-card hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                          : 'border-border bg-card hover:bg-muted/60'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
@@ -534,7 +534,7 @@ export function DictateNoteModal({
                 {/* Tags */}
                 {activeVariant.tags && activeVariant.tags.length > 0 && (
                   <div className="space-y-1.5">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
                       <Tag className="h-3 w-3" />
                       <span>{isUk ? 'Запропоновані теги (натисніть, щоб увімк./вимк.)' : 'Suggested tags'}</span>
                     </p>
@@ -554,7 +554,7 @@ export function DictateNoteModal({
                             }
                             className={`rounded-lg px-2.5 py-1 text-xs font-medium border transition-colors ${
                               off
-                                ? 'border-border text-slate-400 line-through opacity-60'
+                                ? 'border-border text-muted-foreground line-through opacity-60'
                                 : 'border-primary/30 bg-accent text-accent-foreground'
                             }`}
                           >
@@ -569,11 +569,11 @@ export function DictateNoteModal({
                 {/* Checklist */}
                 {activeVariant.checklist && activeVariant.checklist.length > 0 && (
                   <div className="space-y-1.5">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
                       <CheckSquare className="h-3 w-3" />
                       <span>{isUk ? 'Запропонований чекліст' : 'Suggested checklist'}</span>
                     </p>
-                    <ul className="space-y-1 text-xs text-slate-700 dark:text-slate-300">
+                    <ul className="space-y-1 text-xs text-foreground">
                       {activeVariant.checklist.map((item, i) => (
                         <li key={i} className="flex items-start gap-2">
                           <span className="mt-1 h-1.5 w-1.5 rounded-full bg-primary shrink-0" />
@@ -589,7 +589,7 @@ export function DictateNoteModal({
                   activeVariant.suggestedTaskIds.length > 0 ||
                   activeVariant.suggestedEventIds.length > 0) && (
                   <div className="space-y-1.5">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
                       <Link2 className="h-3 w-3" />
                       <span>{isUk ? 'Рекомендовані ШІ зв’язки в системі' : 'AI suggested links'}</span>
                     </p>
@@ -610,8 +610,8 @@ export function DictateNoteModal({
                             }
                             className={`rounded-lg px-2.5 py-1 text-xs font-medium border ${
                               off
-                                ? 'border-border text-slate-400 line-through opacity-60'
-                                : 'border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300'
+                                ? 'border-border text-muted-foreground line-through opacity-60'
+                                : 'border-primary/30 bg-accent text-accent-foreground'
                             }`}
                           >
                             🎯 {g.title}
@@ -634,8 +634,8 @@ export function DictateNoteModal({
                             }
                             className={`rounded-lg px-2.5 py-1 text-xs font-medium border ${
                               off
-                                ? 'border-border text-slate-400 line-through opacity-60'
-                                : 'border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300'
+                                ? 'border-border text-muted-foreground line-through opacity-60'
+                                : 'border-primary/30 bg-accent text-accent-foreground'
                             }`}
                           >
                             ✓ {tk.title}
@@ -658,8 +658,8 @@ export function DictateNoteModal({
                             }
                             className={`rounded-lg px-2.5 py-1 text-xs font-medium border ${
                               off
-                                ? 'border-border text-slate-400 line-through opacity-60'
-                                : 'border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300'
+                                ? 'border-border text-muted-foreground line-through opacity-60'
+                                : 'border-primary/30 bg-accent text-accent-foreground'
                             }`}
                           >
                             📅 {ev.title}

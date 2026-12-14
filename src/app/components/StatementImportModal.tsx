@@ -698,14 +698,14 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
     <Modal isOpen={isOpen} onClose={handleClose} title={t('stmt.modalTitleFull')} size="lg">
       <div className="space-y-4">
         {/* Dropzone / file picker */}
-        <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-blue-200 bg-blue-50/40 p-5 text-center transition-colors hover:bg-blue-50 dark:border-blue-900/50 dark:bg-blue-900/10">
-          <div className="mb-2 flex h-11 w-11 items-center justify-center rounded-xl bg-blue-100 text-primary-ink dark:bg-blue-900/40 dark:text-blue-300">
+        <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-primary/30 bg-accent/40 p-5 text-center transition-colors hover:bg-accent/70">
+          <div className="mb-2 flex h-11 w-11 items-center justify-center rounded-xl bg-accent text-primary-ink">
             {fileName ? <FileSpreadsheet size={22} /> : <Upload size={22} />}
           </div>
-          <p className="text-sm font-bold text-gray-900 dark:text-white">
+          <p className="text-sm font-bold text-foreground">
             {fileName || t('stmt.pickFile')}
           </p>
-          <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
+          <p className="mt-1 text-[11px] text-muted-foreground">
             {t('stmt.dropzoneHint')}
           </p>
           <input
@@ -717,7 +717,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
         </label>
 
         {parseError && (
-          <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 dark:border-rose-900/40 dark:bg-rose-900/20 dark:text-rose-300">
+          <div className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
             <AlertCircle size={16} className="mt-0.5 shrink-0" />
             <span>{parseError}</span>
           </div>
@@ -727,12 +727,12 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
           <>
             {/* Sheet selector if Excel has multiple sheets */}
             {workbook && sheetData.sheetNames.length > 1 && (
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                 {t('stmt.sheetLabel')}
                 <select
                   value={sheetData.activeSheet}
                   onChange={e => applySheet(workbook, e.target.value)}
-                  className="mt-1 w-full rounded-xl bg-gray-50 p-2.5 text-xs font-semibold text-gray-900 dark:bg-gray-800 dark:text-white"
+                  className="mt-1 w-full rounded-xl border border-border bg-muted/60 p-2.5 text-xs font-semibold text-foreground"
                 >
                   {sheetData.sheetNames.map(name => (
                     <option key={name} value={name}>{name}</option>
@@ -743,7 +743,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
 
             {/* Target account, default currency, and optional project link */}
             <div className={`grid grid-cols-1 gap-2.5 ${strategicGoals.some(g => matchesGoalScope(g, 'personal')) ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
-              <label className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+              <label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                 {t('stmt.targetAccount')}
                 <select
                   value={targetAccountId}
@@ -755,7 +755,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                       setFallbackCurrency(acc.currency);
                     }
                   }}
-                  className="mt-1 w-full rounded-xl bg-gray-50 p-2.5 text-xs font-semibold text-gray-900 dark:bg-gray-800 dark:text-white"
+                  className="mt-1 w-full rounded-xl border border-border bg-muted/60 p-2.5 text-xs font-semibold text-foreground"
                 >
                   <option value="">{t('stmt.noAccountBinding')}</option>
                   {personalAccounts.map(acc => (
@@ -766,13 +766,13 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                 </select>
               </label>
 
-              <label className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+              <label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                 {t('stmt.currencyIfNoAccount')}
                 <select
                   value={targetAccount ? targetAccount.currency : fallbackCurrency}
                   disabled={Boolean(targetAccount)}
                   onChange={e => setFallbackCurrency(e.target.value as CurrencyCode)}
-                  className="mt-1 w-full rounded-xl bg-gray-50 p-2.5 text-xs font-semibold text-gray-900 disabled:opacity-60 dark:bg-gray-800 dark:text-white"
+                  className="mt-1 w-full rounded-xl border border-border bg-muted/60 p-2.5 text-xs font-semibold text-foreground disabled:opacity-60"
                 >
                   {CURRENCIES.map(cur => (
                     <option key={cur} value={cur}>{CURRENCY_META[cur].symbol} {cur}</option>
@@ -781,12 +781,12 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
               </label>
 
               {strategicGoals.some(g => matchesGoalScope(g, 'personal')) && (
-                <label className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                   {t('hub.goalLinkLabel')}
                   <select
                     value={targetGoalId}
                     onChange={e => setTargetGoalId(e.target.value)}
-                    className="mt-1 w-full rounded-xl bg-gray-50 p-2.5 text-xs font-semibold text-gray-900 dark:bg-gray-800 dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-border bg-muted/60 p-2.5 text-xs font-semibold text-foreground"
                   >
                     <option value="">{t('hub.noGoalOption')}</option>
                     {strategicGoals
@@ -802,8 +802,8 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
             </div>
 
             {/* Column mapping */}
-            <div className="rounded-2xl border border-gray-100 bg-gray-50/70 p-3 dark:border-gray-700 dark:bg-gray-800/60">
-              <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-gray-500">
+            <div className="rounded-2xl border border-border bg-muted/45 p-3">
+              <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                 {t('stmt.mappingTitle')}
               </p>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -816,12 +816,12 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                   ['categoryCol', t('stmt.colCategoryShort')],
                   ['currencyCol', t('stmt.colCurrencyShort')],
                 ] as const).map(([key, label]) => (
-                  <label key={key} className="text-[10px] font-bold text-gray-500">
+                  <label key={key} className="text-[10px] font-bold text-muted-foreground">
                     {label}
                     <select
                       value={mapping[key]}
                       onChange={e => setMapping(m => ({ ...m, [key]: Number(e.target.value) }))}
-                      className="mt-0.5 w-full rounded-lg bg-white px-2 py-1.5 text-[11px] font-medium text-gray-900 dark:bg-gray-900 dark:text-white"
+                      className="mt-0.5 w-full rounded-lg border border-border bg-card px-2 py-1.5 text-[11px] font-medium text-foreground"
                     >
                       <option value={-1}>{t('stmt.notSelected')}</option>
                       {sheetData.headers.map((h, i) => (
@@ -835,7 +835,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
 
             {/* Import options */}
             <div className="flex flex-wrap gap-3">
-              <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-gray-700 dark:text-gray-200">
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-foreground">
                 <input
                   type="checkbox"
                   checked={skipDuplicates}
@@ -844,7 +844,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                 />
                 {t('stmt.skipDuplicatesCount', { count: duplicateCount })}
               </label>
-              <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-gray-700 dark:text-gray-200">
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-foreground">
                 <input
                   type="checkbox"
                   checked={autoCreateCategories}
@@ -852,7 +852,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                   className="h-4 w-4 rounded accent-primary"
                 />
                 <span className="flex items-center gap-1">
-                  <Sparkles size={12} className="text-indigo-500" />
+                  <Sparkles size={12} className="text-primary-ink" />
                   {t('stmt.autoCreateCats')}
                 </span>
               </label>
@@ -860,13 +860,13 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
 
             {/* Balance reconciliation */}
             {targetAccount && (
-              <div className="rounded-2xl border border-indigo-100 bg-indigo-50/50 p-3 dark:border-indigo-900/30 dark:bg-indigo-900/15">
+              <div className="rounded-2xl border border-primary/25 bg-accent/45 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <p className="text-xs font-bold text-indigo-950 dark:text-indigo-200">
+                    <p className="text-xs font-bold text-foreground">
                       {t('stmt.reconcileTitle', { name: targetAccount.name })}
                     </p>
-                    <p className="text-[11px] text-indigo-700/80 dark:text-indigo-300/80">
+                    <p className="text-[11px] text-muted-foreground">
                       {t('stmt.balanceNowAfter', {
                         now: formatMoney(currentAccountBalance, targetAccount.currency, language),
                         after: formatMoney(projectedBalanceAfterImport, targetAccount.currency, language),
@@ -879,11 +879,11 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                     value={closingBalanceInput}
                     onChange={e => setClosingBalanceInput(e.target.value)}
                     placeholder={t('stmt.closingBalancePh', { cur: targetAccount.currency })}
-                    className="w-full sm:w-48 rounded-xl bg-white px-3 py-2 text-xs font-semibold text-gray-900 outline-none ring-1 ring-indigo-200 dark:bg-gray-900 dark:text-white dark:ring-indigo-800"
+                    className="w-full sm:w-48 rounded-xl border border-primary/30 bg-card px-3 py-2 text-xs font-semibold text-foreground outline-none focus:ring-2 focus:ring-ring/30"
                   />
                 </div>
                 {parsedClosingBalance !== null && (
-                  <p className="mt-1.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
+                  <p className="mt-1.5 text-[11px] font-semibold text-primary-ink">
                     {t('stmt.adjustNotice', {
                       delta: `${balanceAdjustmentDelta >= 0 ? '+' : ''}${formatMoney(balanceAdjustmentDelta, targetAccount.currency, language)}`,
                       target: formatMoney(parsedClosingBalance, targetAccount.currency, language),
@@ -896,7 +896,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
             {/* Preview summary & list */}
             <div>
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-bold text-gray-700 dark:text-gray-200">
+                <p className="text-xs font-bold text-foreground">
                   {t('stmt.recognizedSelected', { parsed: parsedRows.length, selected: selectedRows.length })}
                   {' '}(+{formatMoney(importSummary.inc, importSummary.primaryCur, language)} / -{formatMoney(importSummary.exp, importSummary.primaryCur, language)})
                 </p>
@@ -911,7 +911,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                   <button
                     type="button"
                     onClick={() => toggleAllSelected(false)}
-                    className="text-[11px] font-bold text-gray-500 hover:underline"
+                    className="text-[11px] font-bold text-muted-foreground hover:underline"
                   >
                     {t('stmt.deselectAll')}
                   </button>
@@ -919,18 +919,18 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
               </div>
 
               {parsedRows.length === 0 ? (
-                <div className="rounded-xl bg-gray-50 p-4 text-center text-xs text-gray-500 dark:bg-gray-800">
+                <div className="rounded-xl bg-muted/60 p-4 text-center text-xs text-muted-foreground">
                   {t('stmt.noAmountsHint')}
                 </div>
               ) : (
-                <div className="max-h-60 space-y-1.5 overflow-y-auto rounded-2xl border border-gray-100 p-2 dark:border-gray-700">
+                <div className="max-h-60 space-y-1.5 overflow-y-auto rounded-2xl border border-border p-2">
                   {parsedRows.slice(0, 120).map(r => (
                     <div
                       key={r.rowIndex}
                       className={`flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs ${
                         r.selected
-                          ? 'bg-white shadow-xs dark:bg-gray-800'
-                          : 'bg-gray-50/70 opacity-60 dark:bg-gray-900/40'
+                          ? 'bg-card shadow-xs'
+                          : 'bg-muted/40 opacity-60'
                       }`}
                     >
                       <button
@@ -944,19 +944,19 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                         className="shrink-0 text-primary-ink"
                         aria-label={t('stmt.selectAll')}
                       >
-                        {r.selected ? <CheckSquare size={16} /> : <Square size={16} className="text-gray-400" />}
+                        {r.selected ? <CheckSquare size={16} /> : <Square size={16} className="text-muted-foreground" />}
                       </button>
 
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
-                          <p className="truncate font-bold text-gray-900 dark:text-white">{r.title}</p>
+                          <p className="truncate font-bold text-foreground">{r.title}</p>
                           {r.isDuplicate && (
-                            <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                            <span className="shrink-0 rounded border border-border bg-muted px-1.5 py-0.5 text-[9px] font-bold text-muted-foreground">
                               {t('stmt.duplicateBadge')}
                             </span>
                           )}
                         </div>
-                        <p className="text-[10px] text-gray-400">
+                        <p className="text-[10px] text-muted-foreground">
                           {r.date} · {translateBuiltInCategory(r.category, t)}
                         </p>
                       </div>
@@ -972,10 +972,10 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                             },
                           }))
                         }
-                        className={`shrink-0 rounded-lg px-2 py-1 text-[11px] font-bold tabular-nums ${
+                        className={`shrink-0 rounded-lg border px-2 py-1 text-[11px] font-bold tabular-nums ${
                           r.type === 'income'
-                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
-                            : 'bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300'
+                            ? 'border-primary/25 bg-accent/80 text-primary-ink'
+                            : 'border-destructive/25 bg-destructive/10 text-destructive'
                         }`}
                         title={t('stmt.toggleTypeHint')}
                       >
@@ -984,7 +984,7 @@ export function StatementImportModal({ isOpen, onClose }: StatementImportModalPr
                     </div>
                   ))}
                   {parsedRows.length > 120 && (
-                    <p className="py-1 text-center text-[10px] text-gray-400">
+                    <p className="py-1 text-center text-[10px] text-muted-foreground">
                       {t('stmt.previewCapNote', { total: parsedRows.length })}
                     </p>
                   )}

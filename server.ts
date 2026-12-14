@@ -1,11 +1,28 @@
+import crypto from 'node:crypto';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
+import cookieParser from 'cookie-parser';
 import path from 'node:path';
 import fs from 'node:fs';
 import { GoogleGenAI, type GenerateContentParameters, type GenerateContentResponse } from '@google/genai';
 import { Type } from '@google/genai';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
+import {
+  SESSION_COOKIE_NAME,
+  STATE_COOKIE_NAME,
+  assertSafeExternalFeedUrl,
+  consumeOAuthState,
+  createOAuthState,
+  deleteTeamsSession,
+  generatePkcePair,
+  getRedirectUri,
+  getTeamsSession,
+  isAllowedRequestOrigin,
+  renderOAuthCallbackHtml,
+  saveTeamsSession,
+  type TeamsAccountInfo,
+} from './server/oauthHelpers.ts';
 
 try {
   process.loadEnvFile?.();
@@ -578,6 +595,7 @@ async function createApp() {
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '5mb' }));
+  app.use(cookieParser());
 
   const allowedOrigins = (cleanEnvValue(process.env.ALLOWED_ORIGINS) || '')
     .split(',')
@@ -608,6 +626,7 @@ async function createApp() {
 
     if (origin && (allowedOrigins.includes(origin) || isSameOrigin || isLocalOrigin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Vary', 'Origin');
     }
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -628,7 +647,514 @@ async function createApp() {
       runtimeTarget: SERVER_ENV,
       primaryModel: PRIMARY_MODEL,
       corsConfigured: allowedOrigins.length > 0,
+      teamsOAuthConfigured: Boolean(
+        cleanEnvValue(process.env['MICROSOFT_CLIENT_ID']) &&
+        cleanEnvValue(process.env['MICROSOFT_CLIENT_SECRET'])
+      ),
     });
+  });
+
+  // ── Microsoft Teams / Entra ID OAuth 2.0 & Graph Calendar Proxy ────────────
+  const TEAMS_SCOPE = 'openid profile email offline_access User.Read Calendars.Read';
+  const BASE_COOKIE_OPTIONS = {
+    httpOnly: true,
+    secure: true,
+    sameSite: 'none' as const,
+    path: '/',
+  };
+  const STATE_COOKIE_BASE = {
+    httpOnly: true,
+    secure: true,
+    sameSite: 'none' as const,
+    path: '/auth/callback',
+  };
+
+  function getMicrosoftOAuthConfig() {
+    const clientId = cleanEnvValue(process.env['MICROSOFT_CLIENT_ID']);
+    const clientSecret = cleanEnvValue(process.env['MICROSOFT_CLIENT_SECRET']);
+    const tenantId = cleanEnvValue(process.env['MICROSOFT_TENANT_ID']) || 'common';
+    return {
+      clientId,
+      clientSecret,
+      tenantId,
+      configured: Boolean(clientId && clientSecret),
+      authorizeUrl: `https://login.microsoftonline.com/${encodeURIComponent(tenantId)}/oauth2/v2.0/authorize`,
+      tokenUrl: `https://login.microsoftonline.com/${encodeURIComponent(tenantId)}/oauth2/v2.0/token`,
+    };
+  }
+
+  async function ensureValidTeamsAccessToken(sessionId: string | undefined): Promise<string | null> {
+    const session = getTeamsSession(sessionId);
+    if (!session || !sessionId) return null;
+
+    // Refresh proactively if within 60 seconds of expiry
+    if (session.tokenExpiresAt - Date.now() > 60_000) {
+      return session.accessToken;
+    }
+    if (!session.refreshToken) {
+      deleteTeamsSession(sessionId);
+      return null;
+    }
+
+    const cfg = getMicrosoftOAuthConfig();
+    if (!cfg.configured) return null;
+
+    try {
+      const refreshResp = await fetch(cfg.tokenUrl, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          client_id: cfg.clientId,
+          client_secret: cfg.clientSecret,
+          refresh_token: session.refreshToken,
+          scope: TEAMS_SCOPE,
+        }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      const data = (await refreshResp.json()) as {
+        access_token?: string;
+        refresh_token?: string;
+        expires_in?: number;
+      };
+      if (!refreshResp.ok || !data.access_token) {
+        deleteTeamsSession(sessionId);
+        return null;
+      }
+      saveTeamsSession(sessionId, {
+        accessToken: data.access_token,
+        refreshToken: data.refresh_token || session.refreshToken,
+        expiresInSec: data.expires_in,
+        account: session.account,
+      });
+      return data.access_token;
+    } catch {
+      return null;
+    }
+  }
+
+  app.get('/api/teams/auth/url', (_req: Request, res: Response) => {
+    const cfg = getMicrosoftOAuthConfig();
+    if (!cfg.configured) {
+      return res.status(400).json({
+        error: 'MICROSOFT_CLIENT_ID and MICROSOFT_CLIENT_SECRET must be set in Settings > Secrets.',
+        code: 'MICROSOFT_OAUTH_NOT_CONFIGURED',
+      });
+    }
+
+    const pkce = generatePkcePair();
+    const { state, nonce } = createOAuthState(pkce.codeVerifier);
+
+    res.cookie(STATE_COOKIE_NAME, nonce, {
+      ...STATE_COOKIE_BASE,
+      maxAge: 10 * 60 * 1000,
+    });
+
+    const params = new URLSearchParams({
+      client_id: cfg.clientId,
+      response_type: 'code',
+      redirect_uri: getRedirectUri('/auth/callback'),
+      response_mode: 'query',
+      scope: TEAMS_SCOPE,
+      state,
+      code_challenge: pkce.codeChallenge,
+      code_challenge_method: 'S256',
+      prompt: 'select_account',
+    });
+
+    return res.json({ url: `${cfg.authorizeUrl}?${params.toString()}` });
+  });
+
+  app.get(['/auth/callback', '/auth/callback/'], async (req: Request, res: Response) => {
+    const error = typeof req.query['error'] === 'string' ? req.query['error'] : undefined;
+    const errorDesc =
+      typeof req.query['error_description'] === 'string' ? req.query['error_description'] : undefined;
+    const code = typeof req.query['code'] === 'string' ? req.query['code'] : undefined;
+    const state = typeof req.query['state'] === 'string' ? req.query['state'] : undefined;
+    const stateNonce = req.cookies?.[STATE_COOKIE_NAME] as string | undefined;
+
+    res.clearCookie(STATE_COOKIE_NAME, STATE_COOKIE_BASE);
+
+    const consumed = consumeOAuthState(state, stateNonce);
+    if (error || !code || !consumed.valid || !consumed.codeVerifier) {
+      return res
+        .status(400)
+        .type('html')
+        .send(renderOAuthCallbackHtml(false, errorDesc || error || 'Invalid or expired OAuth state'));
+    }
+
+    const cfg = getMicrosoftOAuthConfig();
+    if (!cfg.configured) {
+      return res
+        .status(500)
+        .type('html')
+        .send(renderOAuthCallbackHtml(false, 'Microsoft OAuth server credentials are missing'));
+    }
+
+    try {
+      const tokenResp = await fetch(cfg.tokenUrl, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({
+          grant_type: 'authorization_code',
+          client_id: cfg.clientId,
+          client_secret: cfg.clientSecret,
+          code,
+          redirect_uri: getRedirectUri('/auth/callback'),
+          code_verifier: consumed.codeVerifier,
+        }),
+        signal: AbortSignal.timeout(12_000),
+      });
+
+      const tokenData = (await tokenResp.json()) as {
+        access_token?: string;
+        refresh_token?: string;
+        expires_in?: number;
+        error?: string;
+        error_description?: string;
+      };
+
+      if (!tokenResp.ok || !tokenData.access_token) {
+        throw new Error(tokenData.error_description || tokenData.error || 'Token exchange failed');
+      }
+
+      let account: TeamsAccountInfo | undefined;
+      try {
+        const meResp = await fetch(
+          'https://graph.microsoft.com/v1.0/me?$select=displayName,mail,userPrincipalName',
+          {
+            headers: { Authorization: `Bearer ${tokenData.access_token}` },
+            signal: AbortSignal.timeout(6_000),
+          }
+        );
+        if (meResp.ok) {
+          const meData = (await meResp.json()) as {
+            displayName?: string;
+            mail?: string;
+            userPrincipalName?: string;
+          };
+          const email = (meData.mail || meData.userPrincipalName || '').trim();
+          const displayName = (meData.displayName || email || 'Microsoft 365').trim();
+          if (email || displayName) {
+            account = { displayName, email };
+          }
+        }
+      } catch {
+        // Non-fatal profile fetch error
+      }
+
+      const sessionId = crypto.randomBytes(32).toString('hex');
+      saveTeamsSession(sessionId, {
+        accessToken: tokenData.access_token,
+        refreshToken: tokenData.refresh_token,
+        expiresInSec: tokenData.expires_in,
+        account,
+      });
+
+      res.cookie(SESSION_COOKIE_NAME, sessionId, {
+        ...BASE_COOKIE_OPTIONS,
+        maxAge: 7 * 24 * 60 * 60 * 1000,
+      });
+      return res.type('html').send(renderOAuthCallbackHtml(true));
+    } catch (err) {
+      console.error('Microsoft Teams OAuth callback error:', err);
+      // Avoid 502/503/504 because preview Nginx intercepts them with warmup.html
+      return res
+        .status(500)
+        .type('html')
+        .send(
+          renderOAuthCallbackHtml(
+            false,
+            err instanceof Error ? err.message : 'Microsoft Teams token exchange failed'
+          )
+        );
+    }
+  });
+
+  app.get('/api/teams/auth/status', async (req: Request, res: Response) => {
+    const cfg = getMicrosoftOAuthConfig();
+    const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+    const token = await ensureValidTeamsAccessToken(sid);
+    const session = token ? getTeamsSession(sid) : null;
+    if (sid && !session) {
+      res.clearCookie(SESSION_COOKIE_NAME, BASE_COOKIE_OPTIONS);
+    }
+    return res.json({
+      configured: cfg.configured,
+      connected: Boolean(session),
+      account: session?.account ?? null,
+      redirectUri: getRedirectUri('/auth/callback'),
+    });
+  });
+
+  app.post('/api/teams/auth/logout', (req: Request, res: Response) => {
+    if (!isAllowedRequestOrigin(req.headers.origin)) {
+      return res.status(403).json({ error: 'Forbidden origin' });
+    }
+    const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+    deleteTeamsSession(sid);
+    res.clearCookie(SESSION_COOKIE_NAME, BASE_COOKIE_OPTIONS);
+    return res.json({ ok: true });
+  });
+
+  app.get('/api/teams/calendars', async (req: Request, res: Response) => {
+    const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+    const token = await ensureValidTeamsAccessToken(sid);
+    if (!token) {
+      return res.status(401).json({ error: 'Microsoft Teams session expired or not connected', code: 'TEAMS_AUTH_REQUIRED' });
+    }
+
+    try {
+      const graphResp = await fetch(
+        'https://graph.microsoft.com/v1.0/me/calendars?$top=50&$select=id,name,color,hexColor,isDefaultCalendar',
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(10_000),
+        }
+      );
+
+      if (graphResp.status === 401) {
+        deleteTeamsSession(sid);
+        res.clearCookie(SESSION_COOKIE_NAME, BASE_COOKIE_OPTIONS);
+        return res.status(401).json({ error: 'Microsoft Graph authorization expired', code: 'TEAMS_AUTH_REQUIRED' });
+      }
+      if (!graphResp.ok) {
+        const errText = await graphResp.text();
+        return res.status(graphResp.status).json({ error: errText || 'Failed to load Microsoft calendars' });
+      }
+
+      const data = (await graphResp.json()) as {
+        value?: Array<{
+          id: string;
+          name: string;
+          color?: string;
+          hexColor?: string;
+          isDefaultCalendar?: boolean;
+        }>;
+      };
+
+      const calendars = (data.value || []).map(cal => ({
+        id: cal.id,
+        name: cal.name || 'Teams Calendar',
+        color: cal.hexColor || undefined,
+        primary: Boolean(cal.isDefaultCalendar),
+      }));
+
+      return res.json({ calendars });
+    } catch (err) {
+      return res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to fetch Microsoft calendars',
+      });
+    }
+  });
+
+  app.get('/api/teams/events', async (req: Request, res: Response) => {
+    const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+    const token = await ensureValidTeamsAccessToken(sid);
+    if (!token) {
+      return res.status(401).json({ error: 'Microsoft Teams session expired or not connected', code: 'TEAMS_AUTH_REQUIRED' });
+    }
+
+    const startRaw = typeof req.query['start'] === 'string' ? req.query['start'] : '';
+    const endRaw = typeof req.query['end'] === 'string' ? req.query['end'] : '';
+    if (!startRaw || !endRaw || Number.isNaN(Date.parse(startRaw)) || Number.isNaN(Date.parse(endRaw))) {
+      return res.status(400).json({ error: 'Valid ISO start and end query parameters are required' });
+    }
+
+    const calIdsRaw = typeof req.query['calendarIds'] === 'string' ? req.query['calendarIds'] : '';
+    const calIds = calIdsRaw
+      .split(',')
+      .map(s => s.trim())
+      .filter(Boolean)
+      .slice(0, 12);
+
+    interface GraphEventItem {
+      id: string;
+      subject?: string;
+      start?: { dateTime?: string; timeZone?: string };
+      end?: { dateTime?: string; timeZone?: string };
+      isAllDay?: boolean;
+      bodyPreview?: string;
+      location?: { displayName?: string };
+      isOnlineMeeting?: boolean;
+      onlineMeetingUrl?: string | null;
+      onlineMeeting?: { joinUrl?: string } | null;
+      webLink?: string | null;
+      organizer?: { emailAddress?: { name?: string; address?: string } };
+    }
+
+    const fetchCalendarView = async (calendarId?: string) => {
+      const qs = new URLSearchParams({
+        startDateTime: startRaw,
+        endDateTime: endRaw,
+        $top: '200',
+        $select:
+          'id,subject,start,end,isAllDay,bodyPreview,location,isOnlineMeeting,onlineMeetingUrl,onlineMeeting,webLink,organizer',
+      });
+      const basePath = calendarId
+        ? `https://graph.microsoft.com/v1.0/me/calendars/${encodeURIComponent(calendarId)}/calendarView`
+        : 'https://graph.microsoft.com/v1.0/me/calendarView';
+      const resp = await fetch(`${basePath}?${qs.toString()}`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Prefer: 'outlook.timezone="UTC"',
+        },
+        signal: AbortSignal.timeout(12_000),
+      });
+
+      if (resp.status === 401) {
+        const authErr = new Error('TEAMS_AUTH_REQUIRED');
+        (authErr as Error & { status?: number }).status = 401;
+        throw authErr;
+      }
+      if (!resp.ok) {
+        return [] as Array<{ calendarId: string; event: GraphEventItem }>;
+      }
+      const json = (await resp.json()) as { value?: GraphEventItem[] };
+      return (json.value || []).map(event => ({
+        calendarId: calendarId || 'default',
+        event,
+      }));
+    };
+
+    try {
+      const targets = calIds.length > 0 ? calIds : [undefined];
+      const batches = await Promise.all(targets.map(cid => fetchCalendarView(cid)));
+      const normalized = batches.flat().map(({ calendarId, event }) => {
+        const startStr = event.start?.dateTime
+          ? event.start.dateTime.endsWith('Z')
+            ? event.start.dateTime
+            : `${event.start.dateTime}Z`
+          : '';
+        const endStr = event.end?.dateTime
+          ? event.end.dateTime.endsWith('Z')
+            ? event.end.dateTime
+            : `${event.end.dateTime}Z`
+          : '';
+        const joinUrl =
+          event.onlineMeeting?.joinUrl ||
+          event.onlineMeetingUrl ||
+          undefined;
+        return {
+          id: event.id,
+          calendarId,
+          title: (event.subject || '(No title)').trim(),
+          startIso: startStr,
+          endIso: endStr,
+          isAllDay: Boolean(event.isAllDay),
+          description: (event.bodyPreview || '').trim(),
+          location: (event.location?.displayName || '').trim(),
+          meetingUrl: joinUrl,
+          htmlLink: event.webLink || undefined,
+          isTeamsMeeting: Boolean(event.isOnlineMeeting || joinUrl),
+          organizer: event.organizer?.emailAddress?.name || event.organizer?.emailAddress?.address || undefined,
+        };
+      });
+
+      return res.json({ events: normalized });
+    } catch (err) {
+      if ((err as Error & { status?: number })?.status === 401) {
+        deleteTeamsSession(sid);
+        res.clearCookie(SESSION_COOKIE_NAME, BASE_COOKIE_OPTIONS);
+        return res.status(401).json({ error: 'Microsoft Graph authorization expired', code: 'TEAMS_AUTH_REQUIRED' });
+      }
+      return res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to load Microsoft Teams events',
+      });
+    }
+  });
+
+  // ── SSRF-Protected ICS / WebCal Feed Proxy ─────────────────────────────────
+  app.post('/api/calendars/ics-fetch', async (req: Request, res: Response) => {
+    const rawUrl = typeof req.body?.url === 'string' ? req.body.url : '';
+    if (!rawUrl.trim()) {
+      return res.status(400).json({ error: 'Calendar feed URL is required' });
+    }
+
+    try {
+      let currentUrl = await assertSafeExternalFeedUrl(rawUrl);
+      let resp: globalThis.Response | null = null;
+
+      // Manually follow up to 3 redirects, re-validating every redirect target against SSRF
+      for (let hop = 0; hop < 4; hop++) {
+        resp = await fetch(currentUrl.toString(), {
+          method: 'GET',
+          redirect: 'manual',
+          headers: {
+            Accept: 'text/calendar, text/plain, */*',
+            'User-Agent': 'NEXOS-CalendarSync/1.0',
+          },
+          signal: AbortSignal.timeout(10_000),
+        });
+
+        if (resp.status >= 300 && resp.status < 400) {
+          const location = resp.headers.get('location');
+          if (!location) break;
+          const nextResolved = new URL(location, currentUrl).toString();
+          currentUrl = await assertSafeExternalFeedUrl(nextResolved);
+          continue;
+        }
+        break;
+      }
+
+      if (!resp || !resp.ok) {
+        return res.status(422).json({
+          error: `Calendar feed returned HTTP ${resp?.status || 'error'}`,
+        });
+      }
+
+      const contentLengthHeader = Number(resp.headers.get('content-length') || 0);
+      if (contentLengthHeader > 2 * 1024 * 1024) {
+        return res.status(413).json({ error: 'Calendar feed exceeds 2 MB limit' });
+      }
+
+      const reader = resp.body?.getReader();
+      let text = '';
+      if (reader) {
+        const decoder = new TextDecoder('utf-8');
+        let bytesRead = 0;
+        const maxBytes = 2 * 1024 * 1024;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            bytesRead += value.byteLength;
+            if (bytesRead > maxBytes) {
+              await reader.cancel();
+              return res.status(413).json({ error: 'Calendar feed exceeds 2 MB limit' });
+            }
+            text += decoder.decode(value, { stream: true });
+          }
+        }
+        text += decoder.decode();
+      } else {
+        text = await resp.text();
+        if (text.length > 2 * 1024 * 1024) {
+          return res.status(413).json({ error: 'Calendar feed exceeds 2 MB limit' });
+        }
+      }
+
+      if (!text.includes('BEGIN:VCALENDAR')) {
+        return res.status(422).json({
+          error: 'URL did not return a valid iCalendar (.ics) feed',
+        });
+      }
+
+      return res.json({
+        icsText: text,
+        finalUrl: currentUrl.toString(),
+      });
+    } catch (err) {
+      return res.status(400).json({
+        error: err instanceof Error ? err.message : 'Unable to fetch calendar feed',
+      });
+    }
   });
 
   app.use('/api/ai', requireAiAuth, aiRateLimiter);

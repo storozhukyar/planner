@@ -1,10 +1,19 @@
 import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import { ChevronLeft, Bell, BellOff, CheckCheck, Trash2, AlertTriangle, Info, AlertCircle, Settings } from 'lucide-react';
-import { useAppContext, AppNotification, NotificationType } from '../context/AppContext';
-import { Watermark } from '../components/Watermark';
-import { HelpTip } from '../components/HelpTip';
+import {
+  AlertCircle,
+  AlertTriangle,
+  Bell,
+  BellOff,
+  CheckCheck,
+  Info,
+  Settings,
+  Trash2,
+} from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
+import { HelpTip } from '../components/HelpTip';
+import { PageHero } from '../components/PageHero';
+import { useAppContext, AppNotification, NotificationType } from '../context/AppContext';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
   getWebNotificationPermission,
@@ -12,40 +21,38 @@ import {
   showWebNotification,
 } from '../utils/webNotifications';
 
-const TYPE_STYLE: Record<NotificationType, { bg: string; border: string; icon: ReactNode; iconBg: string }> = {
+const TYPE_STYLE: Record<
+  NotificationType,
+  { icon: ReactNode; iconBg: string; dotColor: string }
+> = {
   critical: {
-    bg: 'bg-rose-50 dark:bg-rose-900/10',
-    border: 'border-rose-200 dark:border-rose-800/50',
     icon: <AlertCircle size={18} />,
-    iconBg: 'bg-rose-100 dark:bg-rose-900/30 text-rose-600 dark:text-rose-400',
+    iconBg: 'bg-destructive/15 text-destructive',
+    dotColor: 'bg-destructive',
   },
   warning: {
-    bg: 'bg-amber-50 dark:bg-amber-900/10',
-    border: 'border-amber-200 dark:border-amber-800/50',
     icon: <AlertTriangle size={18} />,
-    iconBg: 'bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400',
+    iconBg: 'bg-accent text-primary-ink',
+    dotColor: 'bg-primary',
   },
   info: {
-    bg: 'bg-accent/60',
-    border: 'border-primary/25',
     icon: <Info size={18} />,
     iconBg: 'bg-accent text-primary-ink',
+    dotColor: 'bg-primary',
   },
-};
-
-const MODULE_EMOJI: Record<string, string> = {
-  finance: '💰',
-  tasks: '✅',
-  habits: '🔥',
-  strategy: '🎯',
-  analytics: '📊',
-  system: '⚙️',
 };
 
 export function Notifications() {
   const navigate = useNavigate();
-  const { t, dateLocale, intlLocale } = useLanguage();
-  const { notifications, markNotificationRead, markAllRead, dismissNotification, unreadCount } = useAppContext();
+  const { t, language, dateLocale, intlLocale } = useLanguage();
+  const isUk = language === 'uk';
+  const {
+    notifications,
+    markNotificationRead,
+    markAllRead,
+    dismissNotification,
+    unreadCount,
+  } = useAppContext();
   const [filter, setFilter] = useState<'all' | NotificationType>('all');
   const [webPerm, setWebPerm] = useState(getWebNotificationPermission);
 
@@ -64,8 +71,11 @@ export function Notifications() {
         d === today
           ? t('common.today')
           : d === yesterday
-            ? t('common.yesterday')
-            : new Date(n.timestamp).toLocaleDateString(intlLocale, { day: 'numeric', month: 'long' });
+          ? t('common.yesterday')
+          : new Date(n.timestamp).toLocaleDateString(intlLocale, {
+              day: 'numeric',
+              month: 'long',
+            });
       if (!map.has(key)) map.set(key, []);
       map.get(key)!.push(n);
     });
@@ -75,115 +85,134 @@ export function Notifications() {
   }
 
   return (
-    <div className="flex min-h-full flex-col overflow-x-hidden pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] md:pb-12">
-      <div className="md:sticky md:top-0 z-20 border-b border-border bg-card/95 px-4 sm:px-6 lg:px-8 pb-4 pt-4 md:pt-6 backdrop-blur-xl">
-        <div className="mx-auto max-w-4xl">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-3 min-w-0">
+    <div className="p-4 sm:p-6 lg:p-7 space-y-5 max-w-[1440px] mx-auto">
+      <PageHero
+        backButton={{ label: isUk ? 'Назад' : 'Back', onClick: () => navigate(-1) }}
+        icon={<Bell className="h-4.5 w-4.5" />}
+        title={t('notif.title')}
+        subtitle={
+          unreadCount > 0
+            ? t('notif.unreadCount', { count: unreadCount })
+            : t('notif.allCleanDesc')
+        }
+        badge={
+          <HelpTip
+            title={t('notif.helpTitle')}
+            description={t('notif.helpDesc')}
+          />
+        }
+        actions={
+          <>
+            {unreadCount > 0 && (
               <button
-                onClick={() => navigate(-1)}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground hover:text-foreground"
+                type="button"
+                onClick={markAllRead}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground px-3.5 py-2 text-xs font-semibold shadow-xs transition-colors"
               >
-                <ChevronLeft size={20} />
+                <CheckCheck size={14} />
+                <span>{t('notif.mark_all')}</span>
               </button>
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="min-w-0">
-                  <h1 className="text-xl font-bold text-foreground truncate">{t('notif.title')}</h1>
-                  {unreadCount > 0 && <p className="text-[11px] text-muted-foreground">{t('notif.unreadCount', { count: unreadCount })}</p>}
-                </div>
-                <HelpTip
-                  title={t('notif.helpTitle')}
-                  description={t('notif.helpDesc')}
-                />
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {unreadCount > 0 && (
-                <button
-                  onClick={markAllRead}
-                  className="flex items-center gap-1.5 rounded-xl bg-accent px-3 py-1.5 text-xs font-bold text-accent-foreground"
-                >
-                  <CheckCheck size={14} /> {t('notif.mark_all')}
-                </button>
-              )}
-              <button
-                onClick={() => navigate('/settings')}
-                className="flex items-center gap-1.5 rounded-xl bg-muted px-3 py-1.5 text-xs font-bold text-foreground hover:bg-accent"
-              >
-                <Settings size={14} /> {t('notif.settingsBtn')}
-              </button>
-            </div>
-          </div>
+            )}
+            <button
+              type="button"
+              onClick={() => navigate('/settings')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card/90 backdrop-blur-xs px-3.5 py-2 text-xs font-medium text-foreground hover:bg-muted/70 transition-colors"
+            >
+              <Settings size={14} />
+              <span>{t('notif.settingsBtn')}</span>
+            </button>
+          </>
+        }
+      />
 
-          <div className="flex flex-wrap gap-2">
-            {(['all', 'critical', 'warning', 'info'] as const).map(f => (
-              <button
-                key={f}
-                onClick={() => setFilter(f)}
-                className={`rounded-xl px-3 py-1.5 text-[11px] font-bold transition-all ${
-                  filter === f ? 'bg-primary text-primary-foreground shadow-xs' : 'bg-muted text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                {f === 'all'
-                  ? `${t('notif.all')} (${notifications.length})`
-                  : f === 'critical'
-                    ? `🔴 ${t('notif.critical')}`
-                    : f === 'warning'
-                      ? `🟡 ${t('notif.warning')}`
-                      : `🔵 ${t('notif.info')}`}
-              </button>
-            ))}
-          </div>
+      {/* Filter Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex flex-wrap rounded-xl border border-border bg-muted/50 p-0.5 text-xs">
+          {(['all', 'critical', 'warning', 'info'] as const).map(f => (
+            <button
+              key={f}
+              type="button"
+              onClick={() => setFilter(f)}
+              className={`rounded-lg px-3 py-1.5 font-medium transition-colors whitespace-nowrap ${
+                filter === f
+                  ? 'bg-card text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              {f === 'all'
+                ? `${t('notif.all')} (${notifications.length})`
+                : f === 'critical'
+                ? t('notif.critical')
+                : f === 'warning'
+                ? t('notif.warning')
+                : t('notif.info')}
+            </button>
+          ))}
         </div>
       </div>
 
-      <div className="mx-auto w-full max-w-4xl flex-1 space-y-5 px-4 sm:px-6 lg:px-8 py-4 sm:py-6">
-        {webPerm !== 'unsupported' && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/20 bg-accent/70 px-4 py-3">
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold text-gray-900 dark:text-white">{t('notif.browserTitle')}</p>
-              <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('notif.browserDesc')}</p>
-            </div>
-            {webPerm === 'default' ? (
-              <button
-                type="button"
-                onClick={async () => {
-                  const res = await requestWebNotificationPermission();
-                  setWebPerm(res);
-                }}
-                className="rounded-xl bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground hover:bg-primary-hover"
-              >
-                {t('notif.browserBtn')}
-              </button>
-            ) : webPerm === 'granted' ? (
-              <button
-                type="button"
-                onClick={() => void showWebNotification('NEXOS', t('notif.browserTestBody'), 'nexos-test')}
-                className="rounded-xl bg-card px-3 py-1.5 text-xs font-bold text-accent-foreground shadow-xs"
-              >
-                {t('notif.browserTestBtn')}
-              </button>
-            ) : (
-              <span className="rounded-lg bg-rose-100 px-2.5 py-1 text-[10px] font-bold text-rose-700 dark:bg-rose-900/30 dark:text-rose-300">
-                {t('notif.browserDenied')}
-              </span>
-            )}
+      {/* Browser Push Banner */}
+      {webPerm !== 'unsupported' && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-accent/60 px-5 py-3.5 shadow-xs">
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold text-foreground">{t('notif.browserTitle')}</p>
+            <p className="text-xs text-muted-foreground mt-0.5">{t('notif.browserDesc')}</p>
           </div>
-        )}
-        {notifications.length === 0 ? (
-          <EmptyState title={t('notif.allCleanTitle')} desc={t('notif.allCleanDesc')} />
-        ) : filtered.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-20 text-center">
-            <BellOff size={48} className="mb-4 text-gray-200 dark:text-gray-700" />
-            <p className="font-medium text-gray-500">{t('notif.emptyType')}</p>
-          </div>
-        ) : (
-          grouped.map(group => (
-            <div key={group.label}>
-              <p className="mb-2 pl-1 text-[11px] font-bold uppercase tracking-wider text-gray-400">{group.label}</p>
-              <div className="space-y-2">
+          {webPerm === 'default' ? (
+            <button
+              type="button"
+              onClick={async () => {
+                const res = await requestWebNotificationPermission();
+                setWebPerm(res);
+              }}
+              className="rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground hover:bg-primary-hover shrink-0"
+            >
+              {t('notif.browserBtn')}
+            </button>
+          ) : webPerm === 'granted' ? (
+            <button
+              type="button"
+              onClick={() =>
+                void showWebNotification('NEXOS', t('notif.browserTestBody'), 'nexos-test')
+              }
+              className="rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-medium text-foreground shadow-xs hover:bg-muted/60 shrink-0"
+            >
+              {t('notif.browserTestBtn')}
+            </button>
+          ) : (
+            <span className="rounded-lg bg-destructive/10 px-2.5 py-1 text-[11px] font-semibold text-destructive">
+              {t('notif.browserDenied')}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Notifications Groups */}
+      {notifications.length === 0 ? (
+        <EmptyState title={t('notif.allCleanTitle')} desc={t('notif.allCleanDesc')} />
+      ) : filtered.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-border bg-card/50 p-12 text-center">
+          <BellOff size={36} className="mx-auto mb-3 text-muted-foreground/45" />
+          <p className="text-sm font-medium text-muted-foreground">{t('notif.emptyType')}</p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {grouped.map(group => (
+            <section
+              key={group.label}
+              className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden"
+            >
+              <div className="px-5 py-3 border-b border-border flex items-center justify-between">
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  {group.label}
+                </p>
+                <span className="text-xs text-muted-foreground font-mono tabular-nums">
+                  {group.items.length}
+                </span>
+              </div>
+              <div className="divide-y divide-border/80">
                 {group.items.map(notif => (
-                  <NotificationCard
+                  <NotificationRow
                     key={notif.id}
                     notif={notif}
                     dateLocale={dateLocale}
@@ -194,16 +223,15 @@ export function Notifications() {
                   />
                 ))}
               </div>
-            </div>
-          ))
-        )}
-        <Watermark />
-      </div>
+            </section>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
-function NotificationCard({
+function NotificationRow({
   notif,
   dateLocale,
   deleteTitle,
@@ -219,34 +247,54 @@ function NotificationCard({
   onAction: (path: string) => void;
 }) {
   const cfg = TYPE_STYLE[notif.type];
-  const timeAgo = formatDistanceToNow(new Date(notif.timestamp), { addSuffix: true, locale: dateLocale });
+  const timeAgo = formatDistanceToNow(new Date(notif.timestamp), {
+    addSuffix: true,
+    locale: dateLocale,
+  });
 
   return (
     <div
       onClick={() => !notif.read && onRead(notif.id)}
-      className={`relative rounded-[20px] border p-4 transition-all ${cfg.bg} ${cfg.border} ${!notif.read ? 'shadow-sm' : 'opacity-75'}`}
+      className={`relative px-5 py-4 transition-colors cursor-pointer hover:bg-muted/35 ${
+        !notif.read ? 'bg-accent/25' : 'opacity-80'
+      }`}
     >
-      {!notif.read && <div className="absolute right-4 top-4 h-2 w-2 rounded-full bg-primary" />}
-      <div className="flex items-start gap-3 pr-4">
-        <div className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl ${cfg.iconBg}`}>{cfg.icon}</div>
+      <div className="flex items-start gap-3.5">
+        <div
+          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${cfg.iconBg}`}
+        >
+          {cfg.icon}
+        </div>
         <div className="min-w-0 flex-1">
-          <div className="mb-0.5 flex items-center gap-2">
-            <span className="text-sm font-bold text-gray-900 dark:text-white">{notif.title}</span>
-            <span className="text-[9px] font-bold uppercase text-gray-400">
-              {MODULE_EMOJI[notif.module]} {notif.module}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              {!notif.read && (
+                <span className={`h-2 w-2 rounded-full shrink-0 ${cfg.dotColor}`} />
+              )}
+              <span className="text-sm font-semibold text-foreground truncate">
+                {notif.title}
+              </span>
+            </div>
+            <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground shrink-0">
+              {notif.module}
             </span>
           </div>
-          <p className="mb-2 text-xs leading-relaxed text-gray-600 dark:text-gray-300">{notif.message}</p>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[10px] text-gray-400">{timeAgo}</span>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            {notif.message}
+          </p>
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] text-muted-foreground font-mono tabular-nums">
+              {timeAgo}
+            </span>
             <div className="flex items-center gap-2">
               {notif.action && (
                 <button
+                  type="button"
                   onClick={e => {
                     e.stopPropagation();
                     onAction(notif.action!.path);
                   }}
-                  className="rounded-lg bg-card/80 px-2 py-1 text-[10px] font-bold text-primary-ink"
+                  className="rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-medium text-primary-ink hover:bg-muted/60"
                 >
                   {notif.action.label} →
                 </button>
@@ -259,9 +307,9 @@ function NotificationCard({
                   e.stopPropagation();
                   onDismiss(notif.id);
                 }}
-                className="flex h-6 w-6 items-center justify-center rounded-lg bg-white/60 text-gray-400 transition-colors hover:text-rose-500 dark:bg-gray-800/60"
+                className="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:text-destructive"
               >
-                <Trash2 size={12} />
+                <Trash2 size={13} />
               </button>
             </div>
           </div>
@@ -273,12 +321,12 @@ function NotificationCard({
 
 function EmptyState({ title, desc }: { title: string; desc: string }) {
   return (
-    <div className="flex flex-col items-center justify-center px-8 py-24 text-center">
-      <div className="mb-4 flex h-20 w-20 items-center justify-center rounded-3xl bg-gray-100 dark:bg-gray-800">
-        <Bell size={36} className="text-gray-300 dark:text-gray-600" />
+    <div className="rounded-2xl border border-dashed border-border bg-card/50 px-6 py-16 text-center">
+      <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-accent text-primary-ink">
+        <Bell size={26} />
       </div>
-      <h3 className="mb-2 text-lg font-bold text-gray-900 dark:text-white">{title}</h3>
-      <p className="text-sm leading-relaxed text-gray-500">{desc}</p>
+      <h3 className="text-base font-semibold text-foreground">{title}</h3>
+      <p className="mt-1.5 text-sm text-muted-foreground max-w-md mx-auto">{desc}</p>
     </div>
   );
 }

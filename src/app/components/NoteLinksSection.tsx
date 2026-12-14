@@ -248,7 +248,7 @@ export function NoteLinksSection({
                   type="button"
                   onClick={() => toggleEntityLink('goalIds', gId)}
                   aria-label={isUk ? 'Відв’язати ціль' : 'Unlink goal'}
-                  className="text-muted-foreground hover:text-red-500 shrink-0"
+                  className="text-muted-foreground hover:text-destructive shrink-0"
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -278,7 +278,7 @@ export function NoteLinksSection({
                   type="button"
                   onClick={() => toggleEntityLink('stepIds', sId)}
                   aria-label={isUk ? 'Відв’язати крок' : 'Unlink step'}
-                  className="text-muted-foreground hover:text-red-500 shrink-0"
+                  className="text-muted-foreground hover:text-destructive shrink-0"
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -308,7 +308,7 @@ export function NoteLinksSection({
                   type="button"
                   onClick={() => toggleEntityLink('eventIds', eId)}
                   aria-label={isUk ? 'Відв’язати план' : 'Unlink plan'}
-                  className="text-muted-foreground hover:text-red-500 shrink-0"
+                  className="text-muted-foreground hover:text-destructive shrink-0"
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -329,7 +329,7 @@ export function NoteLinksSection({
                   onClick={() => navigate(tk.date ? '/planner' : '/planner?tab=inbox')}
                   className="inline-flex items-center gap-1.5 hover:underline truncate"
                 >
-                  <Check className="h-3 w-3 text-emerald-600 shrink-0" />
+                  <Check className="h-3 w-3 text-primary-ink shrink-0" />
                   <span className="truncate">
                     {isUk ? 'Задача' : 'Task'}: {tk.title} {tk.date ? `(${tk.date})` : '(Inbox)'}
                   </span>
@@ -338,7 +338,7 @@ export function NoteLinksSection({
                   type="button"
                   onClick={() => toggleEntityLink('taskIds', tId)}
                   aria-label={isUk ? 'Відв’язати задачу' : 'Unlink task'}
-                  className="text-muted-foreground hover:text-red-500 shrink-0"
+                  className="text-muted-foreground hover:text-destructive shrink-0"
                 >
                   <X className="h-3 w-3" />
                 </button>

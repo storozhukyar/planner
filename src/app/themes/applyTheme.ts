@@ -44,12 +44,13 @@ export function applyThemeToDocument(
   root.style.setProperty('--accent', tokens.accent);
   root.style.setProperty('--accent-foreground', tokens.accentForeground);
   root.style.setProperty('--sidebar', tokens.sidebar);
-  root.style.setProperty('--sidebar-foreground', tokens.foreground);
+  root.style.setProperty('--sidebar-foreground', tokens.sidebarForeground);
+  root.style.setProperty('--sidebar-muted-foreground', tokens.sidebarMutedForeground);
   root.style.setProperty('--sidebar-primary', tokens.primary);
   root.style.setProperty('--sidebar-primary-foreground', tokens.primaryForeground);
   root.style.setProperty('--sidebar-accent', tokens.sidebarAccent);
   root.style.setProperty('--sidebar-accent-foreground', tokens.sidebarAccentForeground);
-  root.style.setProperty('--sidebar-border', tokens.border);
+  root.style.setProperty('--sidebar-border', tokens.sidebarBorder);
   root.style.setProperty('--sidebar-ring', tokens.primary);
   root.style.setProperty('--chart-1', tokens.chartPrimary);
   root.style.setProperty('--chart-2', tokens.chartSecondary);

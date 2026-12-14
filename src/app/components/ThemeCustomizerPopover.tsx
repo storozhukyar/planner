@@ -152,10 +152,10 @@ export function ThemeCustomizerPopover({ compact = false }: ThemeCustomizerPopov
             </div>
           </div>
 
-          {/* Curated 10 Palettes */}
+          {/* Curated Palettes */}
           <div className="space-y-1.5">
             <p className="text-[11px] font-medium text-muted-foreground">
-              {isUk ? 'Палітри (10 поєднань)' : 'Palettes (10 presets)'}
+              {isUk ? 'Кольорові гами' : 'Color palettes'}
             </p>
             <div className="grid grid-cols-2 gap-2">
               {COLOR_PALETTE_PRESETS.map(preset => {
@@ -246,7 +246,6 @@ export function ThemeCustomizerPopover({ compact = false }: ThemeCustomizerPopov
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-[11px] text-muted-foreground">
                 <span>{isUk ? 'Основний колір інтерфейсу' : 'Primary UI color'}</span>
-                <span className="font-mono tabular-nums">{effectiveTokens.primary}</span>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 {activePreset.swatches.map((sw, idx) => {
@@ -257,7 +256,8 @@ export function ThemeCustomizerPopover({ compact = false }: ThemeCustomizerPopov
                       key={`pop-pri-${sw.hex}-${idx}`}
                       type="button"
                       onClick={() => updateUIPreferences({ customPrimaryHex: sw.hex })}
-                      title={sw.label ? `${sw.label} (${sw.hex})` : sw.hex}
+                      title={sw.label}
+                      aria-label={sw.label || (isUk ? 'Відтінок палітри' : 'Palette shade')}
                       className={`flex h-7 w-7 items-center justify-center rounded-lg border transition-transform hover:scale-105 ${
                         selected
                           ? 'ring-2 ring-primary ring-offset-1 ring-offset-card border-foreground'
@@ -280,7 +280,6 @@ export function ThemeCustomizerPopover({ compact = false }: ThemeCustomizerPopov
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-[11px] text-muted-foreground">
                 <span>{isUk ? 'Акцент графіків і діаграм' : 'Chart accent color'}</span>
-                <span className="font-mono tabular-nums">{effectiveTokens.chartSecondary}</span>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 {activePreset.swatches.map((sw, idx) => {
@@ -291,7 +290,8 @@ export function ThemeCustomizerPopover({ compact = false }: ThemeCustomizerPopov
                       key={`pop-cht-${sw.hex}-${idx}`}
                       type="button"
                       onClick={() => updateUIPreferences({ customChartHex: sw.hex })}
-                      title={sw.label ? `${sw.label} (${sw.hex})` : sw.hex}
+                      title={sw.label}
+                      aria-label={sw.label || (isUk ? 'Акцент графіка' : 'Chart shade')}
                       className={`flex h-7 w-7 items-center justify-center rounded-lg border transition-transform hover:scale-105 ${
                         selected
                           ? 'ring-2 ring-primary ring-offset-1 ring-offset-card border-foreground'

@@ -35,6 +35,7 @@ import { AIAssistantModal } from '../components/AIAssistantModal';
 import { AiErrorCallout } from '../components/AiErrorCallout';
 import { EvolutionHint } from '../components/EvolutionHint';
 import { Modal } from '../components/Modal';
+import { PageHero } from '../components/PageHero';
 import { ReceiptScannerPanel } from '../components/ReceiptScannerPanel';
 import { StatementImportModal } from '../components/StatementImportModal';
 import {
@@ -464,7 +465,7 @@ export function Finance() {
         target,
         current,
         icon: savingsForm.kind === 'cushion' ? '🛡️' : '🏦',
-        color: '#2563eb',
+        color: themeTokens.primary,
         kind: savingsForm.kind,
         scope: 'personal',
         strategicGoalId: savingsForm.strategicGoalId ? Number(savingsForm.strategicGoalId) : undefined,
@@ -525,26 +526,26 @@ export function Finance() {
 
   if (!financeEnabled) {
     return (
-      <div className="p-4 sm:p-6 lg:p-8 space-y-6">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-            {t('nav.finance')}
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {isUk
+      <div className="p-4 sm:p-6 lg:p-7 space-y-5 max-w-[1440px] mx-auto">
+        <PageHero
+          title={t('nav.finance')}
+          subtitle={
+            isUk
               ? 'Особисті рахунки, бюджет, резерви та фінансова аналітика'
-              : 'Personal accounts, budgets, reserves, and financial analytics'}
-          </p>
-        </div>
+              : 'Personal accounts, budgets, reserves, and financial analytics'
+          }
+        />
 
-        <div className="rounded-xl border border-border bg-card p-6 sm:p-8 space-y-4">
+        <div className="rounded-2xl border border-border bg-card p-6 sm:p-8 space-y-4 shadow-xs">
           <div className="flex items-start gap-3">
-            <Wallet className="h-5 w-5 text-primary-ink shrink-0 mt-0.5" />
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+              <Wallet className="h-5 w-5" />
+            </div>
             <div className="space-y-2">
               <h2 className="text-lg font-semibold text-foreground">
                 {isUk ? 'Етап «Менеджер ресурсів»: Фінанси' : 'Resource Manager Stage: Finance'}
               </h2>
-              <p className="text-sm text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
+              <p className="text-sm text-muted-foreground max-w-2xl leading-relaxed">
                 {isUk
                   ? 'Цей розділ відкривається на Рівні 3, коли ви вже організували день і цілі. Але ви можете активувати його достроково прямо зараз.'
                   : 'This module unlocks naturally at Level 3 after your daily rhythm and goals, or you can activate it right now.'}
@@ -559,7 +560,7 @@ export function Finance() {
                 activateEvolutionModule('finance');
                 toast.success(isUk ? 'Модуль «Фінанси» активовано' : 'Finance module activated');
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground px-4 py-2 text-sm font-medium"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground px-4 py-2.5 text-xs sm:text-sm font-semibold shadow-xs transition-colors"
             >
               <Wallet className="h-4 w-4" />
               <span>{isUk ? 'Активувати достроково' : 'Activate early'}</span>
@@ -567,7 +568,7 @@ export function Finance() {
             <button
               type="button"
               onClick={() => navigate('/evolution')}
-              className="rounded-xl border border-border px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="rounded-xl border border-border px-4 py-2.5 text-xs sm:text-sm font-medium text-foreground hover:bg-muted/60 transition-colors"
             >
               {isUk ? 'Мапа еволюції' : 'Evolution map'}
             </button>
@@ -578,75 +579,72 @@ export function Finance() {
   }
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6">
+    <div className="p-4 sm:p-6 lg:p-7 space-y-5 max-w-[1440px] mx-auto">
       {/* Header */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-            {t('nav.finance')}
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {isUk
-              ? 'Особисті рахунки, операції, аналітика за періодами та фінансова подушка'
-              : 'Personal accounts, cashflow, period breakdowns, and emergency cushion'}
-          </p>
-        </div>
+      <PageHero
+        title={t('nav.finance')}
+        subtitle={
+          isUk
+            ? 'Особисті рахунки, операції, аналітика за періодами та фінансова подушка'
+            : 'Personal accounts, cashflow, period breakdowns, and emergency cushion'
+        }
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() => openCreateTx()}
+              className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs sm:text-sm font-semibold text-primary-foreground shadow-xs hover:bg-primary-hover transition-colors whitespace-nowrap"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{isUk ? 'Нова операція' : 'Transaction'}</span>
+            </button>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setImportOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card hover:bg-muted/60 text-foreground px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors"
-          >
-            <FileSpreadsheet className="h-3.5 w-3.5 text-muted-foreground" />
-            <span>{isUk ? 'Імпорт CSV' : 'Import CSV'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setReceiptPanelOpen(true);
-              requestAnimationFrame(() => {
-                document.getElementById('finance-receipt-section')?.scrollIntoView({
-                  behavior: 'smooth',
-                  block: 'nearest',
+            <button
+              type="button"
+              onClick={() => {
+                setReceiptPanelOpen(true);
+                requestAnimationFrame(() => {
+                  document.getElementById('finance-receipt-section')?.scrollIntoView({
+                    behavior: 'smooth',
+                    block: 'nearest',
+                  });
                 });
-              });
-            }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card hover:bg-muted/60 text-foreground px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors"
-          >
-            <Receipt className="h-3.5 w-3.5 text-primary-ink" />
-            <span>{isUk ? 'Чек по фото' : 'Scan receipt'}</span>
-          </button>
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card/90 backdrop-blur-xs px-3.5 py-2.5 text-xs font-medium text-foreground hover:bg-muted/70 transition-colors whitespace-nowrap"
+            >
+              <Receipt className="h-3.5 w-3.5 text-primary-ink" />
+              <span>{isUk ? 'Чек по фото' : 'Scan receipt'}</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => openAiAssistant({ tab: 'co-plan', focus: 'finance' })}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card hover:bg-muted/60 text-foreground px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors"
-          >
-            <Sparkles className="h-3.5 w-3.5 text-primary-ink" />
-            <span>{isUk ? 'Фінплан з ШІ' : 'Finance co-plan'}</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setImportOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card/90 backdrop-blur-xs px-3.5 py-2.5 text-xs font-medium text-foreground hover:bg-muted/70 transition-colors whitespace-nowrap"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5 text-primary-ink" />
+              <span>{isUk ? 'Імпорт CSV' : 'Import CSV'}</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => void runAiBudgetAdvice()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card hover:bg-muted/60 text-foreground px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors"
-          >
-            <Sparkles className="h-3.5 w-3.5 text-primary-ink" />
-            <span>{isUk ? 'ШІ-аналіз' : 'AI review'}</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => openAiAssistant({ tab: 'co-plan', focus: 'finance' })}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card/90 backdrop-blur-xs px-3.5 py-2.5 text-xs font-medium text-foreground hover:bg-muted/70 transition-colors whitespace-nowrap"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-primary-ink" />
+              <span>{isUk ? 'Фінплан з ШІ' : 'Finance co-plan'}</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => openCreateTx()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground px-3.5 py-2 text-xs font-medium whitespace-nowrap transition-colors"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>{isUk ? 'Операція' : 'Transaction'}</span>
-          </button>
-        </div>
-      </div>
+            <button
+              type="button"
+              onClick={() => void runAiBudgetAdvice()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card/90 backdrop-blur-xs px-3.5 py-2.5 text-xs font-medium text-foreground hover:bg-muted/70 transition-colors whitespace-nowrap"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-primary-ink" />
+              <span>{isUk ? 'ШІ-аналіз' : 'AI review'}</span>
+            </button>
+          </>
+        }
+      />
 
       <EvolutionHint
         hintId="hint_finance_personal_first"
@@ -658,66 +656,106 @@ export function Finance() {
         }
       />
 
-      {/* Top 4 Metrics (Unified Mercury-style ledger strip) */}
-      <div className="rounded-xl border border-border bg-border grid grid-cols-1 min-[380px]:grid-cols-2 lg:grid-cols-4 gap-px overflow-hidden">
-        <div className="bg-card p-3.5 sm:p-4">
-          <p className="text-xs text-muted-foreground">
-            {isUk ? 'На рахунках (UAH екв.)' : 'Accounts total (UAH)'}
-          </p>
-          <p className="mt-1.5 text-xl font-semibold font-mono text-foreground tabular-nums truncate">
-            {formatMoney(totalCashUah, 'UAH', language)}
-          </p>
+      {/* 4 KPI Cards Row matching Dashboard */}
+      <section className="grid grid-cols-1 min-[380px]:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+        <div className="rounded-2xl border border-border bg-card p-4 shadow-xs flex flex-col justify-between gap-3 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+              <Wallet size={18} />
+            </div>
+            <span className="text-xs font-medium text-muted-foreground truncate">
+              {isUk ? 'На рахунках (UAH екв.)' : 'Accounts total (UAH)'}
+            </span>
+          </div>
+          <div>
+            <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-foreground leading-none truncate">
+              {formatMoney(totalCashUah, 'UAH', language)}
+            </p>
+            <p className="mt-1.5 text-[11px] text-muted-foreground truncate">
+              {scopedAccounts.length} {isUk ? 'рахунки' : 'accounts'}
+            </p>
+          </div>
         </div>
 
-        <div className="bg-card p-3.5 sm:p-4">
-          <p className="text-xs text-muted-foreground">
-            {isUk ? 'Дохід за місяць' : 'Monthly income'}
-          </p>
-          <p className="mt-1.5 text-xl font-semibold font-mono text-emerald-600 dark:text-emerald-400 tabular-nums truncate">
-            +{formatMoney(monthIncome, 'UAH', language)}
-          </p>
+        <div className="rounded-2xl border border-border bg-card p-4 shadow-xs flex flex-col justify-between gap-3 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+              <ArrowDownRight size={18} />
+            </div>
+            <span className="text-xs font-medium text-muted-foreground truncate">
+              {isUk ? 'Дохід за місяць' : 'Monthly income'}
+            </span>
+          </div>
+          <div>
+            <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-primary-ink leading-none truncate">
+              +{formatMoney(monthIncome, 'UAH', language)}
+            </p>
+            <p className="mt-1.5 text-[11px] text-muted-foreground truncate">
+              {isUk ? 'поточний місяць' : 'current month'}
+            </p>
+          </div>
         </div>
 
-        <div className="bg-card p-3.5 sm:p-4">
-          <p className="text-xs text-muted-foreground">
-            {isUk ? 'Витрати за місяць' : 'Monthly expenses'}
-          </p>
-          <p className="mt-1.5 text-xl font-semibold font-mono text-foreground tabular-nums truncate">
-            −{formatMoney(monthExpenses, 'UAH', language)}
-          </p>
+        <div className="rounded-2xl border border-border bg-card p-4 shadow-xs flex flex-col justify-between gap-3 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+              <ArrowUpRight size={18} />
+            </div>
+            <span className="text-xs font-medium text-muted-foreground truncate">
+              {isUk ? 'Витрати за місяць' : 'Monthly expenses'}
+            </span>
+          </div>
+          <div>
+            <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-foreground leading-none truncate">
+              −{formatMoney(monthExpenses, 'UAH', language)}
+            </p>
+            <p className="mt-1.5 text-[11px] text-muted-foreground truncate">
+              {isUk ? 'поточний місяць' : 'current month'}
+            </p>
+          </div>
         </div>
 
-        <div className="bg-card p-3.5 sm:p-4">
-          <p className="text-xs text-muted-foreground">
-            {isUk ? 'Чистий потік (місяць)' : 'Net cashflow (month)'}
-          </p>
-          <p
-            className={`mt-1.5 text-xl font-semibold font-mono tabular-nums truncate ${
-              monthNet >= 0 ? 'text-primary-ink' : 'text-destructive'
-            }`}
-          >
-            {monthNet >= 0 ? '+' : ''}
-            {formatMoney(monthNet, 'UAH', language)}
-          </p>
+        <div className="rounded-2xl border border-border bg-card p-4 shadow-xs flex flex-col justify-between gap-3 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+              <CalendarRange size={18} />
+            </div>
+            <span className="text-xs font-medium text-muted-foreground truncate">
+              {isUk ? 'Чистий потік (місяць)' : 'Net cashflow (month)'}
+            </span>
+          </div>
+          <div>
+            <p
+              className={`text-xl sm:text-2xl font-bold font-mono tabular-nums leading-none truncate ${
+                monthNet >= 0 ? 'text-primary-ink' : 'text-destructive'
+              }`}
+            >
+              {monthNet >= 0 ? '+' : ''}
+              {formatMoney(monthNet, 'UAH', language)}
+            </p>
+            <p className="mt-1.5 text-[11px] text-muted-foreground truncate">
+              {isUk ? 'баланс місяця' : 'month balance'}
+            </p>
+          </div>
         </div>
-      </div>
+      </section>
 
       {/* Inline Receipt Upload & Recognition Panel — opens together with Finance */}
       <section
         id="finance-receipt-section"
-        className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-3"
+        className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden"
       >
         <button
           type="button"
           onClick={() => setReceiptPanelOpen(prev => !prev)}
-          className="w-full flex items-center justify-between gap-3 text-left"
+          className="w-full flex items-center justify-between gap-3 px-5 py-4 text-left hover:bg-muted/30 transition-colors"
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-primary-ink shrink-0">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent text-primary-ink shrink-0">
               <Receipt className="h-4 w-4" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-foreground">
+              <h2 className="text-sm sm:text-base font-semibold text-foreground">
                 {isUk ? 'Завантаження чеку по фото' : 'Receipt photo upload'}
               </h2>
               <p className="text-xs text-muted-foreground truncate">
@@ -727,20 +765,24 @@ export function Finance() {
               </p>
             </div>
           </div>
-          <span className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-xs font-medium text-muted-foreground shrink-0">
+          <span className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground shrink-0">
             <span>{receiptPanelOpen ? (isUk ? 'Згорнути' : 'Hide') : (isUk ? 'Відкрити' : 'Open')}</span>
             {receiptPanelOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
           </span>
         </button>
 
-        {receiptPanelOpen && <ReceiptScannerPanel compact />}
+        {receiptPanelOpen && (
+          <div className="px-5 pb-5 pt-3 border-t border-border">
+            <ReceiptScannerPanel compact />
+          </div>
+        )}
       </section>
 
       {/* Period Breakdowns: Day / Week / Month / Quarter / Year */}
-      <section className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between px-5 py-4 border-b border-border">
           <div>
-            <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+            <h2 className="text-sm sm:text-base font-semibold text-foreground flex items-center gap-2">
               <CalendarRange className="h-4 w-4 text-primary-ink" />
               <span>{isUk ? 'Розбивка за періодами' : 'Breakdown by period'}</span>
             </h2>
@@ -751,7 +793,7 @@ export function Finance() {
             </p>
           </div>
 
-          <div className="flex w-full sm:w-auto flex-wrap sm:inline-flex rounded-lg border border-border bg-muted/50 p-1 gap-1">
+          <div className="flex w-full sm:w-auto flex-wrap sm:inline-flex rounded-xl border border-border bg-muted/50 p-0.5 gap-0.5">
             {(
               [
                 { id: 'day', uk: 'День', en: 'Day' },
@@ -771,8 +813,8 @@ export function Finance() {
                 }}
                 className={`flex-1 sm:flex-initial justify-center px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
                   periodGranularity === item.id
-                    ? 'bg-primary text-primary-foreground shadow-xs'
-                    : 'text-muted-foreground hover:bg-card hover:text-foreground'
+                    ? 'bg-card text-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
                 {isUk ? item.uk : item.en}
@@ -780,6 +822,7 @@ export function Finance() {
             ))}
           </div>
         </div>
+        <div className="p-4 sm:p-5 space-y-4">
 
         {periodBreakdowns.rowsDesc.length === 0 ? (
           <div className="rounded-xl border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
@@ -814,7 +857,7 @@ export function Finance() {
                       return (
                         <div className="rounded-xl border border-border bg-card px-3 py-2 shadow-md text-xs space-y-1">
                           <p className="font-semibold text-foreground">{bucket.label}</p>
-                          <p className="text-emerald-600 dark:text-emerald-400 tabular-nums">
+                          <p className="text-primary-ink tabular-nums">
                             {isUk ? 'Дохід:' : 'Income:'} +{formatMoney(bucket.incomeUah, 'UAH', language)}
                           </p>
                           <p className="text-muted-foreground tabular-nums">
@@ -824,7 +867,7 @@ export function Finance() {
                             className={`font-semibold tabular-nums ${
                               bucket.netUah >= 0
                                 ? 'text-primary-ink'
-                                : 'text-red-600 dark:text-red-400'
+                                : 'text-destructive'
                             }`}
                           >
                             {isUk ? 'Чистий:' : 'Net:'} {bucket.netUah >= 0 ? '+' : ''}
@@ -867,7 +910,7 @@ export function Finance() {
                         className={`w-full px-3.5 py-2.5 text-left transition-colors flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 ${
                           isSelected
                             ? 'bg-accent/80'
-                            : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                            : 'hover:bg-muted/50'
                         }`}
                       >
                         <div className="min-w-0">
@@ -887,17 +930,17 @@ export function Finance() {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums shrink-0">
-                          <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                          <span className="text-primary-ink font-medium">
                             +{formatMoney(bucket.incomeUah, 'UAH', language)}
                           </span>
-                          <span className="text-slate-600 dark:text-slate-300 font-medium">
+                          <span className="text-muted-foreground font-medium">
                             −{formatMoney(bucket.expenseUah, 'UAH', language)}
                           </span>
                           <span
                             className={`font-semibold sm:min-w-[78px] sm:text-right ${
                               bucket.netUah >= 0
                                 ? 'text-primary-ink'
-                                : 'text-red-600 dark:text-red-400'
+                                : 'text-destructive'
                             }`}
                           >
                             {bucket.netUah >= 0 ? '+' : ''}
@@ -911,7 +954,7 @@ export function Finance() {
               </div>
 
               {activePeriodBucket && (
-                <div className="min-w-0 lg:col-span-5 rounded-xl border border-border bg-slate-50/70 dark:bg-slate-950/40 p-3.5 space-y-3">
+                <div className="min-w-0 lg:col-span-5 rounded-xl border border-border bg-muted/40 p-3.5 space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <p className="text-xs font-semibold text-foreground">
@@ -923,7 +966,7 @@ export function Finance() {
                           className={
                             activePeriodBucket.netUah >= 0
                               ? 'text-primary-ink font-semibold'
-                              : 'text-red-600 dark:text-red-400 font-semibold'
+                              : 'text-destructive font-semibold'
                           }
                         >
                           {activePeriodBucket.netUah >= 0 ? '+' : ''}
@@ -940,8 +983,8 @@ export function Finance() {
                       }
                       className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
                         txPeriodFilterKey === activePeriodBucket.key
-                          ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                          : 'border border-border bg-card text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                          ? 'bg-primary text-primary-foreground'
+                          : 'border border-border bg-card text-foreground hover:bg-muted/70'
                       }`}
                     >
                       {txPeriodFilterKey === activePeriodBucket.key
@@ -956,7 +999,7 @@ export function Finance() {
 
                   {activePeriodBucket.topExpenses.length > 0 && (
                     <div className="space-y-1.5">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                         {isUk ? 'Основні витрати' : 'Top expenses'}
                       </p>
                       <div className="space-y-1">
@@ -968,16 +1011,16 @@ export function Finance() {
                           return (
                             <div key={cat.category} className="space-y-0.5 text-xs">
                               <div className="flex items-center justify-between gap-2">
-                                <span className="truncate text-slate-700 dark:text-slate-200">
+                                <span className="truncate text-foreground">
                                   {translateBuiltInCategory(cat.category, t)}
                                 </span>
-                                <span className="tabular-nums text-slate-600 dark:text-slate-300 shrink-0">
+                                <span className="tabular-nums text-muted-foreground shrink-0">
                                   {formatMoney(cat.totalUah, 'UAH', language)} ({share}%)
                                 </span>
                               </div>
-                              <div className="h-1 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                              <div className="h-1 rounded-full bg-muted overflow-hidden">
                                 <div
-                                  className="h-full rounded-full bg-slate-500 dark:bg-slate-400"
+                                  className="h-full rounded-full bg-primary/70"
                                   style={{ width: `${Math.min(100, share)}%` }}
                                 />
                               </div>
@@ -989,17 +1032,17 @@ export function Finance() {
                   )}
 
                   {activePeriodBucket.topIncome.length > 0 && (
-                    <div className="space-y-1.5 pt-1 border-t border-slate-200/80 dark:border-slate-800">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    <div className="space-y-1.5 pt-1 border-t border-border">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                         {isUk ? 'Джерела доходу' : 'Income sources'}
                       </p>
                       <div className="space-y-1">
                         {activePeriodBucket.topIncome.map(cat => (
                           <div key={cat.category} className="flex items-center justify-between gap-2 text-xs">
-                            <span className="truncate text-slate-700 dark:text-slate-200">
+                            <span className="truncate text-foreground">
                               {translateBuiltInCategory(cat.category, t)}
                             </span>
-                            <span className="tabular-nums font-medium text-emerald-600 dark:text-emerald-400 shrink-0">
+                            <span className="tabular-nums font-medium text-primary-ink shrink-0">
                               +{formatMoney(cat.totalUah, 'UAH', language)}
                             </span>
                           </div>
@@ -1012,6 +1055,7 @@ export function Finance() {
             </div>
           </div>
         )}
+        </div>
       </section>
 
       {/* Accounts Row */}
@@ -1035,7 +1079,7 @@ export function Finance() {
                   });
                   setAccTransferOpen(true);
                 }}
-                className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-primary-ink"
+                className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-primary-ink"
               >
                 <ArrowLeftRight className="h-3.5 w-3.5" />
                 <span>{isUk ? 'Переказ' : 'Transfer'}</span>
@@ -1063,23 +1107,23 @@ export function Finance() {
         </div>
 
         {scopedAccounts.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-border bg-card p-5 text-sm text-muted-foreground">
+          <div className="rounded-2xl border border-dashed border-border bg-card p-5 text-sm text-muted-foreground shadow-xs">
             {isUk ? 'Поки немає рахунків у цьому контурі.' : 'No accounts in this view yet.'}
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
             {scopedAccounts.map(acc => {
               const bal = getAccountBalance(acc.id);
               return (
                 <div
                   key={acc.id}
-                  className="rounded-xl border border-border bg-card p-4 flex items-center justify-between gap-3"
+                  className="rounded-2xl border border-border bg-card p-4 shadow-xs flex items-center justify-between gap-3"
                 >
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-foreground truncate">
+                    <p className="text-xs font-medium text-muted-foreground truncate">
                       {acc.icon || '💳'} {acc.name}
                     </p>
-                    <p className="text-lg font-semibold text-foreground tabular-nums mt-0.5">
+                    <p className="text-lg font-bold font-mono tabular-nums text-foreground mt-1">
                       {formatMoney(bal, acc.currency, language)}
                     </p>
                   </div>
@@ -1097,7 +1141,7 @@ export function Finance() {
                         });
                         setAccountModalOpen(true);
                       }}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                      className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground"
                     >
                       <Pencil className="h-3.5 w-3.5" />
                     </button>
@@ -1107,7 +1151,7 @@ export function Finance() {
                         removeFinanceAccount(acc.id);
                         toast.success(isUk ? 'Рахунок видалено' : 'Account removed');
                       }}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-500"
+                      className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -1122,12 +1166,15 @@ export function Finance() {
       {/* Main 2-column grid: Transactions (left) + Budget Limits & Reserves (right) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Transactions List */}
-        <section className="min-w-0 lg:col-span-7 rounded-xl border border-border bg-card p-4 sm:p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <section className="min-w-0 lg:col-span-7 rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4 border-b border-border">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm font-semibold text-foreground">
-                {isUk ? `Операції (${filteredTx.length})` : `Transactions (${filteredTx.length})`}
+              <h2 className="text-sm sm:text-base font-semibold text-foreground">
+                {isUk ? 'Операції' : 'Transactions'}
               </h2>
+              <span className="text-xs font-mono tabular-nums text-muted-foreground">
+                {filteredTx.length}
+              </span>
               {txPeriodFilterKey && (
                 <button
                   type="button"
@@ -1139,16 +1186,16 @@ export function Finance() {
                 </button>
               )}
             </div>
-            <div className="inline-flex rounded-lg border border-border p-0.5 text-xs">
+            <div className="inline-flex rounded-xl border border-border bg-muted/50 p-0.5 text-xs">
               {(['all', 'expense', 'income'] as const).map(tp => (
                 <button
                   key={tp}
                   type="button"
                   onClick={() => setTxTypeFilter(tp)}
-                  className={`px-2.5 py-1 rounded-md font-medium ${
+                  className={`px-2.5 py-1 rounded-lg font-medium transition-colors ${
                     txTypeFilter === tp
-                      ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                      : 'text-muted-foreground'
+                      ? 'bg-card text-foreground shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   {tp === 'all' ? (isUk ? 'Всі' : 'All') : tp === 'expense' ? (isUk ? 'Витрати' : 'Expenses') : (isUk ? 'Дохід' : 'Income')}
@@ -1157,22 +1204,23 @@ export function Finance() {
             </div>
           </div>
 
+          <div className="p-4 sm:p-5 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div className="relative">
-              <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={txSearch}
                 onChange={e => setTxSearch(e.target.value)}
                 placeholder={isUk ? 'Пошук...' : 'Search...'}
-                className="w-full rounded-lg border border-border bg-slate-50 dark:bg-slate-800 pl-8 pr-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-100"
+                className="w-full rounded-lg border border-border bg-muted/60 pl-8 pr-2.5 py-1.5 text-xs text-foreground"
               />
             </div>
 
             <select
               value={txCatFilter}
               onChange={e => setTxCatFilter(e.target.value)}
-              className="rounded-lg border border-border bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200"
+              className="rounded-lg border border-border bg-muted/60 px-2.5 py-1.5 text-xs text-foreground"
             >
               <option value="all">{isUk ? 'Всі категорії' : 'All categories'}</option>
               {scopedCategories.map(c => (
@@ -1185,7 +1233,7 @@ export function Finance() {
             <select
               value={txAccountFilter}
               onChange={e => setTxAccountFilter(e.target.value)}
-              className="rounded-lg border border-border bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200"
+              className="rounded-lg border border-border bg-muted/60 px-2.5 py-1.5 text-xs text-foreground"
             >
               <option value="all">{isUk ? 'Всі рахунки' : 'All accounts'}</option>
               {scopedAccounts.map(a => (
@@ -1211,8 +1259,8 @@ export function Finance() {
                       <div
                         className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 ${
                           isInc
-                            ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400'
-                            : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                            ? 'bg-accent text-primary-ink'
+                            : 'bg-muted text-muted-foreground'
                         }`}
                       >
                         {isInc ? <ArrowDownRight className="h-4 w-4" /> : <ArrowUpRight className="h-4 w-4" />}
@@ -1221,7 +1269,7 @@ export function Finance() {
                         <p className="text-sm font-medium text-foreground truncate">
                           {tx.title}
                         </p>
-                        <p className="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums truncate">
+                        <p className="text-[11px] text-muted-foreground tabular-nums truncate">
                           {translateBuiltInCategory(tx.category, t)}
                           {acc ? ` · ${acc.name}` : ''}
                           {tx.date ? ` · ${tx.date}` : ''}
@@ -1232,7 +1280,7 @@ export function Finance() {
                     <div className="flex items-center gap-2 shrink-0">
                       <span
                         className={`text-sm font-semibold tabular-nums ${
-                          isInc ? 'text-emerald-600 dark:text-emerald-400' : 'text-foreground'
+                          isInc ? 'text-primary-ink' : 'text-foreground'
                         }`}
                       >
                         {isInc ? '+' : '−'}
@@ -1242,7 +1290,7 @@ export function Finance() {
                         type="button"
                         onClick={() => openEditTx(tx)}
                         aria-label={isUk ? 'Редагувати операцію' : 'Edit transaction'}
-                        className="p-1.5 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+                        className="p-1.5 rounded-md text-muted-foreground hover:text-foreground opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
@@ -1253,7 +1301,7 @@ export function Finance() {
                           toast.success(isUk ? 'Видалено' : 'Deleted');
                         }}
                         aria-label={isUk ? 'Видалити операцію' : 'Delete transaction'}
-                        className="p-1.5 rounded-md text-slate-400 hover:text-red-500 opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+                        className="p-1.5 rounded-md text-muted-foreground hover:text-destructive opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -1268,21 +1316,22 @@ export function Finance() {
             <button
               type="button"
               onClick={() => setShowAllTx(p => !p)}
-              className="w-full rounded-lg border border-border py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="w-full rounded-xl border border-border py-2 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60"
             >
               {showAllTx
                 ? isUk ? 'Згорнути' : 'Show less'
                 : isUk ? `Показати всі (${filteredTx.length})` : `Show all (${filteredTx.length})`}
             </button>
           )}
+          </div>
         </section>
 
         {/* Right Column: Budget Limits + Savings Goals */}
         <div className="min-w-0 lg:col-span-5 space-y-5">
           {/* Category Budgets */}
-          <section className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-foreground">
+          <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-border">
+              <h2 className="text-sm sm:text-base font-semibold text-foreground">
                 {isUk ? 'Місячні ліміти категорій' : 'Monthly budget limits'}
               </h2>
               <button
@@ -1299,7 +1348,7 @@ export function Finance() {
               </button>
             </div>
 
-            <div className="space-y-3">
+            <div className="p-4 sm:p-5 space-y-3">
               {scopedCategories
                 .filter(c => (c.type || 'expense') === 'expense')
                 .map(cat => {
@@ -1309,11 +1358,11 @@ export function Finance() {
                   return (
                     <div key={cat.id} className="space-y-1">
                       <div className="flex items-center justify-between text-xs gap-2">
-                        <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                        <span className="font-medium text-foreground truncate">
                           {cat.emoji} {translateBuiltInCategory(cat.name, t)}
                         </span>
                         <div className="flex items-center gap-2 shrink-0 tabular-nums">
-                          <span className={exceeded ? 'text-red-600 dark:text-red-400 font-semibold' : 'text-muted-foreground'}>
+                          <span className={exceeded ? 'text-destructive font-semibold' : 'text-muted-foreground'}>
                             {formatMoney(spent, 'UAH', language)}
                             {cat.limit > 0 ? ` / ${formatMoney(cat.limit, 'UAH', language)}` : ''}
                           </span>
@@ -1329,7 +1378,7 @@ export function Finance() {
                               });
                               setCatModalOpen(true);
                             }}
-                            className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                            className="text-muted-foreground hover:text-foreground"
                           >
                             <Pencil className="h-3 w-3" />
                           </button>
@@ -1339,7 +1388,7 @@ export function Finance() {
                         <div className="h-1.5 rounded-full bg-muted overflow-hidden">
                           <div
                             className={`h-full rounded-full transition-all ${
-                              exceeded ? 'bg-red-600' : 'bg-primary'
+                              exceeded ? 'bg-destructive' : 'bg-primary'
                             }`}
                             style={{ width: `${pct}%` }}
                           />
@@ -1352,9 +1401,9 @@ export function Finance() {
           </section>
 
           {/* Savings Goals / Cushion */}
-          <section className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+          <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-border">
+              <h2 className="text-sm sm:text-base font-semibold text-foreground flex items-center gap-2">
                 <PiggyBank className="h-4 w-4 text-primary-ink" />
                 <span>{isUk ? 'Резерви та скарбнички' : 'Reserves & savings goals'}</span>
               </h2>
@@ -1371,6 +1420,7 @@ export function Finance() {
                 <span>{isUk ? 'Створити' : 'Add'}</span>
               </button>
             </div>
+            <div className="p-4 sm:p-5">
 
             {scopedSavingsGoals.length === 0 ? (
               <p className="text-xs text-muted-foreground">
@@ -1397,7 +1447,7 @@ export function Finance() {
                       </div>
 
                       <div className="h-1.5 rounded-full bg-muted overflow-hidden">
-                        <div className="h-full rounded-full bg-emerald-600 transition-all" style={{ width: `${pct}%` }} />
+                        <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${pct}%` }} />
                       </div>
 
                       <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
@@ -1419,7 +1469,7 @@ export function Finance() {
                           <button
                             type="button"
                             onClick={() => removeSavingsGoal(sg.id)}
-                            className="text-slate-400 hover:text-red-500"
+                            className="text-muted-foreground hover:text-destructive"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -1430,6 +1480,7 @@ export function Finance() {
                 })}
               </div>
             )}
+            </div>
           </section>
         </div>
       </div>
@@ -1454,7 +1505,7 @@ export function Finance() {
                 className={`rounded-xl py-2 font-medium border ${
                   txForm.type === tp
                     ? 'border-primary bg-primary text-primary-foreground'
-                    : 'border-border text-slate-600 dark:text-slate-300'
+                    : 'border-border text-muted-foreground hover:text-foreground'
                 }`}
               >
                 {tp === 'expense' ? (isUk ? 'Витрата' : 'Expense') : (isUk ? 'Дохід' : 'Income')}
@@ -1555,7 +1606,7 @@ export function Finance() {
             <button
               type="button"
               onClick={() => setTxModalOpen(false)}
-              className="rounded-xl border border-border px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
+              className="rounded-xl border border-border px-4 py-2 text-sm text-foreground hover:bg-muted/60"
             >
               {t('common.cancel')}
             </button>
@@ -1618,7 +1669,7 @@ export function Finance() {
             <button
               type="button"
               onClick={() => setAccountModalOpen(false)}
-              className="rounded-xl border border-border px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
+              className="rounded-xl border border-border px-4 py-2 text-sm text-foreground hover:bg-muted/60"
             >
               {t('common.cancel')}
             </button>
@@ -1688,7 +1739,7 @@ export function Finance() {
             <button
               type="button"
               onClick={() => setAccTransferOpen(false)}
-              className="rounded-xl border border-border px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
+              className="rounded-xl border border-border px-4 py-2 text-sm text-foreground hover:bg-muted/60"
             >
               {t('common.cancel')}
             </button>
@@ -1740,7 +1791,7 @@ export function Finance() {
                   removeBudgetCategory(editingCat.id);
                   setCatModalOpen(false);
                 }}
-                className="text-xs font-medium text-red-600 hover:underline"
+                className="text-xs font-medium text-destructive hover:underline"
               >
                 {t('common.delete')}
               </button>
@@ -1749,7 +1800,7 @@ export function Finance() {
               <button
                 type="button"
                 onClick={() => setCatModalOpen(false)}
-                className="rounded-xl border border-border px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
+                className="rounded-xl border border-border px-4 py-2 text-sm text-foreground hover:bg-muted/60"
               >
                 {t('common.cancel')}
               </button>
@@ -1808,7 +1859,7 @@ export function Finance() {
             <button
               type="button"
               onClick={() => setSavingsModalOpen(false)}
-              className="rounded-xl border border-border px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
+              className="rounded-xl border border-border px-4 py-2 text-sm text-foreground hover:bg-muted/60"
             >
               {t('common.cancel')}
             </button>
@@ -1837,7 +1888,7 @@ export function Finance() {
               className={`rounded-xl py-2 font-medium border ${
                 fundDirection === 'in'
                   ? 'border-primary bg-primary text-primary-foreground'
-                  : 'border-border text-slate-600 dark:text-slate-300'
+                  : 'border-border text-muted-foreground hover:text-foreground'
               }`}
             >
               {isUk ? 'Поповнити' : 'Deposit'}
@@ -1848,7 +1899,7 @@ export function Finance() {
               className={`rounded-xl py-2 font-medium border ${
                 fundDirection === 'out'
                   ? 'border-primary bg-primary text-primary-foreground'
-                  : 'border-border text-slate-600 dark:text-slate-300'
+                  : 'border-border text-muted-foreground hover:text-foreground'
               }`}
             >
               {isUk ? 'Вивести' : 'Withdraw'}
@@ -1865,7 +1916,7 @@ export function Finance() {
             <button
               type="button"
               onClick={() => setFundTarget(null)}
-              className="rounded-xl border border-border px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
+              className="rounded-xl border border-border px-4 py-2 text-sm text-foreground hover:bg-muted/60"
             >
               {t('common.cancel')}
             </button>
@@ -1903,12 +1954,12 @@ export function Finance() {
 
           {aiFinResult && (
             <div className="space-y-4 max-h-[60vh] overflow-y-auto pr-1">
-              <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+              <p className="text-sm text-foreground leading-relaxed">
                 {aiFinResult.summary}
               </p>
 
               {aiFinResult.tips.length > 0 && (
-                <ul className="space-y-1.5 text-xs text-slate-600 dark:text-slate-300">
+                <ul className="space-y-1.5 text-xs text-muted-foreground">
                   {aiFinResult.tips.map((tip, i) => (
                     <li key={i}>• {tip}</li>
                   ))}
@@ -1917,7 +1968,7 @@ export function Finance() {
 
               {aiFinResult.limitSuggestions.length > 0 && (
                 <div className="space-y-2">
-                  <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  <p className="text-xs font-semibold text-foreground">
                     {isUk ? 'Рекомендовані корекції лімітів' : 'Suggested limit adjustments'}
                   </p>
                   {aiFinResult.limitSuggestions.map(sug => (
@@ -1926,11 +1977,11 @@ export function Finance() {
                       className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 rounded-xl border border-border p-3 text-xs"
                     >
                       <div className="min-w-0">
-                        <p className="font-semibold text-slate-800 dark:text-slate-200">
+                        <p className="font-semibold text-foreground">
                           {sug.categoryName}: {formatMoney(sug.currentLimit, 'UAH', language)} →{' '}
                           {formatMoney(sug.recommendedLimit, 'UAH', language)}
                         </p>
-                        <p className="text-slate-500 mt-0.5">{sug.reason}</p>
+                        <p className="text-muted-foreground mt-0.5">{sug.reason}</p>
                       </div>
                       <button
                         type="button"

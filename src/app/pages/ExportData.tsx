@@ -1,7 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
-  ChevronLeft,
   Download,
   FileDown,
   FileJson,
@@ -14,6 +13,7 @@ import {
 import { toast } from 'sonner';
 import { AiErrorCallout } from '../components/AiErrorCallout';
 import { Modal } from '../components/Modal';
+import { PageHero } from '../components/PageHero';
 import { useAppContext } from '../context/AppContext';
 import { toDateStr } from '../utils/date';
 import {
@@ -205,43 +205,32 @@ export function ExportData() {
   };
 
   return (
-    <div className="min-h-screen bg-background pb-12">
-      <div className="border-b border-border bg-card px-4 py-4">
-        <div className="mx-auto flex max-w-3xl items-center gap-3">
-          <button
-            type="button"
-            onClick={() => navigate(-1)}
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-border hover:bg-slate-50 dark:hover:bg-slate-800"
-          >
-            <ChevronLeft size={18} className="text-slate-700 dark:text-slate-200" />
-          </button>
+    <div className="p-4 sm:p-6 lg:p-7 space-y-5 max-w-[1440px] mx-auto">
+      <PageHero
+        backButton={{ label: isUk ? 'Назад' : 'Back', onClick: () => navigate(-1) }}
+        icon={<FileText className="h-4.5 w-4.5" />}
+        title={t('export.docxPageTitle')}
+        subtitle={t('export.subtitle')}
+      />
+
+      {/* DOCX Report */}
+      <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+        <div className="flex items-center gap-3 px-5 py-4 border-b border-border">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+            <FileText size={18} />
+          </div>
           <div>
-            <h1 className="text-lg font-semibold text-foreground">
-              {t('export.docxPageTitle')}
-            </h1>
-            <p className="text-xs text-muted-foreground">{t('export.subtitle')}</p>
+            <h2 className="text-sm font-semibold text-foreground">
+              {t('export.docxCardTitle')}
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              {t('export.docxCardDesc')}
+            </p>
           </div>
         </div>
-      </div>
 
-      <div className="mx-auto max-w-3xl space-y-5 p-4 sm:p-6">
-        {/* DOCX Report */}
-        <div className="rounded-xl border border-border bg-card p-5 sm:p-6 space-y-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent text-primary-ink">
-              <FileText size={20} />
-            </div>
-            <div>
-              <h2 className="text-base font-semibold text-foreground">
-                {t('export.docxCardTitle')}
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                {t('export.docxCardDesc')}
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+        <div className="p-5 space-y-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
             {[
               { val: tasks.length, label: t('export.statTasks') },
               { val: notes.length, label: t('nav.notes') },
@@ -252,12 +241,12 @@ export function ExportData() {
             ].map((st, idx) => (
               <div
                 key={idx}
-                className="rounded-xl border border-border bg-slate-50/70 dark:bg-slate-800/40 p-3"
+                className="rounded-2xl border border-border bg-muted/35 p-3.5"
               >
-                <p className="text-base font-semibold text-foreground tabular-nums">
+                <p className="text-xl font-bold text-foreground font-mono tabular-nums">
                   {st.val}
                 </p>
-                <p className="text-[11px] text-muted-foreground">{st.label}</p>
+                <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{st.label}</p>
               </div>
             ))}
           </div>
@@ -267,12 +256,12 @@ export function ExportData() {
             onRetry={() => void handleExportWithAI()}
           />
 
-          <div className="space-y-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <button
               type="button"
               disabled={loadingAiDocx || loadingStatsDocx}
               onClick={() => void handleExportWithAI()}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary hover:bg-primary-hover disabled:opacity-50 py-2.5 text-sm font-medium text-primary-foreground"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary hover:bg-primary-hover disabled:opacity-50 py-2.5 px-4 text-xs sm:text-sm font-semibold text-primary-foreground shadow-xs"
             >
               {loadingAiDocx ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
               <span>{loadingAiDocx ? t('export.btnAiDocxLoading') : t('export.btnAiDocx')}</span>
@@ -282,19 +271,23 @@ export function ExportData() {
               type="button"
               disabled={loadingAiDocx || loadingStatsDocx}
               onClick={() => void handleExportStatsOnly()}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-border bg-card hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 py-2.5 text-xs font-medium text-slate-700 dark:text-slate-200"
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-border bg-card hover:bg-muted/60 disabled:opacity-50 py-2.5 px-4 text-xs font-medium text-foreground"
             >
               {loadingStatsDocx ? <Loader2 size={15} className="animate-spin" /> : <FileDown size={15} />}
               <span>{t('export.btnStatsDocx')}</span>
             </button>
           </div>
         </div>
+      </section>
 
-        {/* Full JSON Backup & Restore */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="rounded-xl border border-border bg-card p-5 flex flex-col justify-between gap-4">
+      {/* Full JSON Backup & Restore */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="rounded-2xl border border-border bg-card p-5 shadow-xs flex flex-col justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+              <FileJson size={18} />
+            </div>
             <div>
-              <FileJson size={20} className="text-emerald-600 mb-2" />
               <h3 className="text-sm font-semibold text-foreground">
                 {t('export.jsonTitle')}
               </h3>
@@ -302,19 +295,23 @@ export function ExportData() {
                 {t('export.jsonDesc')}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={handleDownloadJsonBackup}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 py-2.5 text-xs font-medium text-white"
-            >
-              <Download size={14} />
-              <span>{t('export.jsonBtn')}</span>
-            </button>
           </div>
+          <button
+            type="button"
+            onClick={handleDownloadJsonBackup}
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary hover:bg-primary-hover py-2.5 text-xs font-semibold text-primary-foreground"
+          >
+            <Download size={14} />
+            <span>{t('export.jsonBtn')}</span>
+          </button>
+        </div>
 
-          <div className="rounded-xl border border-border bg-card p-5 flex flex-col justify-between gap-4">
+        <div className="rounded-2xl border border-border bg-card p-5 shadow-xs flex flex-col justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+              <Upload size={18} />
+            </div>
             <div>
-              <Upload size={20} className="text-amber-600 mb-2" />
               <h3 className="text-sm font-semibold text-foreground">
                 {t('export.restoreTitle')}
               </h3>
@@ -322,62 +319,66 @@ export function ExportData() {
                 {t('export.restoreDesc')}
               </p>
             </div>
-            <input
-              ref={jsonInputRef}
-              type="file"
-              accept=".json,application/json"
-              className="hidden"
-              onChange={e => {
-                const file = e.target.files?.[0];
-                if (file) void handleSelectBackupFile(file);
-                e.target.value = '';
-              }}
-            />
-            <button
-              type="button"
-              onClick={() => jsonInputRef.current?.click()}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-border py-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-            >
-              <Upload size={14} />
-              <span>{t('export.restoreBtn')}</span>
-            </button>
           </div>
-        </div>
-
-        {/* Finance CSV */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-5">
-          <div className="flex items-center gap-3">
-            <FileSpreadsheet size={20} className="text-primary-ink shrink-0" />
-            <div>
-              <h3 className="text-sm font-semibold text-foreground">
-                {t('export.csvTitle')}
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                {t('export.csvDesc', { count: personalTransactions.length })}
-              </p>
-            </div>
-          </div>
+          <input
+            ref={jsonInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={e => {
+              const file = e.target.files?.[0];
+              if (file) void handleSelectBackupFile(file);
+              e.target.value = '';
+            }}
+          />
           <button
             type="button"
-            onClick={handleDownloadCsv}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 px-4 py-2 text-xs font-medium"
+            onClick={() => jsonInputRef.current?.click()}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-border py-2.5 text-xs font-medium text-foreground hover:bg-muted/60"
           >
-            <Download size={14} />
-            <span>{t('export.csvBtn')}</span>
+            <Upload size={14} />
+            <span>{t('export.restoreBtn')}</span>
           </button>
         </div>
+      </div>
 
-        {lastAudit && (
-          <div className="rounded-xl border border-border bg-card p-5 space-y-2">
+      {/* Finance CSV */}
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-5 shadow-xs">
+        <div className="flex items-center gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+            <FileSpreadsheet size={18} />
+          </div>
+          <div>
+            <h3 className="text-sm font-semibold text-foreground">
+              {t('export.csvTitle')}
+            </h3>
+            <p className="text-xs text-muted-foreground font-mono tabular-nums">
+              {t('export.csvDesc', { count: personalTransactions.length })}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={handleDownloadCsv}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-accent border border-primary/25 text-accent-foreground hover:bg-accent/80 px-4 py-2 text-xs font-medium"
+        >
+          <Download size={14} />
+          <span>{t('export.csvBtn')}</span>
+        </button>
+      </section>
+
+      {lastAudit && (
+        <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+          <div className="px-5 py-4 border-b border-border">
             <h3 className="text-sm font-semibold text-foreground">
               {isUk ? 'Останній сформований висновок' : t('export.lastAiTitle')}
             </h3>
-            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-              {lastAudit.executiveSummary}
-            </p>
           </div>
-        )}
-      </div>
+          <p className="p-5 text-xs leading-relaxed text-muted-foreground">
+            {lastAudit.executiveSummary}
+          </p>
+        </section>
+      )}
 
       <Modal
         isOpen={Boolean(pendingRestore)}
@@ -385,21 +386,21 @@ export function ExportData() {
         title={t('backup.confirmTitle')}
       >
         <div className="space-y-4">
-          <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+          <p className="text-sm leading-relaxed text-muted-foreground">
             {t('backup.confirmRestore')}
           </p>
           <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setPendingRestore(null)}
-              className="rounded-xl border border-border px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
+              className="rounded-xl border border-border px-4 py-2 text-sm text-foreground hover:bg-muted/60"
             >
               {t('common.cancel')}
             </button>
             <button
               type="button"
               onClick={confirmRestore}
-              className="rounded-xl bg-amber-600 hover:bg-amber-700 px-4 py-2 text-sm font-medium text-white"
+              className="rounded-xl bg-primary hover:bg-primary-hover px-4 py-2 text-sm font-medium text-primary-foreground"
             >
               {t('export.restoreBtn')}
             </button>

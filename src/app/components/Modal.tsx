@@ -58,18 +58,18 @@ export function Modal({ isOpen, onClose, title, children, size = 'md' }: ModalPr
         `}
       >
         <div className="flex justify-between items-center gap-3 mb-4 sm:mb-5 sticky top-0 bg-card z-10 pb-2 -mx-1 px-1">
-          <h3 className="text-lg sm:text-xl font-bold text-gray-900 dark:text-white tracking-tight truncate">{title}</h3>
+          <h3 className="text-lg sm:text-xl font-bold text-card-foreground tracking-tight truncate">{title}</h3>
           <button
             type="button"
             onClick={onClose}
             aria-label={t('modal.closeAria')}
-            className="w-10 h-10 sm:w-9 sm:h-9 shrink-0 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+            className="w-10 h-10 sm:w-9 sm:h-9 shrink-0 rounded-full bg-muted flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors"
           >
             <X size={18} />
           </button>
         </div>
 
-        <div className="text-gray-600 dark:text-gray-300">
+        <div className="text-card-foreground">
           {children}
         </div>
       </div>

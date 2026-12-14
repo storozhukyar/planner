@@ -22,6 +22,7 @@ import { toast } from 'sonner';
 import { AiErrorCallout } from '../components/AiErrorCallout';
 import { EvolutionHint } from '../components/EvolutionHint';
 import { Modal } from '../components/Modal';
+import { PageHero } from '../components/PageHero';
 import {
   formatMoney,
   newId,
@@ -48,6 +49,7 @@ import { isModuleEnabled, type LifeArea } from '../utils/evolution';
 import { getSavingsGoalScope, matchesGoalScope } from '../utils/fop';
 import { getNotesForGoal } from '../utils/notes';
 import { computeGoalProgressPct, normalizeStrategicGoal } from '../utils/signals';
+import { getEffectiveThemeTokens } from '../themes/colorPalettes';
 
 const WEEKDAYS_MON_FIRST: { dayIdx: number; uk: string; en: string }[] = [
   { dayIdx: 1, uk: 'Пн', en: 'Mon' },
@@ -76,6 +78,8 @@ export function Strategy() {
   const {
     userProfile,
     updateUserProfile,
+    uiPreferences,
+    isDarkMode,
     evolution,
     activateEvolutionModule,
     lifeAreas,
@@ -108,6 +112,14 @@ export function Strategy() {
   const navigate = useNavigate();
   const isUk = language === 'uk';
   const todayStr = toDateStr();
+  const themeTokens = useMemo(
+    () =>
+      getEffectiveThemeTokens(uiPreferences.designTheme, isDarkMode, {
+        primaryHex: uiPreferences.customPrimaryHex,
+        chartAccentHex: uiPreferences.customChartHex,
+      }),
+    [uiPreferences.designTheme, uiPreferences.customPrimaryHex, uiPreferences.customChartHex, isDarkMode]
+  );
 
   const goalsEnabled = isModuleEnabled(evolution, 'goals');
   const habitsEnabled = isModuleEnabled(evolution, 'habits');
@@ -221,6 +233,26 @@ export function Strategy() {
       }),
     [personalGoals, selectedAreaId, statusFilter]
   );
+
+  const strategySummary = useMemo(() => {
+    const active = personalGoals.filter(g => (g.status || 'active') === 'active');
+    const avgProgress =
+      active.length > 0
+        ? Math.round(active.reduce((s, g) => s + computeGoalProgressPct(g, tasks), 0) / active.length)
+        : 0;
+    const avgHabitAdh =
+      habits.length > 0
+        ? Math.round(habits.reduce((s, h) => s + getHabitWeeklyAdherence(h, todayStr).adherencePct, 0) / habits.length)
+        : 0;
+    const doneHabitsToday = habits.filter(h => isHabitDoneForDate(h, todayStr)).length;
+    return {
+      activeCount: active.length,
+      completedCount: personalGoals.filter(g => g.status === 'completed').length,
+      avgProgress,
+      avgHabitAdh,
+      doneHabitsToday,
+    };
+  }, [personalGoals, tasks, habits, todayStr]);
 
   const openCreateGoalModal = () => {
     setEditingGoal(null);
@@ -518,7 +550,7 @@ export function Strategy() {
         target: approach.suggestedFinanceGoal.target,
         current: 0,
         icon: approach.suggestedFinanceGoal.icon || '🏦',
-        color: '#2563eb',
+        color: themeTokens.primary,
         kind: approach.suggestedFinanceGoal.kind || 'reserve',
         scope: 'personal',
         strategicGoalId: targetGoalId,
@@ -605,60 +637,59 @@ export function Strategy() {
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6">
+    <div className="p-4 sm:p-6 lg:p-7 space-y-5 max-w-[1440px] mx-auto">
       {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-            {t('nav.goals')}
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {isUk
-              ? 'Сфери життя, 1–3 тижневі цілі та гнучкі звички без перевантаження'
-              : 'Life areas, 1–3 weekly focus goals, and flexible non-punitive habits'}
-          </p>
-        </div>
-
-        {goalsEnabled && (
-          <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
-              onClick={() => openAiAssistant({ tab: 'co-plan', focus: 'goal' })}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-primary/25 bg-accent/80 hover:bg-accent text-accent-foreground px-3.5 py-2 text-sm font-medium whitespace-nowrap transition-colors"
-            >
-              <Sparkles className="h-4 w-4" />
-              <span>{isUk ? 'Діалог з ШІ' : 'Co-plan with AI'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => openAiForGoal(null)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 px-3.5 py-2 text-sm font-medium whitespace-nowrap transition-colors"
-            >
-              <Sparkles className="h-4 w-4 text-primary-ink" />
-              <span>{isUk ? 'Декомпозиція цілі' : 'Break down goal'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={openCreateGoalModal}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground px-3.5 py-2 text-sm font-medium whitespace-nowrap transition-colors"
-            >
-              <Plus className="h-4 w-4" />
-              <span>{isUk ? 'Нова ціль' : 'New goal'}</span>
-            </button>
-          </div>
-        )}
-      </div>
+      <PageHero
+        title={t('nav.goals')}
+        subtitle={
+          isUk
+            ? 'Сфери життя, 1–3 тижневі цілі та гнучкі звички без перевантаження'
+            : 'Life areas, 1–3 weekly focus goals, and flexible non-punitive habits'
+        }
+        actions={
+          goalsEnabled ? (
+            <>
+              <button
+                type="button"
+                onClick={openCreateGoalModal}
+                className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs sm:text-sm font-semibold text-primary-foreground shadow-xs hover:bg-primary-hover transition-colors whitespace-nowrap"
+              >
+                <Plus className="h-4 w-4" />
+                <span>{isUk ? 'Нова ціль' : 'New goal'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openAiAssistant({ tab: 'co-plan', focus: 'goal' })}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card/90 backdrop-blur-xs px-3.5 py-2.5 text-xs font-medium text-foreground hover:bg-muted/70 transition-colors whitespace-nowrap"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-primary-ink" />
+                <span>{isUk ? 'Діалог з ШІ' : 'Co-plan with AI'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openAiForGoal(null)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card/90 backdrop-blur-xs px-3.5 py-2.5 text-xs font-medium text-foreground hover:bg-muted/70 transition-colors whitespace-nowrap"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-primary-ink" />
+                <span>{isUk ? 'Декомпозиція цілі' : 'Break down goal'}</span>
+              </button>
+            </>
+          ) : undefined
+        }
+      />
 
       {/* Stage 2 Early Activation Banner if Goals & Habits are not yet unlocked/enabled */}
       {!goalsEnabled && !habitsEnabled ? (
-        <div className="rounded-xl border border-border bg-card p-6 sm:p-8 space-y-4">
+        <div className="rounded-2xl border border-border bg-card p-6 sm:p-8 space-y-4 shadow-xs">
           <div className="flex items-start gap-3">
-            <Compass className="h-5 w-5 text-primary-ink shrink-0 mt-0.5" />
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+              <Compass className="h-5 w-5" />
+            </div>
             <div className="space-y-2">
               <h2 className="text-lg font-semibold text-foreground">
                 {isUk ? 'Етап «Стратег»: Цілі та Гнучкі звички' : 'Strategist Stage: Goals & Flexible Habits'}
               </h2>
-              <p className="text-sm text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
+              <p className="text-sm text-muted-foreground max-w-2xl leading-relaxed">
                 {isUk
                   ? 'Цей розділ відкривається автоматично після базової організації дня та нотаток (Рівень 2), але ви можете активувати його просто зараз.'
                   : 'This section unlocks naturally at Level 2 after daily planning and notes, or you can activate it early whenever ready.'}
@@ -674,7 +705,7 @@ export function Strategy() {
                 activateEvolutionModule('habits');
                 toast.success(isUk ? 'Модулі «Цілі» та «Звички» активовано' : 'Goals & Habits activated');
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground px-4 py-2 text-sm font-medium transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground px-4 py-2.5 text-xs sm:text-sm font-semibold shadow-xs transition-colors"
             >
               <Target className="h-4 w-4" />
               <span>{isUk ? 'Активувати достроково' : 'Activate early'}</span>
@@ -682,7 +713,7 @@ export function Strategy() {
             <button
               type="button"
               onClick={() => navigate('/evolution')}
-              className="rounded-xl border border-border px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="rounded-xl border border-border px-4 py-2.5 text-xs sm:text-sm font-medium text-foreground hover:bg-muted/60 transition-colors"
             >
               {isUk ? 'Мапа еволюції' : 'Evolution map'}
             </button>
@@ -690,6 +721,101 @@ export function Strategy() {
         </div>
       ) : (
         <>
+          {/* 4 KPI Summary Cards matching Dashboard */}
+          <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-xs flex flex-col justify-between gap-3 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+                  <Target size={18} />
+                </div>
+                <span className="text-xs font-medium text-muted-foreground truncate">
+                  {isUk ? 'Активні цілі' : 'Active goals'}
+                </span>
+              </div>
+              <div>
+                <span className="text-2xl sm:text-[26px] font-bold font-mono tabular-nums text-foreground leading-none">
+                  {strategySummary.activeCount}
+                </span>
+                <p className="mt-1 text-[11px] text-muted-foreground truncate font-mono tabular-nums">
+                  {strategySummary.completedCount} {isUk ? 'завершено' : 'completed'}
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-xs flex flex-col justify-between gap-3 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+                  <Compass size={18} />
+                </div>
+                <span className="text-xs font-medium text-muted-foreground truncate">
+                  {isUk ? 'Фокус тижня' : 'Weekly focus'}
+                </span>
+              </div>
+              <div className="space-y-2">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-2xl sm:text-[26px] font-bold font-mono tabular-nums text-foreground leading-none">
+                    {weeklyFocusGoals.length}/3
+                  </span>
+                  <span className="text-[11px] font-semibold text-primary-ink whitespace-nowrap">
+                    {lifeAreas.length} {isUk ? 'сфер' : 'areas'}
+                  </span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-primary transition-all"
+                    style={{ width: `${Math.min(100, Math.round((weeklyFocusGoals.length / 3) * 100))}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-xs flex flex-col justify-between gap-3 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+                  <CheckCircle2 size={18} />
+                </div>
+                <span className="text-xs font-medium text-muted-foreground truncate">
+                  {isUk ? 'Середній прогрес' : 'Average progress'}
+                </span>
+              </div>
+              <div className="space-y-2">
+                <span className="text-2xl sm:text-[26px] font-bold font-mono tabular-nums text-foreground leading-none block">
+                  {strategySummary.avgProgress}%
+                </span>
+                <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-primary transition-all"
+                    style={{ width: `${Math.max(strategySummary.avgProgress > 0 ? 6 : 0, strategySummary.avgProgress)}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-xs flex flex-col justify-between gap-3 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+                  <Sparkles size={18} />
+                </div>
+                <span className="text-xs font-medium text-muted-foreground truncate">
+                  {isUk ? 'Ритм звичок (7д)' : 'Habit rhythm (7d)'}
+                </span>
+              </div>
+              <div>
+                <div className="flex items-baseline gap-2">
+                  <span className="text-2xl sm:text-[26px] font-bold font-mono tabular-nums text-foreground leading-none">
+                    {strategySummary.avgHabitAdh}%
+                  </span>
+                  <span className="text-[11px] font-semibold font-mono tabular-nums text-primary-ink whitespace-nowrap">
+                    {strategySummary.doneHabitsToday}/{habits.length}
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] text-muted-foreground truncate">
+                  {isUk ? 'сьогодні відмічено' : 'checked today'}
+                </p>
+              </div>
+            </div>
+          </section>
+
           <EvolutionHint
             hintId="hint_strategy_weekly_focus"
             title={isUk ? 'Тримайте 1–3 цілі у фокусі тижня' : 'Keep 1–3 goals in weekly focus'}
@@ -702,11 +828,11 @@ export function Strategy() {
 
           {/* Vision + Life Areas */}
           {goalsEnabled && (
-            <div className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-4">
+            <div className="rounded-2xl border border-border bg-card p-5 space-y-4 shadow-xs">
               {/* Personal Vision */}
               <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 pb-3 border-b border-border">
                 <div className="flex-1 min-w-0">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                     {isUk ? 'Особистий вектор' : 'Personal direction'}
                   </p>
                   {editingVision ? (
@@ -720,7 +846,7 @@ export function Strategy() {
                             ? 'Куди ви рухаєтесь у найближчі 6–12 місяців...'
                             : 'Where you want to be in 6–12 months...'
                         }
-                        className="flex-1 rounded-lg border border-border bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring/30"
+                        className="flex-1 rounded-lg border border-border bg-muted/60 px-3 py-1.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring/30"
                       />
                       <div className="flex gap-1.5">
                         <button
@@ -737,14 +863,14 @@ export function Strategy() {
                         <button
                           type="button"
                           onClick={() => setEditingVision(false)}
-                          className="rounded-lg border border-border px-3 py-1.5 text-xs text-slate-600 dark:text-slate-300"
+                          className="rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground"
                         >
                           {t('common.cancel')}
                         </button>
                       </div>
                     </div>
                   ) : (
-                    <p className="mt-1 text-sm text-slate-700 dark:text-slate-200">
+                    <p className="mt-1 text-sm text-foreground">
                       {userProfile.vision
                         ? userProfile.vision
                         : isUk
@@ -772,7 +898,7 @@ export function Strategy() {
               {/* Life Areas Filter Row */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                     {isUk ? 'Сфери життя' : 'Life areas'}
                   </p>
                   <button
@@ -791,8 +917,8 @@ export function Strategy() {
                     onClick={() => setSelectedAreaId('all')}
                     className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
                       selectedAreaId === 'all'
-                        ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        ? 'bg-primary text-primary-foreground'
+                        : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'
                     }`}
                   >
                     {isUk ? 'Усі' : 'All'} ({personalGoals.length})
@@ -810,7 +936,7 @@ export function Strategy() {
                         className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
                           active
                             ? 'bg-primary text-primary-foreground'
-                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'
                         }`}
                       >
                         {area.name}
@@ -825,7 +951,7 @@ export function Strategy() {
 
           {/* GOALS SECTION */}
           {!goalsEnabled ? (
-            <div className="rounded-xl border border-border bg-card p-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="rounded-2xl border border-border bg-card p-5 shadow-xs flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-sm font-semibold text-foreground">
                   {isUk ? 'Модуль «Цілі» вимкнений' : 'Goals module is turned off'}
@@ -849,7 +975,7 @@ export function Strategy() {
               {/* Weekly Focus Section (1-3 Active Goals) */}
               <section className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                  <h2 className="text-sm sm:text-base font-semibold text-foreground flex items-center gap-2">
                     <Target className="h-4 w-4 text-primary-ink" />
                     <span>
                       {isUk
@@ -860,20 +986,20 @@ export function Strategy() {
                 </div>
 
                 {weeklyFocusGoals.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-border bg-card px-4 py-5 text-sm text-muted-foreground">
+                  <div className="rounded-2xl border border-dashed border-border bg-card px-5 py-6 text-sm text-muted-foreground shadow-xs">
                     {isUk
                       ? 'Позначте 1–3 активні цілі кнопкою «У фокусі тижня», щоб бачити їх пріоритетно.'
                       : 'Pin 1–3 active goals for weekly focus so you stay clear on priorities.'}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
                     {weeklyFocusGoals.map(goal => {
                       const pct = computeGoalProgressPct(goal, tasks);
                       const areaName = areaMap.get(goal.lifeAreaId || '')?.name;
                       return (
                         <div
                           key={`wf-${goal.id}`}
-                          className="rounded-xl border border-primary/25 bg-card p-4 space-y-2.5"
+                          className="rounded-2xl border border-primary/25 bg-card p-4 sm:p-5 space-y-2.5 shadow-xs"
                         >
                           <div className="flex items-start justify-between gap-2">
                             <button
@@ -896,15 +1022,15 @@ export function Strategy() {
                           </div>
 
                           {goal.nextAction && (
-                            <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
-                              <span className="font-medium text-slate-800 dark:text-slate-200">
+                            <p className="text-xs text-muted-foreground line-clamp-2">
+                              <span className="font-medium text-foreground">
                                 {isUk ? 'Наступний крок: ' : 'Next: '}
                               </span>
                               {goal.nextAction}
                             </p>
                           )}
 
-                          <p className="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums">
+                          <p className="text-[11px] text-muted-foreground tabular-nums">
                             {areaName || (isUk ? 'Загальне' : 'General')}
                             {goal.deadline ? ` · ${goal.deadline}` : ''}
                           </p>
@@ -918,19 +1044,19 @@ export function Strategy() {
               {/* All Goals List */}
               <section className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-sm font-semibold text-foreground">
+                  <h2 className="text-sm sm:text-base font-semibold text-foreground">
                     {isUk ? 'Усі цілі' : 'All goals'}
                   </h2>
-                  <div className="inline-flex rounded-lg border border-border bg-card p-0.5 text-xs">
+                  <div className="inline-flex rounded-xl border border-border bg-muted/50 p-0.5 text-xs">
                     {(['active', 'paused', 'completed', 'all'] as const).map(st => (
                       <button
                         key={st}
                         type="button"
                         onClick={() => setStatusFilter(st)}
-                        className={`px-2.5 py-1 rounded-md font-medium whitespace-nowrap ${
+                        className={`px-2.5 py-1 rounded-lg font-medium whitespace-nowrap transition-colors ${
                           statusFilter === st
-                            ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                            : 'text-muted-foreground hover:text-slate-800 dark:hover:text-slate-200'
+                            ? 'bg-card text-foreground shadow-xs'
+                            : 'text-muted-foreground hover:text-foreground'
                         }`}
                       >
                         {st === 'active'
@@ -946,9 +1072,9 @@ export function Strategy() {
                 </div>
 
                 {filteredGoals.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-border bg-card px-6 py-12 text-center space-y-3">
-                    <Target className="h-8 w-8 text-slate-300 dark:text-slate-600 mx-auto" />
-                    <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                  <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-12 text-center space-y-3 shadow-xs">
+                    <Target className="h-8 w-8 text-muted-foreground/50 mx-auto" />
+                    <p className="text-sm font-medium text-foreground">
                       {isUk ? 'У цьому фільтрі цілей поки немає' : 'No goals in this view yet'}
                     </p>
                     <button
@@ -979,7 +1105,7 @@ export function Strategy() {
                       return (
                         <div
                           key={goal.id}
-                          className="rounded-xl border border-border bg-card overflow-hidden"
+                          className="rounded-2xl border border-border bg-card overflow-hidden shadow-xs"
                         >
                           {/* Goal Header Row */}
                           <div className="p-4 sm:p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1015,7 +1141,7 @@ export function Strategy() {
                                 className={`rounded-lg px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
                                   goal.isWeeklyActive
                                     ? 'bg-accent text-accent-foreground'
-                                    : 'border border-border text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                                    : 'border border-border text-muted-foreground hover:bg-muted/60 hover:text-foreground'
                                 }`}
                               >
                                 {goal.isWeeklyActive
@@ -1026,7 +1152,7 @@ export function Strategy() {
                                 type="button"
                                 onClick={() => openAiForGoal(goal)}
                                 title={isUk ? 'Декомпозувати з ШІ' : 'Plan with AI'}
-                                className="rounded-lg p-2 text-slate-500 hover:text-primary-ink hover:bg-slate-50 dark:hover:bg-slate-800"
+                                className="rounded-lg p-2 text-muted-foreground hover:text-primary-ink hover:bg-muted/60"
                               >
                                 <Sparkles className="h-4 w-4" />
                               </button>
@@ -1034,7 +1160,7 @@ export function Strategy() {
                                 type="button"
                                 onClick={() => openEditGoalModal(goal)}
                                 title={isUk ? 'Редагувати' : 'Edit'}
-                                className="rounded-lg p-2 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                                className="rounded-lg p-2 text-muted-foreground hover:text-foreground hover:bg-muted/60"
                               >
                                 <Pencil className="h-4 w-4" />
                               </button>
@@ -1042,14 +1168,14 @@ export function Strategy() {
                                 type="button"
                                 onClick={() => setDeleteGoalTarget(goal)}
                                 title={isUk ? 'Видалити' : 'Delete'}
-                                className="rounded-lg p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                                className="rounded-lg p-2 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                               >
                                 <Trash2 className="h-4 w-4" />
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setExpandedGoalId(isExpanded ? null : goal.id)}
-                                className="rounded-lg p-2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                                className="rounded-lg p-2 text-muted-foreground hover:text-foreground"
                               >
                                 {isExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
                               </button>
@@ -1058,19 +1184,19 @@ export function Strategy() {
 
                           {/* Expanded Workspace */}
                           {isExpanded && (
-                            <div className="border-t border-border p-4 sm:p-5 space-y-5 bg-slate-50/40 dark:bg-slate-950/20">
+                            <div className="border-t border-border p-4 sm:p-5 space-y-5 bg-muted/35">
                               {/* Desired result & Next action */}
                               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <div>
-                                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1">
                                     {isUk ? 'Бажаний результат' : 'Desired result'}
                                   </p>
-                                  <p className="text-sm text-slate-700 dark:text-slate-300">
+                                  <p className="text-sm text-foreground">
                                     {goal.desiredResult || (isUk ? 'Не вказано' : 'Not specified')}
                                   </p>
                                 </div>
                                 <div>
-                                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1">
                                     {isUk ? 'Наступна конкретна дія' : 'Next Action'}
                                   </p>
                                   <input
@@ -1080,7 +1206,7 @@ export function Strategy() {
                                       updateStrategicGoal({ ...goal, nextAction: e.target.value })
                                     }
                                     placeholder={isUk ? 'Що зробите першим кроком...' : 'What is the very next step...'}
-                                    className="w-full rounded-lg border border-border bg-card px-3 py-1.5 text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-ring"
+                                    className="w-full rounded-lg border border-border bg-card px-3 py-1.5 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
                                   />
                                 </div>
                               </div>
@@ -1096,7 +1222,7 @@ export function Strategy() {
                                     {goal.steps.map(step => (
                                       <div
                                         key={step.id}
-                                        className="flex items-start justify-between gap-2 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-card px-3 py-2"
+                                        className="flex items-start justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2"
                                       >
                                         <button
                                           type="button"
@@ -1106,20 +1232,20 @@ export function Strategy() {
                                           {step.done ? (
                                             <CheckCircle2 className="h-4 w-4 text-primary-ink shrink-0 mt-0.5" />
                                           ) : (
-                                            <Circle className="h-4 w-4 text-slate-400 shrink-0 mt-0.5" />
+                                            <Circle className="h-4 w-4 text-muted-foreground/60 shrink-0 mt-0.5" />
                                           )}
                                           <div className="min-w-0">
                                             <p
                                               className={`text-sm ${
                                                 step.done
-                                                  ? 'line-through text-slate-400'
-                                                  : 'text-slate-800 dark:text-slate-200'
+                                                  ? 'line-through text-muted-foreground'
+                                                  : 'text-foreground'
                                               }`}
                                             >
                                               {step.title}
                                             </p>
                                             {(step.deadline || step.comment) && (
-                                              <p className="text-[11px] text-slate-400 truncate">
+                                              <p className="text-[11px] text-muted-foreground truncate">
                                                 {step.deadline || ''}
                                                 {step.deadline && step.comment ? ' · ' : ''}
                                                 {step.comment || ''}
@@ -1132,14 +1258,14 @@ export function Strategy() {
                                           <button
                                             type="button"
                                             onClick={() => setEditingStep({ goalId: goal.id, step })}
-                                            className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                                            className="p-1 text-muted-foreground hover:text-foreground"
                                           >
                                             <Pencil className="h-3.5 w-3.5" />
                                           </button>
                                           <button
                                             type="button"
                                             onClick={() => removeGoalStep(goal, step.id)}
-                                            className="p-1 text-slate-400 hover:text-red-500"
+                                            className="p-1 text-muted-foreground hover:text-destructive"
                                           >
                                             <X className="h-3.5 w-3.5" />
                                           </button>
@@ -1162,12 +1288,12 @@ export function Strategy() {
                                         }
                                       }}
                                       placeholder={isUk ? 'Додати крок...' : 'Add step...'}
-                                      className="flex-1 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-ring"
+                                      className="flex-1 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
                                     />
                                     <button
                                       type="button"
                                       onClick={() => addInlineStep(goal)}
-                                      className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                                      className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted/60"
                                     >
                                       {isUk ? 'Додати' : 'Add'}
                                     </button>
@@ -1183,7 +1309,7 @@ export function Strategy() {
                                     {goalTasks.map(tk => (
                                       <div
                                         key={tk.id}
-                                        className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-card px-3 py-2"
+                                        className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2"
                                       >
                                         <button
                                           type="button"
@@ -1191,22 +1317,22 @@ export function Strategy() {
                                           className="flex items-center gap-2 text-left flex-1 min-w-0"
                                         >
                                           {tk.completed ? (
-                                            <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                                            <CheckCircle2 className="h-4 w-4 text-primary-ink shrink-0" />
                                           ) : (
-                                            <Circle className="h-4 w-4 text-slate-400 shrink-0" />
+                                            <Circle className="h-4 w-4 text-muted-foreground/60 shrink-0" />
                                           )}
                                           <span
                                             className={`text-sm truncate ${
                                               tk.completed
-                                                ? 'line-through text-slate-400'
-                                                : 'text-slate-800 dark:text-slate-200'
+                                                ? 'line-through text-muted-foreground'
+                                                : 'text-foreground'
                                             }`}
                                           >
                                             {tk.title}
                                           </span>
                                         </button>
 
-                                        <div className="flex items-center gap-2 shrink-0 text-[11px] text-slate-400 tabular-nums">
+                                        <div className="flex items-center gap-2 shrink-0 text-[11px] text-muted-foreground tabular-nums">
                                           {tk.date ? (
                                             <span>{tk.date}</span>
                                           ) : !tk.completed ? (
@@ -1241,12 +1367,12 @@ export function Strategy() {
                                         }
                                       }}
                                       placeholder={isUk ? 'Нова задача у беклог цілі...' : 'Add task to goal backlog...'}
-                                      className="flex-1 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-ring"
+                                      className="flex-1 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
                                     />
                                     <button
                                       type="button"
                                       onClick={() => addGoalBacklogTask(goal)}
-                                      className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                                      className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted/60"
                                     >
                                       {isUk ? 'Додати' : 'Add'}
                                     </button>
@@ -1255,7 +1381,7 @@ export function Strategy() {
                               </div>
 
                               {/* Linked Knowledge Notes & Optional Savings */}
-                              <div className="space-y-2.5 pt-2 border-t border-slate-200/70 dark:border-slate-800">
+                              <div className="space-y-2.5 pt-2 border-t border-border">
                                 <div className="flex flex-wrap items-center justify-between gap-3">
                                   <div className="flex flex-wrap items-center gap-2.5 text-xs">
                                     <span className="font-semibold text-muted-foreground flex items-center gap-1">
@@ -1282,7 +1408,7 @@ export function Strategy() {
                                               },
                                             })
                                           }
-                                          className="text-slate-400 hover:text-red-500"
+                                          className="text-muted-foreground hover:text-destructive"
                                           title={isUk ? 'Відв’язати' : 'Unlink'}
                                         >
                                           <X className="h-3 w-3" />
@@ -1292,7 +1418,7 @@ export function Strategy() {
                                     <button
                                       type="button"
                                       onClick={() => createLinkedNoteForGoal(goal)}
-                                      className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300 hover:text-primary-ink "
+                                      className="inline-flex items-center gap-1 text-muted-foreground hover:text-primary-ink"
                                     >
                                       <Plus className="h-3 w-3" />
                                       <span>{isUk ? 'Нова нотатка' : 'New note'}</span>
@@ -1347,9 +1473,9 @@ export function Strategy() {
                                   <button
                                     type="button"
                                     onClick={() => navigate('/finance')}
-                                    className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 hover:text-primary-ink tabular-nums"
+                                    className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-primary-ink tabular-nums"
                                   >
-                                    <Landmark className="h-3.5 w-3.5 text-emerald-600" />
+                                    <Landmark className="h-3.5 w-3.5 text-primary-ink" />
                                     <span>
                                       {formatMoney(
                                         goalSavings.reduce((s, x) => s + x.current, 0),
@@ -1378,13 +1504,13 @@ export function Strategy() {
           )}
 
           {/* FLEXIBLE HABITS SECTION */}
-          <section className="pt-4 border-t border-border space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-border">
               <div>
-                <h2 className="text-lg font-semibold text-foreground">
+                <h2 className="text-sm sm:text-base font-semibold text-foreground">
                   {isUk ? 'Гнучкі звички' : 'Flexible habits'}
                 </h2>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs text-muted-foreground mt-0.5">
                   {isUk
                     ? 'Щоденний ритм, N разів на тиждень або обрані дні — з правом на день відпочинку'
                     : 'Daily rhythm, N times/week, or selected weekdays — with guilt-free rest days'}
@@ -1396,15 +1522,15 @@ export function Strategy() {
                   <button
                     type="button"
                     onClick={() => openAiAssistant({ tab: 'co-plan', focus: 'habit' })}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-primary/25 bg-accent/80 hover:bg-accent text-accent-foreground px-3 py-2 text-xs font-medium"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-medium text-foreground hover:bg-muted/60 transition-colors"
                   >
-                    <Sparkles className="h-3.5 w-3.5" />
+                    <Sparkles className="h-3.5 w-3.5 text-primary-ink" />
                     <span>{isUk ? 'Підібрати з ШІ' : 'Co-plan habits'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={openCreateHabitModal}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 px-3.5 py-2 text-xs font-medium"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-medium text-primary-foreground hover:bg-primary-hover transition-colors"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     <span>{isUk ? 'Додати звичку' : 'Add habit'}</span>
@@ -1422,8 +1548,9 @@ export function Strategy() {
             </div>
 
             {habitsEnabled && (
-              habits.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-border bg-card px-6 py-8 text-center">
+              <div className="p-4 sm:p-5">
+              {habits.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-border px-6 py-8 text-center">
                   <p className="text-sm text-muted-foreground">
                     {isUk
                       ? 'Додайте 1–3 ключові звички у зручному для вас ритмі.'
@@ -1431,7 +1558,7 @@ export function Strategy() {
                   </p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                   {habits.map(habit => {
                     const doneToday = isHabitDoneForDate(habit, todayStr);
                     const restToday = isHabitRestDay(habit, todayStr);
@@ -1443,7 +1570,7 @@ export function Strategy() {
                     return (
                       <div
                         key={habit.id}
-                        className="rounded-xl border border-border bg-card p-4 space-y-3"
+                        className="rounded-2xl border border-border bg-muted/20 p-4 space-y-3"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-2.5 min-w-0">
@@ -1465,14 +1592,14 @@ export function Strategy() {
                             <button
                               type="button"
                               onClick={() => openEditHabitModal(habit)}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                              className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground"
                             >
                               <Pencil className="h-3.5 w-3.5" />
                             </button>
                             <button
                               type="button"
                               onClick={() => removeHabit(habit.id)}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-red-500"
+                              className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -1486,8 +1613,8 @@ export function Strategy() {
                               onClick={() => toggleHabit(habit.id, todayStr)}
                               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                                 doneToday
-                                  ? 'bg-emerald-600 text-white'
-                                  : 'border border-border text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                                  ? 'bg-primary text-primary-foreground'
+                                  : 'border border-border text-foreground hover:bg-muted/60'
                               }`}
                             >
                               <Check className="h-3.5 w-3.5" />
@@ -1499,8 +1626,8 @@ export function Strategy() {
                               onClick={() => toggleHabitRestDay(habit.id, todayStr)}
                               className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
                                 restToday
-                                  ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                                  : 'text-muted-foreground hover:bg-slate-100 dark:hover:bg-slate-800'
+                                  ? 'bg-accent text-accent-foreground border border-primary/30'
+                                  : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
                               }`}
                             >
                               <Coffee className="h-3.5 w-3.5" />
@@ -1516,7 +1643,8 @@ export function Strategy() {
                     );
                   })}
                 </div>
-              )
+              )}
+              </div>
             )}
           </section>
         </>
@@ -1530,7 +1658,7 @@ export function Strategy() {
       >
         <div className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+            <label className="block text-xs font-medium text-muted-foreground mb-1">
               {isUk ? 'Назва цілі' : 'Goal title'}
             </label>
             <input
@@ -1544,7 +1672,7 @@ export function Strategy() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+              <label className="block text-xs font-medium text-muted-foreground mb-1">
                 {isUk ? 'Сфера життя' : 'Life area'}
               </label>
               <select
@@ -1561,7 +1689,7 @@ export function Strategy() {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+              <label className="block text-xs font-medium text-muted-foreground mb-1">
                 {isUk ? 'Орієнтовний горизонт (необов’язково)' : 'Target horizon (optional)'}
               </label>
               <input
@@ -1575,7 +1703,7 @@ export function Strategy() {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+            <label className="block text-xs font-medium text-muted-foreground mb-1">
               {isUk ? 'Бажаний результат' : 'Desired result'}
             </label>
             <textarea
@@ -1588,7 +1716,7 @@ export function Strategy() {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+            <label className="block text-xs font-medium text-muted-foreground mb-1">
               {isUk ? 'Наступна дія (Next Action)' : 'Next Action'}
             </label>
             <input
@@ -1601,12 +1729,12 @@ export function Strategy() {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+            <label className="inline-flex items-center gap-2 text-xs text-foreground cursor-pointer">
               <input
                 type="checkbox"
                 checked={goalDraft.isWeeklyActive}
                 onChange={e => setGoalDraft(p => ({ ...p, isWeeklyActive: e.target.checked }))}
-                className="rounded border-slate-300 text-primary-ink focus:ring-ring"
+                className="rounded border-border text-primary-ink focus:ring-ring"
               />
               <span>{isUk ? 'Поставити у фокус цього тижня' : 'Pin to weekly focus'}</span>
             </label>
@@ -1615,7 +1743,7 @@ export function Strategy() {
               <select
                 value={goalDraft.status}
                 onChange={e => setGoalDraft(p => ({ ...p, status: e.target.value as StrategicGoalStatus }))}
-                className="rounded-lg border border-border bg-card px-2.5 py-1 text-xs text-slate-700 dark:text-slate-200"
+                className="rounded-lg border border-border bg-card px-2.5 py-1 text-xs text-foreground"
               >
                 <option value="active">{isUk ? 'Активна' : 'Active'}</option>
                 <option value="paused">{isUk ? 'На паузі' : 'Paused'}</option>
@@ -1627,7 +1755,7 @@ export function Strategy() {
           {!editingGoal && (
             <div className="space-y-2 pt-2 border-t border-border">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                <label className="text-xs font-medium text-muted-foreground">
                   {isUk ? 'Початкові кроки (необов’язково)' : 'Initial steps (optional)'}
                 </label>
                 <button
@@ -1647,7 +1775,7 @@ export function Strategy() {
                     setGoalStepsDraft(prev => prev.map((v, i) => (i === idx ? e.target.value : v)))
                   }
                   placeholder={`${isUk ? 'Крок' : 'Step'} ${idx + 1}`}
-                  className="w-full rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100"
+                  className="w-full rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-foreground"
                 />
               ))}
             </div>
@@ -1657,7 +1785,7 @@ export function Strategy() {
             <button
               type="button"
               onClick={() => setGoalModalOpen(false)}
-              className="rounded-xl border border-border px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
+              className="rounded-xl border border-border px-4 py-2 text-sm text-foreground hover:bg-muted/60"
             >
               {t('common.cancel')}
             </button>
@@ -1710,7 +1838,7 @@ export function Strategy() {
               <button
                 type="button"
                 onClick={() => setEditingStep(null)}
-                className="rounded-xl border border-border px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
+                className="rounded-xl border border-border px-4 py-2 text-sm text-foreground hover:bg-muted/60"
               >
                 {t('common.cancel')}
               </button>
@@ -1745,7 +1873,7 @@ export function Strategy() {
       >
         {deleteGoalTarget && (
           <div className="space-y-4">
-            <p className="text-sm text-slate-600 dark:text-slate-300">
+            <p className="text-sm text-muted-foreground">
               {isUk
                 ? `Ціль «${deleteGoalTarget.title}» та її кроки будуть видалені.`
                 : `Goal "${deleteGoalTarget.title}" and its steps will be deleted.`}
@@ -1754,7 +1882,7 @@ export function Strategy() {
               <button
                 type="button"
                 onClick={() => setDeleteGoalTarget(null)}
-                className="rounded-xl border border-border px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
+                className="rounded-xl border border-border px-4 py-2 text-sm text-foreground hover:bg-muted/60"
               >
                 {t('common.cancel')}
               </button>
@@ -1765,7 +1893,7 @@ export function Strategy() {
                   setDeleteGoalTarget(null);
                   toast.success(isUk ? 'Ціль видалено' : 'Goal deleted');
                 }}
-                className="rounded-xl bg-red-600 text-white px-4 py-2 text-sm font-medium"
+                className="rounded-xl bg-destructive text-destructive-foreground px-4 py-2 text-sm font-medium"
               >
                 {t('common.delete')}
               </button>
@@ -1787,12 +1915,12 @@ export function Strategy() {
                 key={area.id}
                 className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-sm"
               >
-                <span className="text-slate-800 dark:text-slate-200">{area.name}</span>
+                <span className="text-foreground">{area.name}</span>
                 {!area.isPreset && (
                   <button
                     type="button"
                     onClick={() => removeLifeArea(area.id)}
-                    className="text-slate-400 hover:text-red-500"
+                    className="text-muted-foreground hover:text-destructive"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -1802,7 +1930,7 @@ export function Strategy() {
           </div>
 
           <div className="pt-2 border-t border-border space-y-2">
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+            <label className="block text-xs font-medium text-muted-foreground">
               {isUk ? 'Додати власну сферу' : 'Add custom life area'}
             </label>
             <div className="flex gap-2">
@@ -1816,7 +1944,7 @@ export function Strategy() {
               <select
                 value={newAreaColor}
                 onChange={e => setNewAreaColor(e.target.value as LifeArea['color'])}
-                className="rounded-xl border border-border bg-card px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200"
+                className="rounded-xl border border-border bg-card px-2.5 py-1.5 text-xs text-foreground"
               >
                 {AREA_COLORS.map(c => (
                   <option key={c} value={c}>
@@ -1849,7 +1977,7 @@ export function Strategy() {
       >
         <div className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+            <label className="block text-xs font-medium text-muted-foreground mb-1">
               {isUk ? 'Назва' : 'Name'}
             </label>
             <input
@@ -1862,7 +1990,7 @@ export function Strategy() {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+            <label className="block text-xs font-medium text-muted-foreground mb-1">
               {isUk ? 'Іконка' : 'Icon'}
             </label>
             <div className="flex flex-wrap gap-1.5">
@@ -1884,7 +2012,7 @@ export function Strategy() {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+            <label className="block text-xs font-medium text-muted-foreground mb-1.5">
               {isUk ? 'Ритм виконання' : 'Schedule rhythm'}
             </label>
             <div className="grid grid-cols-1 min-[380px]:grid-cols-3 gap-1.5 text-xs">
@@ -1896,7 +2024,7 @@ export function Strategy() {
                   className={`rounded-xl border px-2.5 py-2 font-medium transition-colors ${
                     habitDraft.scheduleType === st
                       ? 'border-primary bg-accent text-accent-foreground'
-                      : 'border-border text-slate-600 dark:text-slate-300'
+                      : 'border-border text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   {st === 'daily'
@@ -1911,7 +2039,7 @@ export function Strategy() {
 
           {habitDraft.scheduleType === 'weekly_target' && (
             <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+              <label className="block text-xs font-medium text-muted-foreground mb-1">
                 {isUk ? `Ціль разів на тиждень: ${habitDraft.weeklyTarget}` : `Weekly target: ${habitDraft.weeklyTarget}`}
               </label>
               <input
@@ -1937,7 +2065,7 @@ export function Strategy() {
                     className={`rounded-lg px-2.5 py-1.5 text-xs font-medium border ${
                       active
                         ? 'border-primary bg-primary text-primary-foreground'
-                        : 'border-border text-slate-600 dark:text-slate-300'
+                        : 'border-border text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     {isUk ? wd.uk : wd.en}
@@ -1949,7 +2077,7 @@ export function Strategy() {
 
           {goalsEnabled && personalGoals.length > 0 && (
             <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+              <label className="block text-xs font-medium text-muted-foreground mb-1">
                 {isUk ? 'Прив’язка до цілі (необов’язково)' : 'Linked goal (optional)'}
               </label>
               <select
@@ -1976,7 +2104,7 @@ export function Strategy() {
             <button
               type="button"
               onClick={() => setHabitModalOpen(false)}
-              className="rounded-xl border border-border px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
+              className="rounded-xl border border-border px-4 py-2 text-sm text-foreground hover:bg-muted/60"
             >
               {t('common.cancel')}
             </button>
@@ -2018,7 +2146,7 @@ export function Strategy() {
                 <select
                   value={aiNewGoalAreaId}
                   onChange={e => setAiNewGoalAreaId(e.target.value)}
-                  className="rounded-xl border border-border bg-card px-3 py-2 text-xs text-slate-800 dark:text-slate-100"
+                  className="rounded-xl border border-border bg-card px-3 py-2 text-xs text-foreground"
                 >
                   {lifeAreas.map(a => (
                     <option key={a.id} value={a.id}>
@@ -2031,7 +2159,7 @@ export function Strategy() {
                   value={aiNewGoalDeadline}
                   onChange={e => setAiNewGoalDeadline(e.target.value)}
                   placeholder={isUk ? 'Горизонт (напр. 3 міс.)' : 'Horizon (optional)'}
-                  className="rounded-xl border border-border bg-card px-3 py-2 text-xs text-slate-800 dark:text-slate-100"
+                  className="rounded-xl border border-border bg-card px-3 py-2 text-xs text-foreground"
                 />
               </div>
               <button
@@ -2085,7 +2213,7 @@ export function Strategy() {
 
           {aiResult && (
             <div className="space-y-4 max-h-[65vh] overflow-y-auto pr-1">
-              <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+              <p className="text-sm text-foreground leading-relaxed">
                 {aiResult.advice}
               </p>
 
@@ -2099,7 +2227,7 @@ export function Strategy() {
                       className={`rounded-lg px-3 py-1.5 text-xs font-medium border transition-colors ${
                         selectedApproachIdx === idx
                           ? 'border-primary bg-primary text-primary-foreground'
-                          : 'border-border text-slate-700 dark:text-slate-200'
+                          : 'border-border text-foreground hover:bg-muted/60'
                       }`}
                     >
                       {app.name}
@@ -2121,7 +2249,7 @@ export function Strategy() {
                     {/* Confirm Steps */}
                     {stepsList.length > 0 && (
                       <div className="space-y-1.5">
-                        <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                        <p className="text-xs font-semibold text-foreground">
                           {isUk ? 'Кроки для додавання' : 'Steps to add'}
                         </p>
                         {stepsList.map((st, idx) => (
@@ -2139,7 +2267,7 @@ export function Strategy() {
                               }
                               className="mt-0.5 rounded text-primary-ink"
                             />
-                            <span className="text-slate-800 dark:text-slate-200">{st.title}</span>
+                            <span className="text-foreground">{st.title}</span>
                           </label>
                         ))}
                       </div>
@@ -2148,7 +2276,7 @@ export function Strategy() {
                     {/* Confirm Tasks */}
                     {tasksList.length > 0 && (
                       <div className="space-y-1.5">
-                        <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                        <p className="text-xs font-semibold text-foreground">
                           {isUk ? 'Задачі у беклог цілі (без прив’язки до дати)' : 'Backlog tasks (undated)'}
                         </p>
                         {tasksList.map((tk, idx) => (
@@ -2166,14 +2294,14 @@ export function Strategy() {
                               }
                               className="mt-0.5 rounded text-primary-ink"
                             />
-                            <span className="text-slate-800 dark:text-slate-200">{tk.title}</span>
+                            <span className="text-foreground">{tk.title}</span>
                           </label>
                         ))}
                       </div>
                     )}
 
                     {app?.suggestedHabit && habitsEnabled && (
-                      <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                      <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
                         <input
                           type="checkbox"
                           checked={includeSuggestedHabit}
@@ -2188,7 +2316,7 @@ export function Strategy() {
                     )}
 
                     {app?.suggestedFinanceGoal && financeEnabled && (
-                      <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                      <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
                         <input
                           type="checkbox"
                           checked={includeSuggestedFinance}
@@ -2210,7 +2338,7 @@ export function Strategy() {
                 <button
                   type="button"
                   onClick={() => setAiModalOpen(false)}
-                  className="rounded-xl border border-border px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
+                  className="rounded-xl border border-border px-4 py-2 text-sm text-foreground hover:bg-muted/60"
                 >
                   {t('common.cancel')}
                 </button>

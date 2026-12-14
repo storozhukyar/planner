@@ -2,15 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
   Bell,
+  Calendar,
   Camera,
   Check,
   CheckCircle2,
-  ChevronLeft,
   ChevronRight,
   Compass,
   Download,
   Globe,
   LayoutDashboard,
+  Link2,
   LogOut,
   Moon,
   Palette,
@@ -20,16 +21,20 @@ import {
   Shield,
   Trash2,
   User,
+  Video,
   XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { checkAiServerHealth, type AiServerHealth } from '../ai/nexosAi';
 import { useAuth } from '../auth/AuthContext';
+import { CalendarConnectionsModal } from '../components/CalendarConnectionsModal';
 import { Modal } from '../components/Modal';
+import { PageHero } from '../components/PageHero';
 import {
   useAppContext,
   type NotificationPreferences,
 } from '../context/AppContext';
+import { useExternalCalendars } from '../context/ExternalCalendarContext';
 import { isLocalMode } from '../firebase';
 import { useLanguage } from '../i18n/LanguageContext';
 import { LANGUAGES, type Language } from '../i18n/translations';
@@ -46,7 +51,6 @@ import {
 import {
   COLOR_PALETTE_PRESETS,
   LEGACY_DESIGN_PRESETS,
-  getEffectiveThemeTokens,
   getThemePreset,
   resolveDesignTheme,
 } from '../themes/colorPalettes';
@@ -100,6 +104,7 @@ export function Settings() {
   } = useAppContext();
   const { language, setLanguage, t } = useLanguage();
   const { user, signOut } = useAuth();
+  const { google, teams, icsFeeds, connectedSourceCount } = useExternalCalendars();
   const isUk = language === 'uk';
 
   const [firstName, setFirstName] = useState(userProfile.firstName);
@@ -111,6 +116,7 @@ export function Settings() {
   const [healthLoading, setHealthLoading] = useState(false);
   const [webPerm, setWebPerm] = useState(getWebNotificationPermission);
 
+  const [calendarsModalOpen, setCalendarsModalOpen] = useState(false);
   const [logoutModal, setLogoutModal] = useState(false);
   const [clearModal, setClearModal] = useState(false);
   const [clearItems, setClearItems] = useState({
@@ -206,7 +212,7 @@ export function Settings() {
   ];
 
   return (
-    <div className="min-h-screen bg-background pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))] overflow-x-hidden">
+    <div className="p-4 sm:p-6 lg:p-7 space-y-5 max-w-[1440px] mx-auto">
       <input
         ref={fileRef}
         type="file"
@@ -215,49 +221,35 @@ export function Settings() {
         onChange={handleAvatarChange}
       />
 
-      {/* Sticky Top Header */}
-      <div className="border-b border-border bg-card px-4 sm:px-6 lg:px-8 py-4">
-        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0 flex-1">
-            <button
-              type="button"
-              onClick={() => navigate(-1)}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border hover:bg-slate-50 dark:hover:bg-slate-800"
-            >
-              <ChevronLeft size={18} className="text-slate-700 dark:text-slate-200" />
-            </button>
-            <div className="min-w-0">
-              <h1 className="text-lg font-semibold text-foreground truncate">
-                {t('nav.settings')}
-              </h1>
-              <p className="text-xs text-muted-foreground">
-                {isUk
-                  ? 'Профіль, вигляд, приватність ШІ та діагностика підключення'
-                  : 'Profile, appearance, AI privacy, and connection diagnostics'}
-              </p>
-            </div>
-          </div>
-
+      <PageHero
+        backButton={{ label: isUk ? 'Назад' : 'Back', onClick: () => navigate(-1) }}
+        icon={<Palette className="h-4.5 w-4.5" />}
+        title={t('nav.settings')}
+        subtitle={
+          isUk
+            ? 'Профіль, кольорова палітра, приватність ШІ та діагностика підключення'
+            : 'Profile, color theme palette, AI privacy, and connection diagnostics'
+        }
+        actions={
           <button
             type="button"
             onClick={() => navigate('/evolution')}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-border px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card/90 backdrop-blur-xs px-3.5 py-2 text-xs font-medium text-foreground hover:bg-muted/70 transition-colors"
           >
             <Compass className="h-3.5 w-3.5 text-primary-ink" />
             <span>{t('nav.evolution')}</span>
           </button>
-        </div>
-      </div>
+        }
+      />
 
-      <div className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6 lg:p-8">
-        {/* 1. Profile & Capacity */}
-        <section className="rounded-xl border border-border bg-card p-5 space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="relative h-12 w-12 shrink-0">
-                <div className="h-full w-full rounded-xl bg-primary text-primary-foreground flex items-center justify-center font-semibold text-lg overflow-hidden">
-                  {userProfile.avatar ? (
-                    <img src={userProfile.avatar} alt="Avatar" className="h-full w-full object-cover" />
+      {/* 1. Profile & Capacity */}
+      <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+        <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-border">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="relative h-12 w-12 shrink-0">
+              <div className="h-full w-full rounded-xl bg-primary text-primary-foreground flex items-center justify-center font-semibold text-lg overflow-hidden">
+                {userProfile.avatar ? (
+                  <img src={userProfile.avatar} alt="Avatar" className="h-full w-full object-cover" />
                   ) : (
                     <span>{(userProfile.firstName || 'U').charAt(0).toUpperCase()}</span>
                   )}
@@ -265,7 +257,7 @@ export function Settings() {
                 <button
                   type="button"
                   onClick={() => fileRef.current?.click()}
-                  className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 flex items-center justify-center"
+                  className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full bg-primary text-primary-foreground border border-card flex items-center justify-center shadow-xs"
                 >
                   <Camera className="h-3 w-3" />
                 </button>
@@ -283,20 +275,21 @@ export function Settings() {
               </div>
             </div>
 
-            {userProfile.avatar && (
-              <button
-                type="button"
-                onClick={() => updateUserProfile({ avatar: '' })}
-                className="text-xs text-slate-400 hover:text-red-500"
-              >
-                {isUk ? 'Видалити фото' : 'Remove photo'}
-              </button>
-            )}
-          </div>
+          {userProfile.avatar && (
+            <button
+              type="button"
+              onClick={() => updateUserProfile({ avatar: '' })}
+              className="text-xs text-muted-foreground hover:text-destructive shrink-0"
+            >
+              {isUk ? 'Видалити фото' : 'Remove photo'}
+            </button>
+          )}
+        </div>
 
+        <div className="p-5 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
             <div>
-              <label className="block text-xs font-medium text-slate-500 mb-1">
+              <label className="block text-xs font-medium text-muted-foreground mb-1">
                 {isUk ? 'Ім’я' : 'First name'}
               </label>
               <input
@@ -307,7 +300,7 @@ export function Settings() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-500 mb-1">
+              <label className="block text-xs font-medium text-muted-foreground mb-1">
                 {isUk ? 'Прізвище' : 'Last name'}
               </label>
               <input
@@ -318,7 +311,7 @@ export function Settings() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-500 mb-1">Email</label>
+              <label className="block text-xs font-medium text-muted-foreground mb-1">Email</label>
               <input
                 type="email"
                 value={email}
@@ -327,7 +320,7 @@ export function Settings() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-500 mb-1">
+              <label className="block text-xs font-medium text-muted-foreground mb-1">
                 {isUk ? 'Робочих годин на тиждень (для ємності дня)' : 'Weekly focus hours (capacity meter)'}
               </label>
               <input
@@ -350,20 +343,26 @@ export function Settings() {
               {t('common.save')}
             </button>
           </div>
-        </section>
+        </div>
+      </section>
 
-        {/* 2. Appearance & Language */}
-        <section className="rounded-xl border border-border bg-card p-5 space-y-4">
-          <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
-            <Palette className="h-4 w-4 text-primary-ink" />
-            <span>{isUk ? 'Оформлення та мова' : 'Appearance & language'}</span>
+      {/* 2. Appearance & Language */}
+      <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+        <div className="flex items-center gap-2 px-5 py-4 border-b border-border">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent text-primary-ink shrink-0">
+            <Palette className="h-4 w-4" />
+          </div>
+          <h2 className="text-sm font-semibold text-foreground">
+            {isUk ? 'Оформлення та мова' : 'Appearance & language'}
           </h2>
+        </div>
 
+        <div className="p-5 space-y-4">
           {/* Dark Mode */}
           <div className="flex items-center justify-between gap-3 py-1">
             <div className="flex items-center gap-2.5">
-              <Moon className="h-4 w-4 text-slate-500" />
-              <span className="text-sm text-slate-800 dark:text-slate-200">
+              <Moon className="h-4 w-4 text-muted-foreground" />
+              <span className="text-sm text-foreground">
                 {isUk ? 'Темна тема' : 'Dark mode'}
               </span>
             </div>
@@ -371,12 +370,12 @@ export function Settings() {
               type="button"
               onClick={toggleDarkMode}
               className={`relative h-6 w-11 rounded-full transition-colors ${
-                isDarkMode ? 'bg-primary' : 'bg-slate-300 dark:bg-slate-700'
+                isDarkMode ? 'bg-primary' : 'bg-muted border border-border'
               }`}
             >
               <span
                 className={`absolute top-1 h-4 w-4 rounded-full transition-all ${
-                  isDarkMode ? 'left-6 bg-primary-foreground' : 'left-1 bg-white'
+                  isDarkMode ? 'left-6 bg-primary-foreground' : 'left-1 bg-card shadow-xs'
                 }`}
               />
             </button>
@@ -432,10 +431,10 @@ export function Settings() {
               })}
             </div>
 
-            {/* 10 Curated Color Palettes */}
+            {/* Curated Color Palettes */}
             <div className="space-y-2">
               <p className="text-xs font-medium text-muted-foreground">
-                {isUk ? 'Кольорові палітри (10 поєднань)' : 'Curated Color Palettes (10 combinations)'}
+                {isUk ? 'Кольорові палітри та гами' : 'Curated Color Palettes'}
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {COLOR_PALETTE_PRESETS.map(preset => {
@@ -470,7 +469,7 @@ export function Settings() {
                             key={`${preset.id}-sw-${idx}`}
                             className="flex-1 h-full"
                             style={{ backgroundColor: sw.hex }}
-                            title={sw.label ? `${sw.hex} (${sw.label})` : sw.hex}
+                            title={sw.label}
                           />
                         ))}
                       </div>
@@ -528,7 +527,7 @@ export function Settings() {
                         </div>
                       </div>
 
-                      {/* Palette title & hex metadata */}
+                      {/* Palette title & description */}
                       <div className="space-y-0.5">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-semibold text-foreground truncate">
@@ -536,11 +535,8 @@ export function Settings() {
                           </span>
                           {active && <Check className="h-3.5 w-3.5 text-primary-ink shrink-0" />}
                         </div>
-                        <p className="text-[11px] text-muted-foreground line-clamp-1">
+                        <p className="text-[11px] text-muted-foreground line-clamp-2">
                           {isUk ? preset.subtitleUk : preset.subtitleEn}
-                        </p>
-                        <p className="text-[10px] font-mono text-muted-foreground/80 truncate tabular-nums">
-                          {preset.swatches.map(s => s.hex).join(' · ')}
                         </p>
                       </div>
                     </button>
@@ -552,14 +548,6 @@ export function Settings() {
             {/* Swatch Accent Customizer */}
             {(() => {
               const activePreset = getThemePreset(uiPreferences.designTheme);
-              const effectiveTokens = getEffectiveThemeTokens(
-                uiPreferences.designTheme,
-                isDarkMode,
-                {
-                  primaryHex: uiPreferences.customPrimaryHex,
-                  chartAccentHex: uiPreferences.customChartHex,
-                }
-              );
               const hasOverrides = Boolean(
                 uiPreferences.customPrimaryHex || uiPreferences.customChartHex
               );
@@ -597,7 +585,6 @@ export function Settings() {
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-[11px] text-muted-foreground">
                         <span>{isUk ? 'Основний колір кнопок і меню' : 'Primary UI & navigation'}</span>
-                        <span className="font-mono tabular-nums">{effectiveTokens.primary}</span>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         {activePreset.swatches.map((sw, idx) => {
@@ -608,7 +595,8 @@ export function Settings() {
                               key={`set-pri-${sw.hex}-${idx}`}
                               type="button"
                               onClick={() => updateUIPreferences({ customPrimaryHex: sw.hex })}
-                              title={sw.label ? `${sw.label} (${sw.hex})` : sw.hex}
+                              title={sw.label}
+                              aria-label={sw.label || (isUk ? 'Колір акценту' : 'Accent color')}
                               className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-transform hover:scale-105 ${
                                 selected
                                   ? 'ring-2 ring-primary ring-offset-2 ring-offset-card border-foreground'
@@ -628,7 +616,6 @@ export function Settings() {
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-[11px] text-muted-foreground">
                         <span>{isUk ? 'Акцент графіків та індикаторів' : 'Charts & indicator accent'}</span>
-                        <span className="font-mono tabular-nums">{effectiveTokens.chartSecondary}</span>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         {activePreset.swatches.map((sw, idx) => {
@@ -639,7 +626,8 @@ export function Settings() {
                               key={`set-cht-${sw.hex}-${idx}`}
                               type="button"
                               onClick={() => updateUIPreferences({ customChartHex: sw.hex })}
-                              title={sw.label ? `${sw.label} (${sw.hex})` : sw.hex}
+                              title={sw.label}
+                              aria-label={sw.label || (isUk ? 'Колір графіків' : 'Chart color')}
                               className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-transform hover:scale-105 ${
                                 selected
                                   ? 'ring-2 ring-primary ring-offset-2 ring-offset-card border-foreground'
@@ -663,7 +651,7 @@ export function Settings() {
 
           {/* Density */}
           <div className="space-y-2 pt-2 border-t border-border">
-            <p className="text-xs font-medium text-slate-500">{t('settings.density')}</p>
+            <p className="text-xs font-medium text-muted-foreground">{t('settings.density')}</p>
             <div className="grid grid-cols-1 min-[380px]:grid-cols-3 gap-2 text-xs">
               {(['compact', 'comfortable', 'spacious'] as const).map(d => (
                 <button
@@ -673,7 +661,7 @@ export function Settings() {
                   className={`rounded-xl border py-2 px-3 font-medium ${
                     uiPreferences.density === d
                       ? 'border-primary bg-accent text-accent-foreground'
-                      : 'border-border text-slate-700 dark:text-slate-300'
+                      : 'border-border text-foreground/80 hover:bg-muted/50'
                   }`}
                 >
                   {t(`settings.${d}`)}
@@ -684,7 +672,7 @@ export function Settings() {
 
           {/* Language */}
           <div className="space-y-2 pt-2 border-t border-border">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
               <Globe className="h-3.5 w-3.5" />
               <span>{t('settings.language')}</span>
             </div>
@@ -703,7 +691,7 @@ export function Settings() {
                     className={`flex items-center gap-2 rounded-xl border px-3 py-2 font-medium ${
                       active
                         ? 'border-primary bg-accent text-accent-foreground'
-                        : 'border-border text-slate-700 dark:text-slate-300'
+                        : 'border-border text-foreground/80 hover:bg-muted/50'
                     }`}
                   >
                     <span>{info.flag}</span>
@@ -713,14 +701,94 @@ export function Settings() {
               })}
             </div>
           </div>
-        </section>
+        </div>
+      </section>
 
-        {/* 3. AI Privacy Controls */}
-        <section className="rounded-xl border border-border bg-card p-5 space-y-3">
+      {/* 2.5. External Calendars (Google & Microsoft Teams) */}
+      <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-border">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent text-primary-ink shrink-0">
+              <Link2 className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-foreground">
+                {isUk ? 'Зовнішні календарі (Google та Microsoft Teams)' : 'External calendars (Google & Microsoft Teams)'}
+              </h2>
+              <p className="text-xs text-muted-foreground truncate">
+                {connectedSourceCount > 0
+                  ? isUk
+                    ? `Активних підключень: ${connectedSourceCount}`
+                    : `Connected sources: ${connectedSourceCount}`
+                  : isUk
+                    ? 'Синхронізуйте зустрічі та події в Планер і на екран «Сьогодні»'
+                    : 'Sync external meetings and events to Planner and Today'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCalendarsModalOpen(true)}
+            className="rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground px-3.5 py-2 text-xs font-medium shrink-0"
+          >
+            {isUk ? 'Налаштувати підключення' : 'Manage connections'}
+          </button>
+        </div>
+
+        <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+          <div className="flex items-center gap-2.5 rounded-xl border border-border bg-muted/35 p-3">
+            <Calendar className="h-4 w-4 text-primary-ink shrink-0" />
+            <div className="min-w-0">
+              <p className="font-semibold text-foreground">Google Calendar</p>
+              <p className="text-[11px] text-muted-foreground truncate">
+                {!google.needsAuth
+                  ? google.userEmail || (isUk ? 'Підключено' : 'Connected')
+                  : isUk
+                    ? 'Не підключено'
+                    : 'Not connected'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 rounded-xl border border-border bg-muted/35 p-3">
+            <Video className="h-4 w-4 text-primary-ink shrink-0" />
+            <div className="min-w-0">
+              <p className="font-semibold text-foreground">Microsoft Teams</p>
+              <p className="text-[11px] text-muted-foreground truncate">
+                {teams.connected
+                  ? teams.account?.email || teams.account?.displayName || (isUk ? 'Підключено' : 'Connected')
+                  : isUk
+                    ? 'Не підключено'
+                    : 'Not connected'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 rounded-xl border border-border bg-muted/35 p-3">
+            <Link2 className="h-4 w-4 text-primary-ink shrink-0" />
+            <div className="min-w-0">
+              <p className="font-semibold text-foreground">.ics / WebCal</p>
+              <p className="text-[11px] text-muted-foreground truncate">
+                {icsFeeds.length > 0
+                  ? `${icsFeeds.filter(f => f.enabled).length} / ${icsFeeds.length} ${isUk ? 'активних' : 'active'}`
+                  : isUk
+                    ? 'Стрічок не додано'
+                    : 'No feeds added'}
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 3. AI Privacy Controls */}
+      <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+        <div className="flex items-center gap-2.5 px-5 py-4 border-b border-border">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent text-primary-ink shrink-0">
+            <Shield className="h-4 w-4" />
+          </div>
           <div>
-            <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
-              <Shield className="h-4 w-4 text-primary-ink" />
-              <span>{isUk ? 'Приватність ШІ по категоріях' : 'AI Privacy controls'}</span>
+            <h2 className="text-sm font-semibold text-foreground">
+              {isUk ? 'Приватність ШІ по категоріях' : 'AI Privacy controls'}
             </h2>
             <p className="text-xs text-muted-foreground mt-0.5">
               {isUk
@@ -728,253 +796,259 @@ export function Settings() {
                 : 'Choose which sections the AI assistant is permitted to read during chats and reviews.'}
             </p>
           </div>
+        </div>
 
-          <div className="divide-y divide-border">
-            {aiPrivacyItems.map(item => {
-              const checked = aiPrivacy[item.key];
-              return (
-                <label
-                  key={item.key}
-                  className="flex items-center justify-between gap-3 py-2.5 text-sm cursor-pointer"
-                >
-                  <span className="text-slate-800 dark:text-slate-200">
-                    {isUk ? item.uk : item.en}
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={e => updateAiPrivacy({ [item.key]: e.target.checked })}
-                    className="h-4 w-4 rounded text-primary-ink"
-                  />
-                </label>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* 4. Dashboard Display Blocks */}
-        <section className="rounded-xl border border-border bg-card p-5 space-y-3">
-          <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
-            <LayoutDashboard className="h-4 w-4 text-primary-ink" />
-            <span>{isUk ? 'Блоки на екрані «Сьогодні»' : 'Today screen blocks'}</span>
-          </h2>
-          <div className="divide-y divide-border">
-            {dashboardPrefItems.map(item => (
+        <div className="divide-y divide-border/80">
+          {aiPrivacyItems.map(item => {
+            const checked = aiPrivacy[item.key];
+            return (
               <label
                 key={item.key}
-                className="flex items-center justify-between gap-3 py-2.5 text-sm cursor-pointer"
+                className="flex items-center justify-between gap-3 px-5 py-3 text-sm cursor-pointer hover:bg-muted/35 transition-colors"
               >
-                <span className="text-slate-800 dark:text-slate-200">
+                <span className="text-foreground">
                   {isUk ? item.uk : item.en}
                 </span>
                 <input
                   type="checkbox"
-                  checked={dashboardPrefs[item.key]}
-                  onChange={e => updateDashboardPrefs({ [item.key]: e.target.checked })}
-                  className="h-4 w-4 rounded text-primary-ink"
+                  checked={checked}
+                  onChange={e => updateAiPrivacy({ [item.key]: e.target.checked })}
+                  className="h-4 w-4 rounded accent-primary"
                 />
               </label>
-            ))}
-          </div>
-        </section>
+            );
+          })}
+        </div>
+      </section>
 
-        {/* 5. Evolution / Development Stage Map (moved from main screen into Settings) */}
-        <section className="rounded-xl border border-border bg-card p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-start gap-2.5 min-w-0">
-              <Compass className="h-4 w-4 text-primary-ink mt-0.5 shrink-0" />
-              <div className="min-w-0">
-                <p className="text-sm font-semibold text-foreground">
-                  {t('nav.evolution')} · {t('evo.levelShort', { num: stageDef.levelNumber })}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {t(`evo.stage.${evolution.currentStage}.title`)} —{' '}
-                  {stageTotalCount > 0
-                    ? isUk
-                      ? `виконано віх: ${stageDoneCount} з ${stageTotalCount} (${stagePct}%)`
-                      : `milestones: ${stageDoneCount} of ${stageTotalCount} (${stagePct}%)`
-                    : t(`evo.stage.${evolution.currentStage}.subtitle`)}
-                </p>
-              </div>
+      {/* 4. Dashboard Display Blocks */}
+      <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+        <div className="flex items-center gap-2.5 px-5 py-4 border-b border-border">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent text-primary-ink shrink-0">
+            <LayoutDashboard className="h-4 w-4" />
+          </div>
+          <h2 className="text-sm font-semibold text-foreground">
+            {isUk ? 'Блоки на екрані «Сьогодні»' : 'Today screen blocks'}
+          </h2>
+        </div>
+        <div className="divide-y divide-border/80">
+          {dashboardPrefItems.map(item => (
+            <label
+              key={item.key}
+              className="flex items-center justify-between gap-3 px-5 py-3 text-sm cursor-pointer hover:bg-muted/35 transition-colors"
+            >
+              <span className="text-foreground">
+                {isUk ? item.uk : item.en}
+              </span>
+              <input
+                type="checkbox"
+                checked={dashboardPrefs[item.key]}
+                onChange={e => updateDashboardPrefs({ [item.key]: e.target.checked })}
+                className="h-4 w-4 rounded accent-primary"
+              />
+            </label>
+          ))}
+        </div>
+      </section>
+
+      {/* 5. Evolution / Development Stage Map */}
+      <section className="rounded-2xl border border-border bg-card p-5 shadow-xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent text-primary-ink shrink-0">
+              <Compass className="h-4 w-4" />
             </div>
-            <button
-              type="button"
-              onClick={() => navigate('/evolution')}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground px-3.5 py-2 text-xs font-medium shrink-0"
-            >
-              <span>{isUk ? 'Відкрити' : 'Open'}</span>
-              <ChevronRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
-          <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
-            <div
-              className="h-full rounded-full bg-primary transition-all duration-300"
-              style={{ width: `${stagePct}%` }}
-            />
-          </div>
-        </section>
-
-        {/* 6. Live AI Server Diagnostics */}
-        <section className="rounded-xl border border-border bg-card p-5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
-              <Server className="h-4 w-4 text-primary-ink" />
-              <span>{isUk ? 'Діагностика ШІ-сервера' : 'AI Server Diagnostics'}</span>
-            </h2>
-            <button
-              type="button"
-              disabled={healthLoading}
-              onClick={() => void runServerCheck()}
-              className="inline-flex items-center gap-1 text-xs font-medium text-primary-ink hover:underline disabled:opacity-50"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${healthLoading ? 'animate-spin' : ''}`} />
-              <span>{isUk ? 'Перевірити' : 'Check'}</span>
-            </button>
-          </div>
-
-          {health && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-              <div className="flex items-center gap-2 rounded-lg border border-border p-2.5">
-                {health.reachable ? (
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-                ) : (
-                  <XCircle className="h-4 w-4 text-red-600 shrink-0" />
-                )}
-                <span className="text-slate-700 dark:text-slate-300">
-                  API: {health.reachable ? `OK (${health.runtimeTarget || 'server'})` : (isUk ? 'недоступний' : 'unreachable')}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2 rounded-lg border border-border p-2.5">
-                {health.aiConfigured ? (
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-                ) : (
-                  <XCircle className="h-4 w-4 text-red-600 shrink-0" />
-                )}
-                <span className="text-slate-700 dark:text-slate-300">
-                  GEMINI_API_KEY: {health.aiConfigured ? `OK (${health.primaryModel || 'configured'})` : (isUk ? 'не задано' : 'missing')}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2 rounded-lg border border-border p-2.5">
-                {health.firebaseProjectResolved ? (
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-                ) : (
-                  <XCircle className="h-4 w-4 text-red-600 shrink-0" />
-                )}
-                <span className="text-slate-700 dark:text-slate-300">
-                  Firebase Project ID: {health.firebaseProjectResolved ? `${health.projectIdSource || 'OK'}` : (isUk ? 'не задано' : 'unset')}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2 rounded-lg border border-border p-2.5">
-                <CheckCircle2 className={`h-4 w-4 shrink-0 ${health.corsConfigured ? 'text-emerald-600' : 'text-slate-400'}`} />
-                <span className="text-slate-700 dark:text-slate-300">
-                  CORS / Origins: {health.corsConfigured ? 'OK' : (isUk ? 'same-origin / default' : 'same-origin')}
-                </span>
-              </div>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-foreground">
+                {t('nav.evolution')} · {t('evo.levelShort', { num: stageDef.levelNumber })}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {t(`evo.stage.${evolution.currentStage}.title`)} —{' '}
+                {stageTotalCount > 0
+                  ? isUk
+                    ? `виконано віх: ${stageDoneCount} з ${stageTotalCount} (${stagePct}%)`
+                    : `milestones: ${stageDoneCount} of ${stageTotalCount} (${stagePct}%)`
+                  : t(`evo.stage.${evolution.currentStage}.subtitle`)}
+              </p>
             </div>
-          )}
-        </section>
-
-        {/* 7. Notifications */}
-        <section className="rounded-xl border border-border bg-card p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
-              <Bell className="h-4 w-4 text-primary-ink" />
-              <span>{t('settings.notifications')}</span>
-            </h2>
-            {webPerm !== 'granted' ? (
-              <button
-                type="button"
-                onClick={async () => {
-                  const res = await requestWebNotificationPermission();
-                  setWebPerm(res);
-                }}
-                className="text-xs font-medium text-primary-ink hover:underline"
-              >
-                {isUk ? 'Дозволити push-сповіщення' : 'Enable browser push'}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void showWebNotification('NEXOS', isUk ? 'Тестове сповіщення' : 'Test notification')}
-                className="text-xs font-medium text-emerald-600 hover:underline"
-              >
-                {isUk ? 'Надіслати тест' : 'Send test'}
-              </button>
-            )}
           </div>
+          <button
+            type="button"
+            onClick={() => navigate('/evolution')}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground px-3.5 py-2 text-xs font-medium shrink-0"
+          >
+            <span>{isUk ? 'Відкрити' : 'Open'}</span>
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+        <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+          <div
+            className="h-full rounded-full bg-primary transition-all duration-300"
+            style={{ width: `${stagePct}%` }}
+          />
+        </div>
+      </section>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
-            {(Object.keys(notificationPreferences.categories) as (keyof NotificationPreferences['categories'])[]).map(
-              catKey => {
-                const enabled = notificationPreferences.categories[catKey].enabled;
-                return (
-                  <button
-                    key={catKey}
-                    type="button"
-                    onClick={() => toggleNotifCat(catKey)}
-                    className={`rounded-xl border px-3 py-2 text-left font-medium ${
-                      enabled
-                        ? 'border-primary bg-accent text-accent-foreground'
-                        : 'border-border text-muted-foreground'
-                    }`}
-                  >
-                    {t(`settings.notifCat.${catKey}`)}
-                  </button>
-                );
-              }
-            )}
+      {/* 6. Live AI Server Diagnostics */}
+      <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+        <div className="flex items-center justify-between gap-2 px-5 py-4 border-b border-border">
+          <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+            <Server className="h-4 w-4 text-primary-ink" />
+            <span>{isUk ? 'Діагностика ШІ-сервера' : 'AI Server Diagnostics'}</span>
+          </h2>
+          <button
+            type="button"
+            disabled={healthLoading}
+            onClick={() => void runServerCheck()}
+            className="inline-flex items-center gap-1 text-xs font-medium text-primary-ink hover:underline disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${healthLoading ? 'animate-spin' : ''}`} />
+            <span>{isUk ? 'Перевірити' : 'Check'}</span>
+          </button>
+        </div>
+
+        {health && (
+          <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+            <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/35 p-3">
+              {health.reachable ? (
+                <CheckCircle2 className="h-4 w-4 text-primary-ink shrink-0" />
+              ) : (
+                <XCircle className="h-4 w-4 text-destructive shrink-0" />
+              )}
+              <span className="text-foreground/90 font-mono">
+                API: {health.reachable ? `OK (${health.runtimeTarget || 'server'})` : (isUk ? 'недоступний' : 'unreachable')}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/35 p-3">
+              {health.aiConfigured ? (
+                <CheckCircle2 className="h-4 w-4 text-primary-ink shrink-0" />
+              ) : (
+                <XCircle className="h-4 w-4 text-destructive shrink-0" />
+              )}
+              <span className="text-foreground/90 font-mono">
+                GEMINI_API_KEY: {health.aiConfigured ? `OK (${health.primaryModel || 'configured'})` : (isUk ? 'не задано' : 'missing')}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/35 p-3">
+              {health.firebaseProjectResolved ? (
+                <CheckCircle2 className="h-4 w-4 text-primary-ink shrink-0" />
+              ) : (
+                <XCircle className="h-4 w-4 text-destructive shrink-0" />
+              )}
+              <span className="text-foreground/90 font-mono">
+                Firebase Project ID: {health.firebaseProjectResolved ? `${health.projectIdSource || 'OK'}` : (isUk ? 'не задано' : 'unset')}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/35 p-3">
+              <CheckCircle2 className={`h-4 w-4 shrink-0 ${health.corsConfigured ? 'text-primary-ink' : 'text-muted-foreground'}`} />
+              <span className="text-foreground/90 font-mono">
+                CORS / Origins: {health.corsConfigured ? 'OK' : (isUk ? 'same-origin / default' : 'same-origin')}
+              </span>
+            </div>
           </div>
-        </section>
+        )}
+      </section>
 
-        {/* 8. Data, Backup, Onboarding & Account */}
-        <section className="rounded-xl border border-border bg-card p-5 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex flex-wrap gap-2">
+      {/* 7. Notifications */}
+      <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4 border-b border-border">
+          <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+            <Bell className="h-4 w-4 text-primary-ink" />
+            <span>{t('settings.notifications')}</span>
+          </h2>
+          {webPerm !== 'granted' ? (
             <button
               type="button"
-              onClick={() => navigate('/export')}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-border px-3 py-2 font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span>{t('export.docxPageTitle')}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                reopenOnboarding();
-                navigate('/onboarding');
+              onClick={async () => {
+                const res = await requestWebNotificationPermission();
+                setWebPerm(res);
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-border px-3 py-2 font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="text-xs font-medium text-primary-ink hover:underline"
             >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>{isUk ? 'Пройти онбординг знову' : 'Replay onboarding'}</span>
+              {isUk ? 'Дозволити push-сповіщення' : 'Enable browser push'}
             </button>
-
+          ) : (
             <button
               type="button"
-              onClick={() => setClearModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 dark:border-red-900/50 px-3 py-2 font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30"
+              onClick={() => void showWebNotification('NEXOS', isUk ? 'Тестове сповіщення' : 'Test notification')}
+              className="text-xs font-medium text-primary-ink hover:underline"
             >
-              <Trash2 className="h-3.5 w-3.5" />
-              <span>{isUk ? 'Очистити дані' : 'Clear data'}</span>
-            </button>
-          </div>
-
-          {!isLocalMode && (
-            <button
-              type="button"
-              onClick={() => setLogoutModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-border px-3 py-2 font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span>{t('settings.logout')}</span>
+              {isUk ? 'Надіслати тест' : 'Send test'}
             </button>
           )}
-        </section>
-      </div>
+        </div>
+
+        <div className="p-5 grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+          {(Object.keys(notificationPreferences.categories) as (keyof NotificationPreferences['categories'])[]).map(
+            catKey => {
+              const enabled = notificationPreferences.categories[catKey].enabled;
+              return (
+                <button
+                  key={catKey}
+                  type="button"
+                  onClick={() => toggleNotifCat(catKey)}
+                  className={`rounded-xl border px-3 py-2 text-left font-medium transition-colors ${
+                    enabled
+                      ? 'border-primary bg-accent text-accent-foreground'
+                      : 'border-border text-muted-foreground hover:bg-muted/40'
+                  }`}
+                >
+                  {t(`settings.notifCat.${catKey}`)}
+                </button>
+              );
+            }
+          )}
+        </div>
+      </section>
+
+      {/* 8. Data, Backup, Onboarding & Account */}
+      <section className="rounded-2xl border border-border bg-card p-5 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => navigate('/export')}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-border px-3 py-2 font-medium text-foreground hover:bg-muted/60"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>{t('export.docxPageTitle')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              reopenOnboarding();
+              navigate('/onboarding');
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-border px-3 py-2 font-medium text-foreground hover:bg-muted/60"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>{isUk ? 'Пройти онбординг знову' : 'Replay onboarding'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setClearModal(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-destructive/30 px-3 py-2 font-medium text-destructive hover:bg-destructive/10"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            <span>{isUk ? 'Очистити дані' : 'Clear data'}</span>
+          </button>
+        </div>
+
+        {!isLocalMode && (
+          <button
+            type="button"
+            onClick={() => setLogoutModal(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-border px-3 py-2 font-medium text-foreground hover:bg-muted/60"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            <span>{t('settings.logout')}</span>
+          </button>
+        )}
+      </section>
 
       {/* Logout Modal */}
       <Modal
@@ -983,19 +1057,19 @@ export function Settings() {
         title={t('settings.logoutModalTitle')}
       >
         <div className="space-y-4">
-          <p className="text-sm text-slate-600 dark:text-slate-300">{t('settings.logout_confirm')}</p>
+          <p className="text-sm text-muted-foreground">{t('settings.logout_confirm')}</p>
           <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setLogoutModal(false)}
-              className="rounded-xl border border-border px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
+              className="rounded-xl border border-border px-4 py-2 text-sm text-foreground hover:bg-muted/60"
             >
               {t('common.cancel')}
             </button>
             <button
               type="button"
               onClick={() => void signOut()}
-              className="rounded-xl bg-red-600 text-white px-4 py-2 text-sm font-medium"
+              className="rounded-xl bg-destructive text-destructive-foreground px-4 py-2 text-sm font-medium"
             >
               {t('settings.logoutYes')}
             </button>
@@ -1010,7 +1084,7 @@ export function Settings() {
         title={t('settings.clearModalTitle')}
       >
         <div className="space-y-4">
-          <p className="text-xs font-medium text-red-600 dark:text-red-400">
+          <p className="text-xs font-medium text-destructive">
             {t('settings.clearPrompt')}
           </p>
           <div className="space-y-1.5 text-sm">
@@ -1026,14 +1100,14 @@ export function Settings() {
                 key={item.key}
                 className="flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 cursor-pointer"
               >
-                <span className="text-slate-800 dark:text-slate-200">{item.label}</span>
+                <span className="text-foreground">{item.label}</span>
                 <input
                   type="checkbox"
                   checked={clearItems[item.key]}
                   onChange={e =>
                     setClearItems(p => ({ ...p, [item.key]: e.target.checked }))
                   }
-                  className="rounded text-red-600"
+                  className="rounded accent-destructive"
                 />
               </label>
             ))}
@@ -1042,7 +1116,7 @@ export function Settings() {
             <button
               type="button"
               onClick={() => setClearModal(false)}
-              className="rounded-xl border border-border px-4 py-2 text-sm text-slate-700 dark:text-slate-200"
+              className="rounded-xl border border-border px-4 py-2 text-sm text-foreground hover:bg-muted/60"
             >
               {t('common.cancel')}
             </button>
@@ -1062,13 +1136,18 @@ export function Settings() {
                 });
                 toast.success(t('settings.clearedToast'));
               }}
-              className="rounded-xl bg-red-600 disabled:opacity-40 text-white px-4 py-2 text-sm font-medium"
+              className="rounded-xl bg-destructive disabled:opacity-40 text-destructive-foreground px-4 py-2 text-sm font-medium"
             >
               {t('settings.clearAction')}
             </button>
           </div>
         </div>
       </Modal>
+
+      <CalendarConnectionsModal
+        isOpen={calendarsModalOpen}
+        onClose={() => setCalendarsModalOpen(false)}
+      />
     </div>
   );
 }

@@ -711,7 +711,7 @@ const DEFAULT_UI: UIPreferences = {
   notificationFrequency: 'normal',
   recommendationType: 'balanced',
   automationLevel: 'assisted',
-  designTheme: 'studio_terracotta',
+  designTheme: 'alpine_horizon',
   layoutFormat: 'standard',
   workspaceMode: 'personal',
 };

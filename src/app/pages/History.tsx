@@ -1,29 +1,81 @@
 import { useState, type ReactElement } from 'react';
 import { useNavigate } from 'react-router';
-import { ChevronLeft, Search, CheckCircle2, Plus, Minus, Heart, TrendingUp, Settings, LogIn, Zap, History as HistoryIcon } from 'lucide-react';
-import { useAppContext, ActivityEntry, ActivityModule, ActivityType } from '../context/AppContext';
+import {
+  CheckCircle2,
+  Heart,
+  History as HistoryIcon,
+  LogIn,
+  Minus,
+  Plus,
+  Search,
+  Settings,
+  TrendingUp,
+  Zap,
+} from 'lucide-react';
 import { format } from 'date-fns';
-import { Watermark } from '../components/Watermark';
 import { HelpTip } from '../components/HelpTip';
+import { PageHero } from '../components/PageHero';
+import {
+  useAppContext,
+  ActivityEntry,
+  ActivityModule,
+  ActivityType,
+} from '../context/AppContext';
 import { useLanguage } from '../i18n/LanguageContext';
 
-const TYPE_ICONS: Partial<Record<ActivityType, { icon: ReactElement; color: string }>> = {
-  task_completed: { icon: <CheckCircle2 size={16} className="text-emerald-500" />, color: 'text-emerald-500 bg-emerald-50 dark:bg-emerald-900/20' },
-  task_added: { icon: <Plus size={16} className="text-primary-ink" />, color: 'text-primary-ink bg-accent' },
-  task_removed: { icon: <Minus size={16} className="text-rose-500" />, color: 'text-rose-500 bg-rose-50 dark:bg-rose-900/20' },
-  habit_checked: { icon: <Heart size={16} className="text-rose-500" />, color: 'text-rose-500 bg-rose-50 dark:bg-rose-900/20' },
-  habit_removed: { icon: <Minus size={16} className="text-amber-500" />, color: 'text-amber-500 bg-amber-50 dark:bg-amber-900/20' },
-  transaction_added: { icon: <TrendingUp size={16} className="text-emerald-500" />, color: 'text-emerald-500 bg-emerald-50 dark:bg-emerald-900/20' },
-  goal_updated: { icon: <Zap size={16} className="text-amber-500" />, color: 'text-amber-500 bg-amber-50 dark:bg-amber-900/20' },
-  okr_updated: { icon: <Zap size={16} className="text-purple-500" />, color: 'text-purple-500 bg-purple-50 dark:bg-purple-900/20' },
-  settings_changed: { icon: <Settings size={16} className="text-gray-500" />, color: 'text-gray-500 bg-gray-50 dark:bg-gray-700' },
-  login: { icon: <LogIn size={16} className="text-primary-ink" />, color: 'text-primary-ink bg-accent' },
-  onboarding_completed: { icon: <CheckCircle2 size={16} className="text-primary-ink" />, color: 'text-primary-ink bg-accent' },
+const TYPE_ICONS: Partial<
+  Record<ActivityType, { icon: ReactElement; color: string }>
+> = {
+  task_completed: {
+    icon: <CheckCircle2 size={16} className="text-primary-ink" />,
+    color: 'text-primary-ink bg-accent',
+  },
+  task_added: {
+    icon: <Plus size={16} className="text-primary-ink" />,
+    color: 'text-primary-ink bg-accent',
+  },
+  task_removed: {
+    icon: <Minus size={16} className="text-destructive" />,
+    color: 'text-destructive bg-destructive/10',
+  },
+  habit_checked: {
+    icon: <Heart size={16} className="text-primary-ink" />,
+    color: 'text-primary-ink bg-accent',
+  },
+  habit_removed: {
+    icon: <Minus size={16} className="text-destructive" />,
+    color: 'text-destructive bg-destructive/10',
+  },
+  transaction_added: {
+    icon: <TrendingUp size={16} className="text-primary-ink" />,
+    color: 'text-primary-ink bg-accent',
+  },
+  goal_updated: {
+    icon: <Zap size={16} className="text-primary-ink" />,
+    color: 'text-primary-ink bg-accent',
+  },
+  okr_updated: {
+    icon: <Zap size={16} className="text-primary-ink" />,
+    color: 'text-primary-ink bg-accent',
+  },
+  settings_changed: {
+    icon: <Settings size={16} className="text-muted-foreground" />,
+    color: 'text-muted-foreground bg-muted',
+  },
+  login: {
+    icon: <LogIn size={16} className="text-primary-ink" />,
+    color: 'text-primary-ink bg-accent',
+  },
+  onboarding_completed: {
+    icon: <CheckCircle2 size={16} className="text-primary-ink" />,
+    color: 'text-primary-ink bg-accent',
+  },
 };
 
 export function History() {
   const navigate = useNavigate();
-  const { t, dateLocale } = useLanguage();
+  const { t, language, dateLocale } = useLanguage();
+  const isUk = language === 'uk';
   const { activityLog } = useAppContext();
   const [search, setSearch] = useState('');
   const [activeFilter, setActiveFilter] = useState<ActivityModule | 'all'>('all');
@@ -40,14 +92,18 @@ export function History() {
   const filtered = activityLog.filter(e => {
     const matchesFilter = activeFilter === 'all' || e.module === activeFilter;
     const matchesSearch =
-      !search || e.title.toLowerCase().includes(search.toLowerCase()) || e.description?.toLowerCase().includes(search.toLowerCase());
+      !search ||
+      e.title.toLowerCase().includes(search.toLowerCase()) ||
+      e.description?.toLowerCase().includes(search.toLowerCase());
     return matchesFilter && matchesSearch;
   });
 
   function groupByDate(entries: ActivityEntry[]) {
     const groups: { date: string; items: ActivityEntry[] }[] = [];
     entries.forEach(entry => {
-      const date = format(new Date(entry.timestamp), 'd MMMM yyyy', { locale: dateLocale });
+      const date = format(new Date(entry.timestamp), 'd MMMM yyyy', {
+        locale: dateLocale,
+      });
       const group = groups.find(g => g.date === date);
       if (group) group.items.push(entry);
       else groups.push({ date, items: [entry] });
@@ -58,83 +114,111 @@ export function History() {
   const grouped = groupByDate(filtered);
 
   return (
-    <div className="flex min-h-full flex-col overflow-x-hidden pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] md:pb-12">
-      <div className="md:sticky md:top-0 z-20 border-b border-border bg-card/95 px-4 sm:px-6 lg:px-8 pb-3 pt-4 backdrop-blur-xl">
-        <div className="mx-auto max-w-4xl">
-          <div className="mb-3 flex flex-wrap items-center gap-3">
-            <button onClick={() => navigate(-1)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted text-foreground hover:bg-accent">
-              <ChevronLeft size={20} />
-            </button>
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <div className="min-w-0">
-                <h1 className="text-xl font-bold text-foreground truncate">{t('history.title')}</h1>
-                <p className="text-xs text-muted-foreground">{t('history.eventsCount', { count: activityLog.length })}</p>
-              </div>
-              <HelpTip
-                title={t('history.helpTitle')}
-                description={t('history.helpDesc')}
-              />
-            </div>
-          </div>
+    <div className="p-4 sm:p-6 lg:p-7 space-y-5 max-w-[1440px] mx-auto">
+      <PageHero
+        backButton={{ label: isUk ? 'Назад' : 'Back', onClick: () => navigate(-1) }}
+        icon={<HistoryIcon className="h-4.5 w-4.5" />}
+        title={t('history.title')}
+        subtitle={t('history.eventsCount', { count: activityLog.length })}
+        badge={
+          <HelpTip
+            title={t('history.helpTitle')}
+            description={t('history.helpDesc')}
+          />
+        }
+      />
 
-          <div className="relative mb-3">
-            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <input
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              placeholder={t('history.searchPlaceholder')}
-              className="w-full rounded-xl border border-border bg-muted/60 py-2.5 pl-9 pr-4 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-primary/60"
-            />
-          </div>
-
-          <div className="flex flex-wrap gap-1.5">
-            {filters.map(f => (
-              <button
-                key={f.key}
-                onClick={() => setActiveFilter(f.key)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
-                  activeFilter === f.key ? 'bg-primary text-primary-foreground shadow-xs' : 'bg-muted text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
+      {/* Search & Module Filter */}
+      <section className="rounded-2xl border border-border bg-card p-4 shadow-xs space-y-3">
+        <div className="relative">
+          <Search
+            size={15}
+            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+          />
+          <input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder={t('history.searchPlaceholder')}
+            className="w-full rounded-xl border border-border bg-muted/50 py-2.5 pl-9 pr-4 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-primary/60"
+          />
         </div>
-      </div>
 
-      <div className="mx-auto w-full max-w-4xl flex-1 px-4 sm:px-6 lg:px-8 py-4 sm:py-6">
-        {grouped.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
-            <HistoryIcon size={40} className="text-muted-foreground/40" />
-            <p className="font-medium text-muted-foreground">{t('history.empty')}</p>
-          </div>
-        ) : (
-          grouped.map(group => (
-            <div key={group.date} className="mb-5">
-              <p className="mb-2 px-1 text-xs font-bold uppercase tracking-wider text-muted-foreground">{group.date}</p>
-              <div className="divide-y divide-border rounded-[20px] border border-border bg-card shadow-sm">
+        <div className="inline-flex flex-wrap rounded-xl border border-border bg-muted/50 p-0.5 text-xs">
+          {filters.map(f => (
+            <button
+              key={f.key}
+              type="button"
+              onClick={() => setActiveFilter(f.key)}
+              className={`rounded-lg px-3 py-1.5 font-medium transition-colors whitespace-nowrap ${
+                activeFilter === f.key
+                  ? 'bg-card text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* Date-grouped Event Log */}
+      {grouped.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-border bg-card/50 px-6 py-16 text-center">
+          <HistoryIcon size={36} className="mx-auto mb-3 text-muted-foreground/45" />
+          <p className="text-sm font-medium text-muted-foreground">{t('history.empty')}</p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {grouped.map(group => (
+            <section
+              key={group.date}
+              className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden"
+            >
+              <div className="px-5 py-3 border-b border-border flex items-center justify-between">
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  {group.date}
+                </p>
+                <span className="text-xs text-muted-foreground font-mono tabular-nums">
+                  {group.items.length}
+                </span>
+              </div>
+              <div className="divide-y divide-border/80">
                 {group.items.map(entry => {
-                  const cfg = TYPE_ICONS[entry.type] ?? { icon: <Zap size={14} />, color: 'text-muted-foreground bg-muted' };
+                  const cfg = TYPE_ICONS[entry.type] ?? {
+                    icon: <Zap size={15} />,
+                    color: 'text-muted-foreground bg-muted',
+                  };
                   return (
-                    <div key={entry.id} className="flex items-start gap-3 px-4 py-3.5 first:rounded-t-[20px] last:rounded-b-[20px]">
-                      <div className={`mt-0.5 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-xl ${cfg.color}`}>{cfg.icon}</div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold leading-tight text-foreground">{entry.title}</p>
-                        {entry.description && <p className="mt-0.5 truncate text-xs text-muted-foreground">{entry.description}</p>}
+                    <div
+                      key={entry.id}
+                      className="flex items-start gap-3.5 px-5 py-3.5 hover:bg-muted/35 transition-colors"
+                    >
+                      <div
+                        className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${cfg.color}`}
+                      >
+                        {cfg.icon}
                       </div>
-                      <span className="mt-0.5 flex-shrink-0 text-[10px] font-bold text-muted-foreground">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold leading-snug text-foreground">
+                          {entry.title}
+                        </p>
+                        {entry.description && (
+                          <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                            {entry.description}
+                          </p>
+                        )}
+                      </div>
+                      <span className="mt-0.5 shrink-0 text-xs font-medium text-muted-foreground font-mono tabular-nums">
                         {format(new Date(entry.timestamp), 'HH:mm')}
                       </span>
                     </div>
                   );
                 })}
               </div>
-            </div>
-          ))
-        )}
-        <Watermark />
-      </div>
+            </section>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

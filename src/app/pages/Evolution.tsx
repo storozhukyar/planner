@@ -15,6 +15,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { PageHero } from '../components/PageHero';
 import { useAppContext } from '../context/AppContext';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
@@ -117,40 +118,44 @@ export function Evolution() {
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6">
-      {/* Header */}
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-          {t('nav.evolution')}
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {isUk
+    <div className="p-4 sm:p-6 lg:p-7 space-y-5 max-w-[1440px] mx-auto">
+      <PageHero
+        backButton={{ label: isUk ? 'Назад' : 'Back', onClick: () => navigate(-1) }}
+        icon={<Compass className="h-4.5 w-4.5" />}
+        title={t('nav.evolution')}
+        subtitle={
+          isUk
             ? 'Поступовий розвиток вашої системи: від ясності дня до цілісної архітектури життя'
-            : 'Progressive system growth: from daily clarity to holistic life architecture'}
-        </p>
-      </div>
+            : 'Progressive system growth: from daily clarity to holistic life architecture'
+        }
+        badge={
+          <span className="inline-flex items-center gap-1 rounded-lg bg-accent px-2.5 py-0.5 text-xs font-semibold text-primary-ink font-mono tabular-nums">
+            {t('evo.levelShort', { num: currentStageDef.levelNumber })} / 0{EVOLUTION_STAGE_ORDER.length}
+          </span>
+        }
+      />
 
       {/* Hero Stage Card */}
-      <div className="rounded-xl border border-border bg-card p-5 sm:p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-          <div className="space-y-1.5">
-            <p className="text-xs font-semibold uppercase tracking-wider text-primary-ink">
+      <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 px-5 py-4 border-b border-border">
+          <div className="space-y-1 min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-primary-ink font-mono tabular-nums">
               {t('evo.levelShort', { num: currentStageDef.levelNumber })} · {EVOLUTION_STAGE_ORDER.length} {isUk ? 'рівнів' : 'stages'}
             </p>
-            <h2 className="text-xl font-semibold text-foreground">
+            <h2 className="text-lg font-semibold text-foreground">
               {t(`evo.stage.${evolution.currentStage}.title`)}
             </h2>
-            <p className="text-sm text-slate-600 dark:text-slate-300 max-w-2xl">
+            <p className="text-sm text-muted-foreground max-w-2xl">
               {t(`evo.stage.${evolution.currentStage}.subtitle`)}
             </p>
           </div>
 
           {totalInCurrent > 0 && (
-            <div className="text-left sm:text-right shrink-0">
-              <p className="text-2xl font-semibold text-foreground tabular-nums">
+            <div className="text-left sm:text-right shrink-0 rounded-xl border border-border bg-muted/40 px-4 py-2.5">
+              <p className="text-2xl font-bold text-foreground font-mono tabular-nums leading-none">
                 {completedInCurrent}/{totalInCurrent}
               </p>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-[11px] text-muted-foreground mt-1">
                 {isUk ? 'віх до наступного рівня' : 'milestones to next level'}
               </p>
             </div>
@@ -158,51 +163,57 @@ export function Evolution() {
         </div>
 
         {/* Milestones for advancing */}
-        {totalInCurrent > 0 ? (
-          <div className="space-y-2 pt-3 border-t border-border">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              {isUk ? 'Що відкриває наступний етап' : 'Next stage milestones'}
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {currentStageDef.milestonesToAdvance.map(mId => {
-                const done = evolution.completedMilestones.includes(mId);
-                return (
-                  <div
-                    key={mId}
-                    className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs ${
-                      done
-                        ? 'border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/40 dark:bg-emerald-950/20 text-slate-800 dark:text-slate-200'
-                        : 'border-border bg-slate-50/50 dark:bg-slate-950/30 text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    {done ? (
-                      <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-                    ) : (
-                      <Circle className="h-4 w-4 text-slate-400 shrink-0 mt-0.5" />
-                    )}
-                    <span>{t(`evo.milestone.${mId}`)}</span>
-                  </div>
-                );
-              })}
+        <div className="p-5">
+          {totalInCurrent > 0 ? (
+            <div className="space-y-2.5">
+              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                {isUk ? 'Що відкриває наступний етап' : 'Next stage milestones'}
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {currentStageDef.milestonesToAdvance.map(mId => {
+                  const done = evolution.completedMilestones.includes(mId);
+                  return (
+                    <div
+                      key={mId}
+                      className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs ${
+                        done
+                          ? 'border-primary/30 bg-accent/60 text-foreground'
+                          : 'border-border bg-muted/40 text-muted-foreground'
+                      }`}
+                    >
+                      {done ? (
+                        <CheckCircle2 className="h-4 w-4 text-primary-ink shrink-0 mt-0.5" />
+                      ) : (
+                        <Circle className="h-4 w-4 text-muted-foreground shrink-0 mt-0.5" />
+                      )}
+                      <span>{t(`evo.milestone.${mId}`)}</span>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        ) : (
-          <p className="text-xs text-emerald-700 dark:text-emerald-400 pt-2 border-t border-border">
-            {isUk
-              ? 'Ви досягли повного рівня архітектури системи. Усі модулі доступні для гнучкого налаштування.'
-              : 'You have reached the full architecture level. All modules are open to tailor to your workflow.'}
-          </p>
-        )}
-      </div>
+          ) : (
+            <p className="text-xs text-primary-ink">
+              {isUk
+                ? 'Ви досягли повного рівня архітектури системи. Усі модулі доступні для гнучкого налаштування.'
+                : 'You have reached the full architecture level. All modules are open to tailor to your workflow.'}
+            </p>
+          )}
+        </div>
+      </section>
 
       {/* 5-Stage Evolution Map */}
-      <section className="space-y-3">
-        <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
-          <Compass className="h-4 w-4 text-primary-ink" />
-          <span>{isUk ? '5 етапів розвитку системи' : '5 stages of system growth'}</span>
-        </h2>
+      <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+        <div className="flex items-center gap-2 px-5 py-4 border-b border-border">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent text-primary-ink shrink-0">
+            <Compass className="h-4 w-4" />
+          </div>
+          <h2 className="text-sm font-semibold text-foreground">
+            {isUk ? '5 етапів розвитку системи' : '5 stages of system growth'}
+          </h2>
+        </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           {EVOLUTION_STAGE_ORDER.map((stageId, idx) => {
             const def = STAGE_DEFINITIONS[stageId];
             const isPast = idx < currentStageIdx;
@@ -211,26 +222,26 @@ export function Evolution() {
             return (
               <div
                 key={stageId}
-                className={`rounded-xl border p-4 space-y-2 ${
+                className={`rounded-2xl border p-4 space-y-2 transition-colors ${
                   isCurrent
-                    ? 'border-primary/60 bg-accent/60'
+                    ? 'border-primary/60 bg-accent/55 shadow-xs'
                     : isPast
-                    ? 'border-border bg-card'
-                    : 'border-slate-200/70 dark:border-slate-800/70 bg-slate-50/50 dark:bg-slate-900/50 opacity-85'
+                    ? 'border-border bg-card shadow-xs'
+                    : 'border-border/70 bg-muted/35 opacity-80'
                 }`}
               >
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-muted-foreground tabular-nums">
+                  <span className="font-semibold text-muted-foreground font-mono tabular-nums">
                     {t('evo.levelShort', { num: def.levelNumber })}
                   </span>
                   {isPast ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-600" />
+                    <Check className="h-3.5 w-3.5 text-primary-ink" />
                   ) : isCurrent ? (
-                    <span className="text-[11px] font-medium text-primary-ink">
+                    <span className="text-[11px] font-semibold text-primary-ink">
                       {isUk ? 'Зараз' : 'Current'}
                     </span>
                   ) : (
-                    <Lock className="h-3.5 w-3.5 text-slate-400" />
+                    <Lock className="h-3.5 w-3.5 text-muted-foreground" />
                   )}
                 </div>
                 <p className="text-sm font-semibold text-foreground">
@@ -240,7 +251,7 @@ export function Evolution() {
                   {t(`evo.stage.${stageId}.subtitle`)}
                 </p>
                 {hist && (
-                  <p className="text-[11px] text-slate-400 tabular-nums pt-1">
+                  <p className="text-[11px] text-muted-foreground font-mono tabular-nums pt-1">
                     {format(new Date(hist.unlockedAt), 'd MMM yyyy', { locale: dateLocale })}
                   </p>
                 )}
@@ -251,8 +262,8 @@ export function Evolution() {
       </section>
 
       {/* Modules Grid */}
-      <section className="space-y-3">
-        <div>
+      <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+        <div className="px-5 py-4 border-b border-border">
           <h2 className="text-sm font-semibold text-foreground">
             {isUk ? 'Модулі системи' : 'System modules'}
           </h2>
@@ -263,7 +274,7 @@ export function Evolution() {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
           {MODULE_DEFINITIONS.map(mod => {
             const unlocked = isModuleUnlocked(evolution, mod.id);
             const enabled = isModuleEnabled(evolution, mod.id);
@@ -274,14 +285,14 @@ export function Evolution() {
             return (
               <div
                 key={mod.id}
-                className="rounded-xl border border-border bg-card p-4 flex flex-col justify-between gap-4"
+                className="rounded-2xl border border-border bg-card p-4 shadow-xs flex flex-col justify-between gap-4"
               >
                 <div className="space-y-1.5">
                   <div className="flex items-start justify-between gap-2">
                     <h3 className="text-sm font-semibold text-foreground">
                       {t(`evo.mod.${mod.id}`)}
                     </h3>
-                    <span className="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums shrink-0">
+                    <span className="text-[11px] text-muted-foreground font-mono tabular-nums shrink-0">
                       {t('evo.levelShort', { num: stageNum })}
                     </span>
                   </div>
@@ -309,12 +320,12 @@ export function Evolution() {
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-border text-xs">
                   {!unlocked ? (
                     <button
                       type="button"
                       onClick={() => handleEarlyActivate(mod.id)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground px-3 py-1.5 font-medium transition-colors"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground px-3 py-1.5 font-medium transition-colors"
                     >
                       <Sparkles className="h-3.5 w-3.5" />
                       <span>{isUk ? 'Активувати достроково' : 'Activate early'}</span>
@@ -334,10 +345,10 @@ export function Evolution() {
                         <button
                           type="button"
                           onClick={() => toggleEvolutionModule(mod.id, !enabled)}
-                          className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium transition-colors ${
+                          className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 font-medium transition-colors ${
                             enabled
-                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
-                              : 'border border-border text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                              ? 'bg-accent text-accent-foreground border border-primary/25'
+                              : 'border border-border text-muted-foreground hover:bg-muted/60 hover:text-foreground'
                           }`}
                         >
                           <Power className="h-3 w-3" />
@@ -349,7 +360,7 @@ export function Evolution() {
                             type="button"
                             onClick={() => toggleModuleNavVisibility(mod.id, !hiddenInNav)}
                             title={hiddenInNav ? (isUk ? 'Показати в меню' : 'Show in menu') : (isUk ? 'Сховати з меню' : 'Hide from menu')}
-                            className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                            className="inline-flex items-center gap-1 rounded-xl border border-border px-2 py-1.5 text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                           >
                             {hiddenInNav ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
                             <span>{hiddenInNav ? (isUk ? 'Приховано' : 'Hidden') : (isUk ? 'У меню' : 'In nav')}</span>
@@ -377,28 +388,28 @@ export function Evolution() {
       </section>
 
       {/* Adult Non-Gamified Achievements */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
+      <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-border">
           <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
             <Award className="h-4 w-4 text-primary-ink" />
             <span>{isUk ? 'Досягнення та віхи' : 'Achievements & milestones'}</span>
           </h2>
-          <span className="text-xs text-muted-foreground tabular-nums">
+          <span className="text-xs font-semibold text-muted-foreground font-mono tabular-nums">
             {evolution.achievements.length}/{ACHIEVEMENT_IDS.length}
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {ACHIEVEMENT_IDS.map(achId => {
             const unlocked = evolution.achievements.find(a => a.id === achId);
             const info = ACHIEVEMENT_LABELS[achId];
             return (
               <div
                 key={achId}
-                className={`rounded-xl border p-4 space-y-1.5 ${
+                className={`rounded-2xl border p-4 space-y-1.5 ${
                   unlocked
-                    ? 'border-border bg-card'
-                    : 'border-slate-200/70 dark:border-slate-800/60 bg-slate-50/40 dark:bg-slate-900/40 opacity-70'
+                    ? 'border-border bg-card shadow-xs'
+                    : 'border-border/70 bg-muted/35 opacity-70'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -406,16 +417,16 @@ export function Evolution() {
                     {isUk ? info.uk : info.en}
                   </p>
                   {unlocked ? (
-                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                    <CheckCircle2 className="h-3.5 w-3.5 text-primary-ink shrink-0" />
                   ) : (
-                    <Circle className="h-3.5 w-3.5 text-slate-300 dark:text-slate-700 shrink-0" />
+                    <Circle className="h-3.5 w-3.5 text-muted-foreground/50 shrink-0" />
                   )}
                 </div>
                 <p className="text-xs text-muted-foreground leading-relaxed">
                   {isUk ? info.descUk : info.descEn}
                 </p>
                 {unlocked && (
-                  <p className="text-[11px] text-slate-400 tabular-nums pt-0.5">
+                  <p className="text-[11px] text-muted-foreground font-mono tabular-nums pt-0.5">
                     {format(new Date(unlocked.unlockedAt), 'd MMM yyyy', { locale: dateLocale })}
                   </p>
                 )}
@@ -427,17 +438,17 @@ export function Evolution() {
 
       {/* Dismissed Hints Recovery */}
       {evolution.dismissedHints.length > 0 && (
-        <section className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-3">
-          <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+        <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+          <div className="flex items-center gap-2 px-5 py-4 border-b border-border text-sm font-semibold text-foreground">
             <Lightbulb className="h-4 w-4 text-primary-ink" />
             <span>{isUk ? 'Приховані підказки' : 'Dismissed hints'}</span>
           </div>
-          <div className="divide-y divide-border">
+          <div className="divide-y divide-border/80">
             {evolution.dismissedHints.map(hId => {
               const label = HINT_LABELS[hId];
               return (
-                <div key={hId} className="py-2 flex items-center justify-between gap-3 text-xs">
-                  <span className="text-slate-700 dark:text-slate-300">
+                <div key={hId} className="px-5 py-3 flex items-center justify-between gap-3 text-xs">
+                  <span className="text-foreground">
                     {label ? (isUk ? label.uk : label.en) : hId}
                   </span>
                   <button

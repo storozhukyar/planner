@@ -88,18 +88,18 @@ export function Splash({
       ? {
           catKey: 'splash.cat.tip',
           Icon: Lightbulb,
-          badgeClass: 'border-amber-300/30 bg-amber-400/20 text-amber-200',
+          badgeClass: 'border-white/25 bg-white/15 text-white',
         }
       : msgIdx < 10
         ? {
             catKey: 'splash.cat.wish',
             Icon: Sparkles,
-            badgeClass: 'border-sky-300/30 bg-sky-400/20 text-sky-200',
+            badgeClass: 'border-white/25 bg-white/15 text-white',
           }
         : {
             catKey: 'splash.cat.prediction',
             Icon: Compass,
-            badgeClass: 'border-violet-300/30 bg-violet-400/20 text-violet-200',
+            badgeClass: 'border-white/25 bg-white/15 text-white',
           };
 
   const { Icon } = meta;
@@ -173,8 +173,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return (
       <Shell>
         <Card>
-          <h2 className="mb-2 text-lg font-bold text-gray-900 dark:text-white">{t('auth.unconfiguredTitle')}</h2>
-          <p className="mb-3 text-sm leading-relaxed text-gray-600 dark:text-gray-400">
+          <h2 className="mb-2 text-lg font-bold text-foreground">{t('auth.unconfiguredTitle')}</h2>
+          <p className="mb-3 text-sm leading-relaxed text-muted-foreground">
             {t('auth.unconfiguredDesc')}
           </p>
         </Card>
@@ -186,13 +186,13 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return (
       <Shell>
         <Card>
-          <h2 className="mb-2 text-lg font-bold text-gray-900 dark:text-white">{t('auth.deniedTitle')}</h2>
-          <p className="mb-5 text-sm text-gray-600 dark:text-gray-400">
+          <h2 className="mb-2 text-lg font-bold text-foreground">{t('auth.deniedTitle')}</h2>
+          <p className="mb-5 text-sm text-muted-foreground">
             {t('auth.deniedDesc', { email: user?.email || '' })}
           </p>
           <button
             onClick={signOut}
-            className="w-full rounded-xl bg-gray-100 py-3 text-sm font-bold text-gray-700 transition-colors hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
+            className="w-full rounded-xl bg-muted py-3 text-sm font-bold text-foreground transition-colors hover:bg-muted/80"
           >
             {t('auth.switchAccount')}
           </button>
@@ -204,18 +204,18 @@ export function AuthGate({ children }: { children: ReactNode }) {
   return (
     <Shell>
       <Card>
-        <h2 className="mb-1 text-xl font-bold text-gray-900 dark:text-white">{t('auth.signInTitle')}</h2>
-        <p className="mb-5 text-sm text-gray-500 dark:text-gray-400">
+        <h2 className="mb-1 text-xl font-bold text-foreground">{t('auth.signInTitle')}</h2>
+        <p className="mb-5 text-sm text-muted-foreground">
           {t('auth.syncDesc')}
         </p>
         {error && (
-          <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-600 dark:border-rose-900/30 dark:bg-rose-900/20 dark:text-rose-400">
+          <div className="mb-4 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs font-medium text-destructive">
             {error.startsWith('auth.') ? t(error) : error}
           </div>
         )}
         <button
           onClick={signIn}
-          className="flex w-full items-center justify-center gap-3 rounded-xl border border-gray-200 bg-white py-3.5 font-bold text-gray-800 shadow-sm transition-all hover:bg-gray-50 active:scale-[0.98] dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100 dark:hover:bg-gray-700"
+          className="flex w-full items-center justify-center gap-3 rounded-xl border border-border bg-card py-3.5 font-bold text-foreground shadow-sm transition-all hover:bg-muted/60 active:scale-[0.98]"
         >
           <GoogleMark />
           {t('auth.googleSignIn')}

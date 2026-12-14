@@ -501,7 +501,7 @@ export function AIAssistantModal({
     >
       <div className="space-y-4">
         {/* Privacy scope transparency bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-slate-50/70 dark:bg-slate-800/40 px-3 py-2 text-[11px] text-slate-600 dark:text-slate-300">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/50 px-3 py-2 text-[11px] text-muted-foreground">
           <div className="flex items-center gap-1.5 min-w-0">
             <Shield className="h-3.5 w-3.5 text-primary-ink shrink-0" />
             <span className="truncate">
@@ -533,7 +533,7 @@ export function AIAssistantModal({
             className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 px-2 font-medium whitespace-nowrap ${
               tab === 'assistant'
                 ? 'bg-primary text-primary-foreground'
-                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
             }`}
           >
             <MessageSquare className="h-3.5 w-3.5" />
@@ -546,7 +546,7 @@ export function AIAssistantModal({
             className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 px-2 font-medium whitespace-nowrap ${
               tab === 'co-plan'
                 ? 'bg-primary text-primary-foreground'
-                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
             }`}
           >
             <MessageCircleQuestion className="h-3.5 w-3.5" />
@@ -559,7 +559,7 @@ export function AIAssistantModal({
             className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 px-2 font-medium whitespace-nowrap ${
               tab === 'agent'
                 ? 'bg-primary text-primary-foreground'
-                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
             }`}
           >
             <Sparkles className="h-3.5 w-3.5" />
@@ -573,7 +573,7 @@ export function AIAssistantModal({
               className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 px-2 font-medium whitespace-nowrap ${
                 tab === 'receipt'
                   ? 'bg-primary text-primary-foreground'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
               }`}
             >
               <Receipt className="h-3.5 w-3.5" />
@@ -587,7 +587,7 @@ export function AIAssistantModal({
             className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 px-2 font-medium whitespace-nowrap ${
               tab === 'note-photo'
                 ? 'bg-primary text-primary-foreground'
-                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
             }`}
           >
             <NotebookPen className="h-3.5 w-3.5" />
@@ -616,7 +616,7 @@ export function AIAssistantModal({
                   ? 'Запитайте по своїх задачах, нотатках або попросіть скласти спокійний план...'
                   : 'Ask about your tasks, notes, or request a realistic plan...'
               }
-              className="w-full rounded-xl border border-border bg-card p-3 text-sm text-foreground placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-ring/30"
+              className="w-full rounded-xl border border-border bg-card p-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/30"
             />
 
             <AiErrorCallout
@@ -636,13 +636,13 @@ export function AIAssistantModal({
 
             {assistantResult && (
               <div className="space-y-3 pt-2 border-t border-border max-h-72 overflow-y-auto">
-                <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed whitespace-pre-wrap">
+                <p className="text-sm text-foreground leading-relaxed whitespace-pre-wrap">
                   {assistantResult.answer}
                 </p>
 
                 {assistantResult.citedNotes.length > 0 && (
                   <div className="space-y-1">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                       {isUk ? 'Посилання на ваші нотатки' : 'Cited notes'}
                     </p>
                     <div className="flex flex-wrap gap-2">
@@ -669,7 +669,7 @@ export function AIAssistantModal({
                   assistantResult.proposedNotes.length > 0 ||
                   assistantResult.proposedGoals.length > 0) && (
                   <div className="space-y-2 pt-2 border-t border-border">
-                    <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    <p className="text-xs font-semibold text-muted-foreground">
                       {isUk ? 'Пропозиції до збереження (перевірте перед додаванням)' : 'Proposed additions (confirm to save)'}
                     </p>
 
@@ -681,7 +681,7 @@ export function AIAssistantModal({
                           onChange={e => setAssistantChecks(p => ({ ...p, [`pt-${i}`]: e.target.checked }))}
                           className="mt-0.5 rounded text-primary-ink"
                         />
-                        <span className="text-slate-800 dark:text-slate-200">
+                        <span className="text-foreground">
                           {isUk ? 'Задача:' : 'Task:'} {tk.title} {tk.date ? `(${tk.date})` : '(Inbox)'}
                         </span>
                       </label>
@@ -695,7 +695,7 @@ export function AIAssistantModal({
                           onChange={e => setAssistantChecks(p => ({ ...p, [`pe-${i}`]: e.target.checked }))}
                           className="mt-0.5 rounded text-primary-ink"
                         />
-                        <span className="text-slate-800 dark:text-slate-200">
+                        <span className="text-foreground">
                           {isUk ? 'Подія:' : 'Event:'} {ev.title} ({ev.date} {ev.time})
                         </span>
                       </label>
@@ -709,7 +709,7 @@ export function AIAssistantModal({
                           onChange={e => setAssistantChecks(p => ({ ...p, [`pn-${i}`]: e.target.checked }))}
                           className="mt-0.5 rounded text-primary-ink"
                         />
-                        <span className="text-slate-800 dark:text-slate-200">
+                        <span className="text-foreground">
                           {isUk ? 'Нотатка:' : 'Note:'} {nt.title}
                         </span>
                       </label>
@@ -723,7 +723,7 @@ export function AIAssistantModal({
                           onChange={e => setAssistantChecks(p => ({ ...p, [`pg-${i}`]: e.target.checked }))}
                           className="mt-0.5 rounded text-primary-ink"
                         />
-                        <span className="text-slate-800 dark:text-slate-200">
+                        <span className="text-foreground">
                           {isUk ? 'Ціль:' : 'Goal:'} {gl.title}
                         </span>
                       </label>
@@ -732,7 +732,7 @@ export function AIAssistantModal({
                     <button
                       type="button"
                       onClick={applyAssistantProposals}
-                      className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white py-2 text-xs font-medium"
+                      className="w-full rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground py-2 text-xs font-medium"
                     >
                       {isUk ? 'Зберегти обране' : 'Save selected'}
                     </button>
@@ -756,7 +756,7 @@ export function AIAssistantModal({
                     ? 'Напишіть або надиктуйте вільним текстом задачі, події, витрати чи нотатки...'
                     : 'Type or dictate tasks, events, expenses, or notes...'
                 }
-                className="w-full rounded-xl border border-border bg-card p-3 pr-11 text-sm text-foreground placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-ring/30"
+                className="w-full rounded-xl border border-border bg-card p-3 pr-11 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/30"
               />
               <button
                 type="button"
@@ -764,8 +764,8 @@ export function AIAssistantModal({
                 aria-label="Voice input"
                 className={`absolute right-2.5 bottom-2.5 rounded-lg p-2 transition-colors ${
                   listening
-                    ? 'bg-red-600 text-white'
-                    : 'bg-muted text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                    ? 'bg-destructive text-destructive-foreground'
+                    : 'bg-muted text-muted-foreground hover:text-foreground'
                 }`}
               >
                 {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
@@ -789,13 +789,13 @@ export function AIAssistantModal({
 
             {parsed && (
               <div className="space-y-3 pt-2 border-t border-border max-h-72 overflow-y-auto">
-                <p className="text-xs text-slate-600 dark:text-slate-300">{parsed.summary}</p>
+                <p className="text-xs text-muted-foreground">{parsed.summary}</p>
 
                 {parsed.transactions.length > 0 && financeAccounts.length > 0 && (
                   <select
                     value={agentAccountId}
                     onChange={e => setAgentAccountId(e.target.value)}
-                    className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-100"
+                    className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-foreground"
                   >
                     <option value="">{isUk ? 'Рахунок для транзакцій (опціонально)' : 'Account (optional)'}</option>
                     {financeAccounts.map(a => (
@@ -815,7 +815,7 @@ export function AIAssistantModal({
                         onChange={e => setSelectedKeys(p => ({ ...p, [`t-${i}`]: e.target.checked }))}
                         className="mt-0.5 rounded text-primary-ink"
                       />
-                      <span className="text-slate-800 dark:text-slate-200">
+                      <span className="text-foreground">
                         ✅ {tk.title} {tk.date ? `(${tk.date})` : '(Inbox)'}
                       </span>
                     </label>
@@ -828,7 +828,7 @@ export function AIAssistantModal({
                         onChange={e => setSelectedKeys(p => ({ ...p, [`e-${i}`]: e.target.checked }))}
                         className="mt-0.5 rounded text-primary-ink"
                       />
-                      <span className="text-slate-800 dark:text-slate-200">
+                      <span className="text-foreground">
                         📅 {ev.title} ({ev.date} {ev.time})
                       </span>
                     </label>
@@ -841,7 +841,7 @@ export function AIAssistantModal({
                         onChange={e => setSelectedKeys(p => ({ ...p, [`tx-${i}`]: e.target.checked }))}
                         className="mt-0.5 rounded text-primary-ink"
                       />
-                      <span className="text-slate-800 dark:text-slate-200">
+                      <span className="text-foreground">
                         {tx.type === 'income' ? '+' : '−'}
                         {formatMoney(tx.amount, tx.currency || 'UAH', language)} · {tx.title} ({tx.category})
                       </span>
@@ -855,7 +855,7 @@ export function AIAssistantModal({
                         onChange={e => setSelectedKeys(p => ({ ...p, [`h-${i}`]: e.target.checked }))}
                         className="mt-0.5 rounded text-primary-ink"
                       />
-                      <span className="text-slate-800 dark:text-slate-200">
+                      <span className="text-foreground">
                         {hb.icon || '🎯'} {hb.name}
                       </span>
                     </label>
@@ -868,7 +868,7 @@ export function AIAssistantModal({
                         onChange={e => setSelectedKeys(p => ({ ...p, [`g-${i}`]: e.target.checked }))}
                         className="mt-0.5 rounded text-primary-ink"
                       />
-                      <span className="text-slate-800 dark:text-slate-200">🎯 {gl.title}</span>
+                      <span className="text-foreground">🎯 {gl.title}</span>
                     </label>
                   ))}
                   {(parsed.notes || []).map((nt, i) => (
@@ -879,7 +879,7 @@ export function AIAssistantModal({
                         onChange={e => setSelectedKeys(p => ({ ...p, [`n-${i}`]: e.target.checked }))}
                         className="mt-0.5 rounded text-primary-ink"
                       />
-                      <span className="text-slate-800 dark:text-slate-200">📝 {nt.title}</span>
+                      <span className="text-foreground">📝 {nt.title}</span>
                     </label>
                   ))}
                 </div>
@@ -887,7 +887,7 @@ export function AIAssistantModal({
                 <button
                   type="button"
                   onClick={applyParsedItems}
-                  className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white py-2 text-xs font-medium inline-flex items-center justify-center gap-1.5"
+                  className="w-full rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground py-2 text-xs font-medium inline-flex items-center justify-center gap-1.5"
                 >
                   <Check className="h-3.5 w-3.5" />
                   <span>{isUk ? 'Підтвердити та зберегти' : 'Confirm & save'}</span>
@@ -950,7 +950,7 @@ export function AIAssistantModal({
               <button
                 type="button"
                 onClick={() => noteFileInputRef.current?.click()}
-                className="w-full rounded-xl border border-dashed border-slate-300 dark:border-slate-700 py-10 flex flex-col items-center gap-2 text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800/50"
+                className="w-full rounded-xl border border-dashed border-border py-10 flex flex-col items-center gap-2 text-muted-foreground hover:bg-muted/50"
               >
                 <NotebookPen className="h-6 w-6" />
                 <span className="text-xs font-medium">
@@ -972,13 +972,13 @@ export function AIAssistantModal({
                 <img
                   src={noteFilePreview}
                   alt="Note preview"
-                  className="max-h-48 w-full object-contain rounded-xl border border-border bg-slate-50 dark:bg-slate-950"
+                  className="max-h-48 w-full object-contain rounded-xl border border-border bg-muted/40"
                 />
                 <div className="flex gap-2">
                   <button
                     type="button"
                     onClick={() => setNoteCropping(true)}
-                    className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200"
+                    className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-muted/50"
                   >
                     <Crop className="h-3.5 w-3.5" />
                     <span>{isUk ? 'Обрізати' : 'Crop'}</span>
@@ -986,7 +986,7 @@ export function AIAssistantModal({
                   <button
                     type="button"
                     onClick={() => noteFileInputRef.current?.click()}
-                    className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200"
+                    className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-muted/50"
                   >
                     <Upload className="h-3.5 w-3.5" />
                     <span>{isUk ? 'Інше фото' : 'Change'}</span>
@@ -1010,7 +1010,7 @@ export function AIAssistantModal({
 
             {noteDraft && (
               <div className="space-y-3 pt-2 border-t border-border text-xs max-h-72 overflow-y-auto">
-                <label className="flex items-center gap-2 cursor-pointer font-medium text-slate-800 dark:text-slate-200">
+                <label className="flex items-center gap-2 cursor-pointer font-medium text-foreground">
                   <input
                     type="checkbox"
                     checked={saveAsNote}
@@ -1020,7 +1020,7 @@ export function AIAssistantModal({
                   <span>{isUk ? 'Зберегти у Базу знань' : 'Save to Knowledge Notes'}: {noteDraft.noteTitle}</span>
                 </label>
 
-                <p className="text-slate-600 dark:text-slate-300 whitespace-pre-wrap rounded-lg bg-slate-50 dark:bg-slate-800/50 p-2.5">
+                <p className="text-muted-foreground whitespace-pre-wrap rounded-lg bg-muted/50 p-2.5">
                   {noteDraft.transcribedText || noteDraft.summary}
                 </p>
 
@@ -1039,7 +1039,7 @@ export function AIAssistantModal({
                 <button
                   type="button"
                   onClick={saveNotePhotoItems}
-                  className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white py-2 text-xs font-medium"
+                  className="w-full rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground py-2 text-xs font-medium"
                 >
                   {isUk ? 'Зберегти вибране' : 'Save selected'}
                 </button>

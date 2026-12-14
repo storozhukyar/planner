@@ -614,91 +614,88 @@ export function Layout() {
     return 'NEXOS';
   }, [navItems, location.pathname, t, isUk]);
 
-  const headerDateFormatted = useMemo(
-    () => format(new Date(), 'd MMMM, yyyy', { locale: dateLocale }),
+  const topBarDateLabel = useMemo(
+    () => format(new Date(), 'EEEEEE, d MMMM', { locale: dateLocale }),
     [dateLocale]
   );
 
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-background text-foreground">
-      {/* Desktop Left Sidebar */}
-      <aside className="hidden md:flex md:w-52 lg:w-60 md:flex-col md:border-r md:border-border md:bg-sidebar md:p-3 shrink-0">
-        {/* Clean Brand Wordmark */}
-        <div className="mb-3 flex items-center justify-between gap-2 px-1.5 pt-0.5">
+      {/* Desktop / Tablet Left Sidebar */}
+      <aside className="hidden md:flex md:w-56 lg:w-64 md:flex-col md:border-r md:border-sidebar-border md:bg-sidebar md:text-sidebar-foreground md:p-3.5 shrink-0 transition-colors">
+        {/* Brand Wordmark + Tagline */}
+        <div className="mb-4 flex items-center justify-between gap-2 px-1.5 pt-0.5">
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="flex items-center gap-2 min-w-0 text-left whitespace-nowrap shrink-0"
+            className="flex items-center gap-2.5 min-w-0 text-left whitespace-nowrap shrink-0"
           >
-            <NexosLogo size={26} />
-            <span className="text-sm font-bold tracking-tight text-foreground whitespace-nowrap">
-              NEXOS
-            </span>
+            <NexosLogo size={28} />
+            <div className="min-w-0">
+              <span className="block text-sm font-bold tracking-wider text-sidebar-foreground whitespace-nowrap leading-tight">
+                NEXOS
+              </span>
+              <span className="hidden lg:block text-[10px] text-sidebar-muted-foreground leading-tight mt-0.5">
+                {isUk ? 'Плануй. Розвивайся. Живи.' : 'Plan. Grow. Live.'}
+              </span>
+            </div>
           </button>
           <SyncStatusBadge compact />
         </div>
 
-        {/* Linear-style Quick Actions */}
+        {/* Quick Actions */}
         <div className="mb-4 space-y-1.5">
           <div className="flex gap-1.5">
             <button
               type="button"
               onClick={() => openQuickCreate(null, 'create')}
-              className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary-hover whitespace-nowrap shrink-0"
+              className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-xs transition-colors hover:bg-primary-hover whitespace-nowrap shrink-0"
             >
               <Plus size={14} />
               <span>{t('common.add')}</span>
             </button>
             <button
               type="button"
-              onClick={() => setSearchOpen(true)}
-              title={`${t('cmdk.openBtn')} (Ctrl+K)`}
-              aria-label={t('cmdk.openBtn')}
-              className="flex h-8 items-center justify-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground shrink-0"
+              onClick={openDefaultAi}
+              title={t('nav.ai')}
+              aria-label={t('nav.ai')}
+              className="flex h-9 items-center justify-center gap-1 rounded-xl border border-sidebar-border bg-sidebar-foreground/5 px-2.5 text-xs font-medium text-sidebar-foreground transition-colors hover:bg-sidebar-foreground/10 shrink-0"
             >
-              <Search size={13} />
-              <span className="text-[11px] font-mono">⌘K</span>
+              <Sparkles size={14} />
+              <span className="hidden lg:inline">{t('layout.aiShort')}</span>
             </button>
           </div>
-          <button
-            type="button"
-            onClick={openDefaultAi}
-            className="flex h-8 w-full items-center justify-between rounded-lg px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground whitespace-nowrap"
-          >
-            <span className="flex items-center gap-2 truncate">
-              <Sparkles size={13} className="text-primary-ink shrink-0" />
-              <span className="truncate">{t('nav.ai')}</span>
-            </span>
-          </button>
         </div>
 
         {/* Main Navigation */}
-        <nav className="flex-1 space-y-0.5 overflow-y-auto" aria-label="Main Navigation">
+        <nav className="flex-1 space-y-1 overflow-y-auto" aria-label="Main Navigation">
           {navItems.map(item => (
             <NavLink
               key={item.to}
               to={item.to}
               end={item.to === '/'}
               className={({ isActive }) =>
-                `flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-[13px] transition-colors whitespace-nowrap ${
+                `flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-[13px] transition-all whitespace-nowrap ${
                   isActive
-                    ? 'bg-muted font-semibold text-foreground'
-                    : 'font-medium text-muted-foreground hover:bg-muted/50 hover:text-foreground'
+                    ? 'bg-sidebar-accent text-sidebar-accent-foreground font-semibold shadow-sm'
+                    : 'font-medium text-sidebar-muted-foreground hover:bg-sidebar-foreground/8 hover:text-sidebar-foreground'
                 }`
               }
             >
               {({ isActive }) => (
                 <>
                   <span className="flex items-center gap-2.5 min-w-0">
-                    <span className={isActive ? 'text-primary-ink' : 'text-muted-foreground'}>
+                    <span className={isActive ? 'text-sidebar-accent-foreground' : 'text-sidebar-muted-foreground'}>
                       {item.icon}
                     </span>
                     <span className="truncate">{item.label}</span>
                   </span>
                   {item.meta && (
                     <span
-                      className={`text-[11px] font-mono tabular-nums ${
-                        isActive ? 'text-foreground' : 'text-muted-foreground'
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-mono font-semibold tabular-nums ${
+                        isActive
+                          ? 'bg-sidebar-accent-foreground/20 text-sidebar-accent-foreground'
+                          : 'bg-sidebar-foreground/10 text-sidebar-foreground/85'
                       }`}
                     >
                       {item.meta}
@@ -711,36 +708,21 @@ export function Layout() {
         </nav>
 
         {/* Footer System Links */}
-        <div className="space-y-0.5 border-t border-border pt-2.5">
-          <button
-            type="button"
-            onClick={() => navigate('/notifications')}
-            className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
-          >
-            <span className="flex items-center gap-2.5">
-              <Bell size={15} />
-              <span>{t('notif.title')}</span>
-            </span>
-            {unreadCount > 0 && (
-              <span className="font-mono text-[11px] font-semibold tabular-nums text-primary-ink">
-                {unreadCount}
-              </span>
-            )}
-          </button>
+        <div className="space-y-1 border-t border-sidebar-border pt-3">
           <button
             type="button"
             onClick={() => navigate('/history')}
-            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
+            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-sidebar-muted-foreground hover:bg-sidebar-foreground/8 hover:text-sidebar-foreground transition-colors"
           >
-            <HistoryIcon size={15} />
-            <span>{t('history.title')}</span>
+            <HistoryIcon size={16} />
+            <span className="truncate">{t('history.title')}</span>
           </button>
           <button
             type="button"
             onClick={() => navigate('/settings')}
-            className="mt-1 flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted/60"
+            className="mt-1 flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-sidebar-foreground/8"
           >
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted text-xs font-semibold text-foreground">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-sidebar-foreground/15 text-xs font-semibold text-sidebar-foreground">
               {userProfile.avatar ? (
                 <img src={userProfile.avatar} alt={t('settings.avatar')} className="h-full w-full object-cover" />
               ) : (
@@ -748,65 +730,78 @@ export function Layout() {
               )}
             </div>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-medium text-foreground">
+              <p className="truncate text-xs font-semibold text-sidebar-foreground">
                 {userProfile.firstName} {userProfile.lastName}
               </p>
-              <p className="truncate text-[11px] text-muted-foreground">{t('nav.settings')}</p>
+              <p className="truncate text-[11px] text-sidebar-muted-foreground">{t('nav.settings')}</p>
             </div>
-            <SettingsIcon size={13} className="text-muted-foreground shrink-0" />
+            <ChevronRight size={14} className="text-sidebar-muted-foreground shrink-0" />
           </button>
         </div>
       </aside>
 
       {/* Main Content Viewport */}
       <main className="min-w-0 flex-1 flex flex-col overflow-y-auto overflow-x-hidden pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:pb-8">
-        {/* Desktop Minimal Top Bar */}
-        <header className="sticky top-0 z-20 hidden h-12 items-center justify-between gap-4 border-b border-border bg-background/85 px-6 lg:px-8 backdrop-blur-md md:flex shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0 text-xs">
-            <span className="font-semibold text-foreground truncate">
-              {activeRouteLabel}
+        {/* Desktop & Tablet Clean Top Bar */}
+        <header className="sticky top-0 z-20 hidden h-14 items-center justify-between gap-4 border-b border-border bg-card/90 px-6 lg:px-8 backdrop-blur-md md:flex shrink-0">
+          {/* Interactive Search Bar Trigger */}
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            className="flex h-9 w-full max-w-sm items-center justify-between gap-2 rounded-xl border border-border bg-muted/45 px-3 text-xs text-muted-foreground hover:bg-muted/75 hover:text-foreground transition-colors"
+          >
+            <span className="flex items-center gap-2 truncate">
+              <Search size={14} className="shrink-0" />
+              <span className="truncate">{isUk ? 'Пошук...' : 'Search...'}</span>
             </span>
-            <span className="text-border" aria-hidden="true">/</span>
-            <span className="text-muted-foreground capitalize whitespace-nowrap">
-              {headerDateFormatted}
+            <span className="hidden lg:inline rounded border border-border bg-card px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground">
+              ⌘K
             </span>
-          </div>
+          </button>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <ThemeCustomizerPopover />
             <button
               type="button"
               onClick={toggleDarkMode}
               aria-label={isDarkMode ? (isUk ? 'Світла тема' : 'Light mode') : (isUk ? 'Темна тема' : 'Dark mode')}
               title={isDarkMode ? (isUk ? 'Світла тема' : 'Light mode') : (isUk ? 'Темна тема' : 'Dark mode')}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:bg-muted/70 hover:text-foreground transition-colors"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
             >
-              {isDarkMode ? <Sun size={14} /> : <Moon size={14} />}
+              {isDarkMode ? <Sun size={15} /> : <Moon size={15} />}
             </button>
             <button
               type="button"
               onClick={() => navigate('/notifications')}
               aria-label={t('notif.title')}
-              className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-card px-2 text-muted-foreground hover:bg-muted/70 hover:text-foreground transition-colors"
+              className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
             >
-              <Bell size={14} />
+              <Bell size={15} />
               {unreadCount > 0 && (
-                <span className="font-mono text-[11px] font-semibold tabular-nums text-primary-ink">
+                <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground tabular-nums">
                   {unreadCount}
                 </span>
               )}
             </button>
+            <button
+              type="button"
+              onClick={() => navigate('/planner')}
+              className="hidden lg:inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted/60 transition-colors capitalize whitespace-nowrap"
+            >
+              <CalendarDays size={14} className="text-primary-ink shrink-0" />
+              <span>{topBarDateLabel}</span>
+            </button>
           </div>
         </header>
 
-        {/* Mobile Top Bar (compact <= 52px, fits 360px+ without overflow) */}
-        <header className="sticky top-0 z-30 flex h-[52px] items-center justify-between gap-1.5 border-b border-border bg-sidebar/95 px-3 backdrop-blur-md md:hidden shrink-0">
+        {/* Mobile Top Bar (compact <= 54px, fits 360px+ without overflow) */}
+        <header className="sticky top-0 z-30 flex h-[54px] items-center justify-between gap-1.5 border-b border-border bg-card/95 px-3 backdrop-blur-md md:hidden shrink-0">
           <button
             type="button"
             onClick={() => navigate('/')}
             className="flex items-center gap-1.5 min-w-0 whitespace-nowrap shrink-0"
           >
-            <NexosLogo size={22} />
+            <NexosLogo size={24} />
             <span className="hidden min-[350px]:inline text-sm font-bold tracking-wider text-foreground">NEXOS</span>
           </button>
 
@@ -817,7 +812,7 @@ export function Layout() {
               type="button"
               onClick={() => setSearchOpen(true)}
               aria-label={t('cmdk.openBtn')}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground"
             >
               <Search size={15} />
             </button>
@@ -825,7 +820,7 @@ export function Layout() {
               type="button"
               onClick={openDefaultAi}
               aria-label={t('nav.ai')}
-              className="flex h-9 items-center justify-center gap-1 rounded-lg border border-border bg-card px-2 min-[410px]:px-2.5 text-xs font-medium text-foreground whitespace-nowrap"
+              className="flex h-9 items-center justify-center gap-1 rounded-xl border border-border bg-card px-2 min-[410px]:px-2.5 text-xs font-medium text-foreground whitespace-nowrap"
             >
               <Sparkles size={14} className="text-primary-ink shrink-0" />
               <span className="hidden min-[410px]:inline">{t('layout.aiShort')}</span>
@@ -834,7 +829,7 @@ export function Layout() {
               type="button"
               onClick={() => openQuickCreate(null, 'create')}
               aria-label={t('common.add')}
-              className="flex h-9 items-center justify-center gap-1 rounded-lg bg-primary px-2.5 text-xs font-medium text-primary-foreground hover:bg-primary-hover whitespace-nowrap"
+              className="flex h-9 items-center justify-center gap-1 rounded-xl bg-primary px-2.5 text-xs font-medium text-primary-foreground hover:bg-primary-hover whitespace-nowrap"
             >
               <Plus size={14} className="shrink-0" />
               <span className="hidden min-[410px]:inline">{t('common.add')}</span>
@@ -850,9 +845,9 @@ export function Layout() {
       {/* Mobile Bottom Tab Bar (max 4 primary + More sheet) */}
       <nav
         aria-label="Mobile Navigation"
-        className="fixed bottom-0 left-0 right-0 z-40 border-t border-border bg-sidebar/95 backdrop-blur-md pb-safe md:hidden"
+        className="fixed bottom-0 left-0 right-0 z-40 border-t border-border bg-card/95 backdrop-blur-md pb-safe md:hidden"
       >
-        <div className="mx-auto flex h-[56px] max-w-lg items-center justify-around px-1">
+        <div className="mx-auto flex h-[58px] max-w-lg items-center justify-around px-1">
           {mobilePrimaryTabs.map(item => (
             <NavLink
               key={item.to}
@@ -860,7 +855,7 @@ export function Layout() {
               end={item.to === '/'}
               className={({ isActive }) =>
                 `flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap min-w-0 ${
-                  isActive ? 'text-primary-ink' : 'text-muted-foreground'
+                  isActive ? 'text-primary-ink font-semibold' : 'text-muted-foreground'
                 }`
               }
             >
@@ -872,13 +867,13 @@ export function Layout() {
             type="button"
             onClick={() => setMoreSheetOpen(true)}
             className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
-              moreSheetOpen ? 'text-primary-ink' : 'text-muted-foreground'
+              moreSheetOpen ? 'text-primary-ink font-semibold' : 'text-muted-foreground'
             }`}
           >
             <MoreHorizontal size={18} strokeWidth={1.9} />
             <span>{t('nav.more')}</span>
             {unreadCount > 0 && (
-              <span className="absolute top-1 right-4 h-2 w-2 rounded-full bg-primary" aria-hidden="true" />
+              <span className="absolute top-1 right-4 h-2 w-2 rounded-full bg-destructive" aria-hidden="true" />
             )}
           </button>
         </div>
@@ -888,7 +883,7 @@ export function Layout() {
       {moreSheetOpen && (
         <div className="fixed inset-0 z-50 md:hidden">
           <div
-            className="absolute inset-0 bg-slate-950/40 backdrop-blur-[2px]"
+            className="absolute inset-0 bg-background/70 backdrop-blur-xs"
             onClick={() => setMoreSheetOpen(false)}
           />
           <div className="absolute bottom-0 left-0 right-0 rounded-t-2xl border-t border-border bg-card p-4 pb-safe shadow-xl">
@@ -899,7 +894,7 @@ export function Layout() {
               <button
                 type="button"
                 onClick={() => setMoreSheetOpen(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
                 aria-label={t('common.close')}
               >
                 <X size={16} />
@@ -915,13 +910,13 @@ export function Layout() {
                     setMoreSheetOpen(false);
                     navigate(item.to);
                   }}
-                  className="flex w-full items-center justify-between rounded-xl border border-border px-3.5 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                  className="flex w-full items-center justify-between rounded-xl border border-border px-3.5 py-2.5 text-sm font-medium text-foreground hover:bg-muted/60"
                 >
                   <span className="flex items-center gap-2.5">
                     {item.icon}
                     <span>{item.label}</span>
                   </span>
-                  <ChevronRight size={15} className="text-slate-400" />
+                  <ChevronRight size={15} className="text-muted-foreground" />
                 </button>
               ))}
 
@@ -931,7 +926,7 @@ export function Layout() {
                   setMoreSheetOpen(false);
                   navigate('/notifications');
                 }}
-                className="flex w-full items-center justify-between rounded-xl border border-border px-3.5 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                className="flex w-full items-center justify-between rounded-xl border border-border px-3.5 py-2.5 text-sm font-medium text-foreground hover:bg-muted/60"
               >
                 <span className="flex items-center gap-2.5">
                   <Bell size={18} />
@@ -950,19 +945,19 @@ export function Layout() {
                   setMoreSheetOpen(false);
                   navigate('/history');
                 }}
-                className="flex w-full items-center justify-between rounded-xl border border-border px-3.5 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                className="flex w-full items-center justify-between rounded-xl border border-border px-3.5 py-2.5 text-sm font-medium text-foreground hover:bg-muted/60"
               >
                 <span className="flex items-center gap-2.5">
                   <HistoryIcon size={18} />
                   <span>{t('history.title')}</span>
                 </span>
-                <ChevronRight size={15} className="text-slate-400" />
+                <ChevronRight size={15} className="text-muted-foreground" />
               </button>
 
               <button
                 type="button"
                 onClick={toggleDarkMode}
-                className="flex w-full items-center justify-between rounded-xl border border-border px-3.5 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                className="flex w-full items-center justify-between rounded-xl border border-border px-3.5 py-2.5 text-sm font-medium text-foreground hover:bg-muted/60"
               >
                 <span className="flex items-center gap-2.5">
                   {isDarkMode ? <Sun size={18} /> : <Moon size={18} />}
@@ -987,13 +982,13 @@ export function Layout() {
                   setMoreSheetOpen(false);
                   navigate('/settings');
                 }}
-                className="flex w-full items-center justify-between rounded-xl border border-border px-3.5 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                className="flex w-full items-center justify-between rounded-xl border border-border px-3.5 py-2.5 text-sm font-medium text-foreground hover:bg-muted/60"
               >
                 <span className="flex items-center gap-2.5">
                   <SettingsIcon size={18} />
                   <span>{t('nav.settings')}</span>
                 </span>
-                <ChevronRight size={15} className="text-slate-400" />
+                <ChevronRight size={15} className="text-muted-foreground" />
               </button>
             </div>
           </div>
@@ -1016,7 +1011,7 @@ export function Layout() {
                 className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                   commandTab === 'create'
                     ? 'bg-card text-card-foreground shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                    : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
                 <Plus size={14} />
@@ -1028,7 +1023,7 @@ export function Layout() {
                 className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                   commandTab === 'control'
                     ? 'bg-card text-card-foreground shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                    : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
                 <SlidersHorizontal size={14} />
@@ -1040,7 +1035,7 @@ export function Layout() {
                 className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                   commandTab === 'feedback'
                     ? 'bg-card text-card-foreground shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                    : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
                 <MessageSquarePlus size={14} />
@@ -1083,9 +1078,9 @@ export function Layout() {
                       closeCreate();
                       openDefaultAi();
                     }}
-                    className="flex items-center gap-3 rounded-xl border border-border bg-muted/50 p-3.5 text-left transition-colors hover:bg-slate-100/80 dark:hover:bg-slate-800"
+                    className="flex items-center gap-3 rounded-xl border border-border bg-muted/50 p-3.5 text-left transition-colors hover:bg-muted"
                   >
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-primary/20 bg-accent text-primary-ink">
                       <Sparkles size={18} />
                     </span>
                     <div className="min-w-0 flex-1">
@@ -1099,7 +1094,7 @@ export function Layout() {
                   <button
                     type="button"
                     onClick={() => setCreateAction('task')}
-                    className="rounded-xl border border-border p-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                    className="rounded-xl border border-border p-3.5 text-left transition-colors hover:bg-muted/60"
                   >
                     <CheckSquare size={18} className="mb-2 text-primary-ink" />
                     <p className="text-sm font-semibold text-foreground">{t('quickCreate.task')}</p>
@@ -1112,7 +1107,7 @@ export function Layout() {
                     <button
                       type="button"
                       onClick={() => setCreateAction('note')}
-                      className="rounded-xl border border-border p-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                      className="rounded-xl border border-border p-3.5 text-left transition-colors hover:bg-muted/60"
                     >
                       <FileText size={18} className="mb-2 text-primary-ink" />
                       <p className="text-sm font-semibold text-foreground">
@@ -1128,7 +1123,7 @@ export function Layout() {
                     <button
                       type="button"
                       onClick={() => setCreateAction('goal')}
-                      className="rounded-xl border border-border p-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                      className="rounded-xl border border-border p-3.5 text-left transition-colors hover:bg-muted/60"
                     >
                       <Target size={18} className="mb-2 text-primary-ink" />
                       <p className="text-sm font-semibold text-foreground">{t('quickCreate.goal')}</p>
@@ -1141,10 +1136,10 @@ export function Layout() {
                         activateEvolutionModule('goals');
                         setCreateAction('goal');
                       }}
-                      className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                      className="rounded-xl border border-dashed border-border p-3.5 text-left transition-colors hover:bg-muted/60"
                     >
-                      <Target size={18} className="mb-2 text-slate-400" />
-                      <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                      <Target size={18} className="mb-2 text-muted-foreground" />
+                      <p className="text-sm font-semibold text-foreground">
                         {t('quickCreate.goal')} · {isUk ? 'Активувати' : 'Enable'}
                       </p>
                       <p className="mt-0.5 text-xs text-muted-foreground">
@@ -1157,7 +1152,7 @@ export function Layout() {
                     <button
                       type="button"
                       onClick={() => setCreateAction('habit')}
-                      className="rounded-xl border border-border p-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                      className="rounded-xl border border-border p-3.5 text-left transition-colors hover:bg-muted/60"
                     >
                       <Repeat2 size={18} className="mb-2 text-primary-ink" />
                       <p className="text-sm font-semibold text-foreground">{t('quickCreate.habit')}</p>
@@ -1170,7 +1165,7 @@ export function Layout() {
                       <button
                         type="button"
                         onClick={() => setCreateAction('transaction')}
-                        className="rounded-xl border border-border p-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                        className="rounded-xl border border-border p-3.5 text-left transition-colors hover:bg-muted/60"
                       >
                         <ReceiptText size={18} className="mb-2 text-primary-ink" />
                         <p className="text-sm font-semibold text-foreground">{t('quickCreate.finance')}</p>
@@ -1200,10 +1195,10 @@ export function Layout() {
                         activateEvolutionModule('finance');
                         setCreateAction('transaction');
                       }}
-                      className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                      className="rounded-xl border border-dashed border-border p-3.5 text-left transition-colors hover:bg-muted/60"
                     >
-                      <ReceiptText size={18} className="mb-2 text-slate-400" />
-                      <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                      <ReceiptText size={18} className="mb-2 text-muted-foreground" />
+                      <p className="text-sm font-semibold text-foreground">
                         {t('quickCreate.finance')} · {isUk ? 'Активувати' : 'Enable'}
                       </p>
                       <p className="mt-0.5 text-xs text-muted-foreground">
@@ -1220,7 +1215,7 @@ export function Layout() {
                 {financeEnabled && (
                   <div className="rounded-xl border border-border bg-muted/50 p-3.5">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-slate-700 dark:text-slate-300">
+                      <span className="font-semibold text-foreground">
                         {t('layout.fastOpTitle')}
                       </span>
                       <div className="flex flex-wrap items-center gap-2">
@@ -1235,7 +1230,7 @@ export function Layout() {
                           <Receipt size={11} />
                           <span>{isUk ? 'Чек по фото' : 'Receipt'}</span>
                         </button>
-                        <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                        <span className="font-mono tabular-nums text-muted-foreground">
                           {formatMoney(operatingUahNet, 'UAH', language)}
                         </span>
                       </div>
@@ -1246,8 +1241,8 @@ export function Layout() {
                         onClick={() => setFastTxType('expense')}
                         className={`flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded-lg py-1 text-xs font-medium ${
                           fastTxType === 'expense'
-                            ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                            : 'border border-border bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                            ? 'bg-primary text-primary-foreground'
+                            : 'border border-border bg-card text-muted-foreground hover:text-foreground'
                         }`}
                       >
                         <ArrowUpRight size={13} /> {t('quickCreate.expense')}
@@ -1257,8 +1252,8 @@ export function Layout() {
                         onClick={() => setFastTxType('income')}
                         className={`flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded-lg py-1 text-xs font-medium ${
                           fastTxType === 'income'
-                            ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                            : 'border border-border bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                            ? 'bg-primary text-primary-foreground'
+                            : 'border border-border bg-card text-muted-foreground hover:text-foreground'
                         }`}
                       >
                         <ArrowDownRight size={13} /> {t('quickCreate.income')}
@@ -1321,14 +1316,14 @@ export function Layout() {
                 )}
 
                 <div>
-                  <p className="mb-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  <p className="mb-2 text-xs font-semibold text-muted-foreground">
                     {t('layout.tasksTodayCount', {
                       done: todayTasks.filter(item => item.completed).length,
                       total: todayTasks.length,
                     })}
                   </p>
                   {todayTasks.length === 0 ? (
-                    <p className="rounded-xl border border-border p-3 text-center text-xs text-slate-500">
+                    <p className="rounded-xl border border-border p-3 text-center text-xs text-muted-foreground">
                       {t('layout.noTasksToday')}
                     </p>
                   ) : (
@@ -1338,22 +1333,22 @@ export function Layout() {
                           key={item.id}
                           type="button"
                           onClick={() => toggleTask(item.id)}
-                          className="flex min-h-[40px] w-full items-center gap-2.5 rounded-xl border border-border px-3 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                          className="flex min-h-[40px] w-full items-center gap-2.5 rounded-xl border border-border px-3 py-2 text-left hover:bg-muted/60"
                         >
                           {item.completed ? (
-                            <CheckCircle2 size={16} className="shrink-0 text-emerald-600" />
+                            <CheckCircle2 size={16} className="shrink-0 text-primary-ink" />
                           ) : (
-                            <Circle size={16} className="shrink-0 text-slate-400" />
+                            <Circle size={16} className="shrink-0 text-muted-foreground" />
                           )}
                           <span
                             className={`flex-1 truncate text-xs font-medium ${
-                              item.completed ? 'line-through text-slate-400' : 'text-slate-800 dark:text-slate-200'
+                              item.completed ? 'line-through text-muted-foreground' : 'text-foreground'
                             }`}
                           >
                             {item.title}
                           </span>
                           {item.time && (
-                            <span className="font-mono text-[11px] tabular-nums text-slate-400">{item.time}</span>
+                            <span className="font-mono text-[11px] tabular-nums text-muted-foreground">{item.time}</span>
                           )}
                         </button>
                       ))}
@@ -1363,7 +1358,7 @@ export function Layout() {
 
                 {habitsEnabled && habits.length > 0 && (
                   <div>
-                    <p className="mb-2 text-xs font-semibold text-slate-600 dark:text-slate-300">{t('layout.habitsToday')}</p>
+                    <p className="mb-2 text-xs font-semibold text-muted-foreground">{t('layout.habitsToday')}</p>
                     <div className="grid grid-cols-2 gap-2">
                       {habits.map(h => (
                         <button
@@ -1373,11 +1368,11 @@ export function Layout() {
                           className={`flex min-h-[42px] items-center gap-2 rounded-xl border p-2 text-left transition-colors ${
                             h.completedToday
                               ? 'border-primary/40 bg-accent'
-                              : 'border-border hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                              : 'border-border hover:bg-muted/60'
                           }`}
                         >
                           <span className="text-base">{h.icon}</span>
-                          <span className="min-w-0 flex-1 truncate text-xs font-medium text-slate-800 dark:text-slate-200">
+                          <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
                             {h.name}
                           </span>
                         </button>
@@ -1407,7 +1402,7 @@ export function Layout() {
                           className={`flex min-h-[38px] items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-medium transition-colors ${
                             active
                               ? 'bg-primary text-primary-foreground'
-                              : 'border border-border text-slate-600 dark:text-slate-300'
+                              : 'border border-border text-muted-foreground hover:text-foreground'
                           }`}
                         >
                           <KindIcon size={13} />
@@ -1452,7 +1447,7 @@ export function Layout() {
                       {t('layout.feedbackSaveBtn')}
                     </button>
                     {fbJustSaved && (
-                      <span className="text-xs font-medium text-emerald-600">{t('layout.feedbackSavedInline')}</span>
+                      <span className="text-xs font-medium text-primary-ink">{t('layout.feedbackSavedInline')}</span>
                     )}
                   </div>
                 </div>
@@ -1468,8 +1463,8 @@ export function Layout() {
                             onClick={() => setFbFilter(f)}
                             className={`rounded-lg px-2.5 py-1 text-xs font-medium ${
                               fbFilter === f
-                                ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                                : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-100'
+                                ? 'bg-primary text-primary-foreground'
+                                : 'text-muted-foreground hover:text-foreground'
                             }`}
                           >
                             {f === 'all' ? t('common.all') : f === 'open' ? t('feedback.statusOpen') : t('feedback.statusResolved')}
@@ -1492,7 +1487,7 @@ export function Layout() {
                           className="flex items-start justify-between gap-2 rounded-lg border border-border p-2.5 text-xs"
                         >
                           <div className="min-w-0 flex-1">
-                            <p className={`font-medium ${entry.resolved ? 'line-through text-slate-400' : 'text-foreground'}`}>
+                            <p className={`font-medium ${entry.resolved ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
                               {entry.title}
                             </p>
                             <p className="mt-0.5 text-[11px] text-muted-foreground">
@@ -1503,14 +1498,14 @@ export function Layout() {
                             <button
                               type="button"
                               onClick={() => toggleFeedbackResolved(entry.id)}
-                              className="rounded px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                              className="rounded px-2 py-1 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
                             >
                               {entry.resolved ? t('common.reopen') : t('common.done')}
                             </button>
                             <button
                               type="button"
                               onClick={() => removeFeedback(entry.id)}
-                              className="rounded p-1 text-slate-400 hover:text-red-600"
+                              className="rounded p-1 text-muted-foreground hover:text-destructive"
                               aria-label={t('common.delete')}
                             >
                               <Trash2 size={13} />
@@ -1578,7 +1573,7 @@ export function Layout() {
                 />
 
                 <div>
-                  <p className="mb-1.5 text-xs font-medium text-slate-600 dark:text-slate-400">
+                  <p className="mb-1.5 text-xs font-medium text-muted-foreground">
                     {isUk ? 'Куди додати' : 'Where to place'}
                   </p>
                   <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-muted p-1">
@@ -1594,7 +1589,7 @@ export function Layout() {
                         className={`rounded-lg py-1.5 text-xs font-medium transition-colors ${
                           task.placement === opt.id
                             ? 'bg-card text-card-foreground shadow-xs'
-                            : 'text-slate-600 dark:text-slate-400'
+                            : 'text-muted-foreground hover:text-foreground'
                         }`}
                       >
                         {opt.label}
@@ -1672,7 +1667,7 @@ export function Layout() {
                     disabled={!quickNoteDictation.isSupported}
                     className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-40 ${
                       quickNoteDictation.isRecording
-                        ? 'bg-red-600 text-white'
+                        ? 'bg-destructive text-destructive-foreground'
                         : 'bg-primary text-primary-foreground hover:bg-primary-hover'
                     }`}
                   >
@@ -1724,8 +1719,8 @@ export function Layout() {
                     className="rounded-xl border border-border bg-card p-2.5 text-xs text-foreground outline-none"
                   />
                 </div>
-                <div className="space-y-2 rounded-xl border border-border bg-slate-50/60 dark:bg-slate-900/40 p-3">
-                  <p className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                <div className="space-y-2 rounded-xl border border-border bg-muted/40 p-3">
+                  <p className="text-[11px] font-medium text-muted-foreground">
                     {isUk
                       ? 'Прив’язка (опційно — залиште пустим, щоб створити окрему нотатку)'
                       : 'Optional link (leave empty to keep as a standalone note)'}
@@ -1803,7 +1798,7 @@ export function Layout() {
                       className={`rounded-lg py-1.5 text-xs font-medium ${
                         habit.scheduleType === s.id
                           ? 'bg-card text-card-foreground shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400'
+                          : 'text-muted-foreground hover:text-foreground'
                       }`}
                     >
                       {s.label}
@@ -1811,7 +1806,7 @@ export function Layout() {
                   ))}
                 </div>
                 {habit.scheduleType === 'weekly_target' && (
-                  <label className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
+                  <label className="flex items-center justify-between text-xs text-foreground">
                     <span>{isUk ? 'Разів на тиждень' : 'Times per week'}</span>
                     <input
                       type="number"
@@ -1850,7 +1845,7 @@ export function Layout() {
                           className={`rounded-lg py-2 text-xs font-medium ${
                             active
                               ? 'bg-primary text-primary-foreground'
-                              : 'border border-border text-slate-600 dark:text-slate-300'
+                              : 'border border-border text-muted-foreground hover:text-foreground'
                           }`}
                         >
                           {item.l}
@@ -1871,8 +1866,8 @@ export function Layout() {
                     onClick={() => setTransaction(c => ({ ...c, type: 'expense', category: '', isFopIncome: false }))}
                     className={`rounded-xl py-2.5 text-xs font-medium ${
                       transaction.type === 'expense'
-                        ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                        : 'border border-border text-slate-600 dark:text-slate-300'
+                        ? 'bg-primary text-primary-foreground'
+                        : 'border border-border text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     {t('quickCreate.expense')}
@@ -1882,8 +1877,8 @@ export function Layout() {
                     onClick={() => setTransaction(c => ({ ...c, type: 'income', category: '', isFopIncome: false }))}
                     className={`rounded-xl py-2.5 text-xs font-medium ${
                       transaction.type === 'income'
-                        ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                        : 'border border-border text-slate-600 dark:text-slate-300'
+                        ? 'bg-primary text-primary-foreground'
+                        : 'border border-border text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     {t('quickCreate.income')}
@@ -1990,7 +1985,7 @@ export function Layout() {
                   placeholder={isUk ? 'Наступна конкретна дія' : 'Immediate Next Action'}
                   className="w-full rounded-xl border border-border bg-card p-2.5 text-xs text-foreground outline-none"
                 />
-                <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                <label className="flex items-center gap-2 text-xs text-foreground">
                   <input
                     type="checkbox"
                     checked={goal.isWeeklyActive}
@@ -2000,7 +1995,7 @@ export function Layout() {
                 </label>
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-slate-600 dark:text-slate-400">{t('layout.goalStepsOptional')}</span>
+                    <span className="text-xs font-medium text-muted-foreground">{t('layout.goalStepsOptional')}</span>
                     <button
                       type="button"
                       onClick={() => setGoalSteps(c => [...c, { title: '', deadline: '', comment: '' }])}
@@ -2023,7 +2018,7 @@ export function Layout() {
                 </div>
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                    <span className="text-xs font-medium text-muted-foreground">
                       {isUk ? 'Задачі цілі (потраплять у беклог без нав’язаної дати)' : 'Goal tasks (saved to Inbox unless dated)'}
                     </span>
                     <button

@@ -237,7 +237,7 @@ export function CommandSearchModal({ isOpen, onClose, onOpenAi }: CommandSearchM
     <Modal isOpen={isOpen} onClose={onClose} title={isUk ? 'Пошук і швидкий перехід' : 'Quick Search & Jump'}>
       <div className="space-y-4">
         <div className="relative">
-          <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             autoFocus
             type="text"
@@ -248,15 +248,15 @@ export function CommandSearchModal({ isOpen, onClose, onOpenAi }: CommandSearchM
                 ? 'Пошук по задачах, нотатках, цілях або введіть команду...'
                 : 'Search tasks, notes, goals, or enter a quick command...'
             }
-            className="w-full rounded-xl border border-border bg-card pl-9 pr-3 py-2.5 text-sm text-foreground placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-ring/30"
+            className="w-full rounded-xl border border-border bg-card pl-9 pr-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/30"
           />
         </div>
 
         <AiErrorCallout error={aiErr as string | Error | null} onRetry={() => void handleQuickAiParse()} />
 
         {q && (
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-blue-200/70 dark:border-blue-900/50 bg-blue-50/50 dark:bg-blue-950/20 px-3 py-2 text-xs">
-            <span className="text-slate-700 dark:text-slate-300 truncate">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-primary/25 bg-accent/60 px-3 py-2 text-xs">
+            <span className="text-foreground truncate">
               {isUk ? `Розібрати «${query.trim()}» через ШІ` : `Parse "${query.trim()}" with AI`}
             </span>
             <button
@@ -274,7 +274,7 @@ export function CommandSearchModal({ isOpen, onClose, onOpenAi }: CommandSearchM
         <div className="max-h-80 overflow-y-auto space-y-4">
           {matchedNotes.length > 0 && (
             <div className="space-y-1">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 {t('nav.notes')}
               </p>
               {matchedNotes.map(n => (
@@ -282,13 +282,13 @@ export function CommandSearchModal({ isOpen, onClose, onOpenAi }: CommandSearchM
                   key={n.id}
                   type="button"
                   onClick={() => goTo(`/notes?note=${n.id}`)}
-                  className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
+                  className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-muted/60"
                 >
-                  <span className="inline-flex items-center gap-2 text-slate-800 dark:text-slate-200 truncate">
+                  <span className="inline-flex items-center gap-2 text-foreground truncate">
                     <FileText className="h-3.5 w-3.5 text-primary-ink shrink-0" />
                     <span className="truncate">{n.title || (isUk ? 'Без назви' : 'Untitled')}</span>
                   </span>
-                  <ArrowRight className="h-3 w-3 text-slate-400 shrink-0" />
+                  <ArrowRight className="h-3 w-3 text-muted-foreground shrink-0" />
                 </button>
               ))}
             </div>
@@ -296,13 +296,13 @@ export function CommandSearchModal({ isOpen, onClose, onOpenAi }: CommandSearchM
 
           {matchedTasks.length > 0 && (
             <div className="space-y-1">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 {isUk ? 'Задачі' : 'Tasks'}
               </p>
               {matchedTasks.map(tk => (
                 <div
                   key={tk.id}
-                  className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
+                  className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs hover:bg-muted/60"
                 >
                   <button
                     type="button"
@@ -310,18 +310,18 @@ export function CommandSearchModal({ isOpen, onClose, onOpenAi }: CommandSearchM
                     className="flex items-center gap-2 flex-1 text-left min-w-0"
                   >
                     {tk.completed ? (
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                      <CheckCircle2 className="h-3.5 w-3.5 text-primary-ink shrink-0" />
                     ) : (
-                      <Circle className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                      <Circle className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                     )}
-                    <span className={`truncate ${tk.completed ? 'line-through text-slate-400' : 'text-slate-800 dark:text-slate-200'}`}>
+                    <span className={`truncate ${tk.completed ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
                       {tk.title}
                     </span>
                   </button>
                   <button
                     type="button"
                     onClick={() => goTo(tk.date ? '/planner' : '/planner?tab=inbox')}
-                    className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-primary-ink shrink-0"
+                    className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-primary-ink shrink-0"
                   >
                     {!tk.date && <Inbox className="h-3 w-3" />}
                     <span>{tk.date || 'Inbox'}</span>
@@ -333,7 +333,7 @@ export function CommandSearchModal({ isOpen, onClose, onOpenAi }: CommandSearchM
 
           {matchedGoals.length > 0 && (
             <div className="space-y-1">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 {t('nav.goals')}
               </p>
               {matchedGoals.map(g => (
@@ -341,13 +341,13 @@ export function CommandSearchModal({ isOpen, onClose, onOpenAi }: CommandSearchM
                   key={g.id}
                   type="button"
                   onClick={() => goTo('/strategy')}
-                  className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
+                  className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-muted/60"
                 >
-                  <span className="inline-flex items-center gap-2 text-slate-800 dark:text-slate-200 truncate">
+                  <span className="inline-flex items-center gap-2 text-foreground truncate">
                     <Target className="h-3.5 w-3.5 text-primary-ink shrink-0" />
                     <span className="truncate">{g.title}</span>
                   </span>
-                  <ArrowRight className="h-3 w-3 text-slate-400 shrink-0" />
+                  <ArrowRight className="h-3 w-3 text-muted-foreground shrink-0" />
                 </button>
               ))}
             </div>
@@ -355,7 +355,7 @@ export function CommandSearchModal({ isOpen, onClose, onOpenAi }: CommandSearchM
 
           {matchedEvents.length > 0 && (
             <div className="space-y-1">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 {isUk ? 'Події календаря' : 'Calendar events'}
               </p>
               {matchedEvents.map(ev => (
@@ -363,13 +363,13 @@ export function CommandSearchModal({ isOpen, onClose, onOpenAi }: CommandSearchM
                   key={ev.id}
                   type="button"
                   onClick={() => goTo('/planner')}
-                  className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
+                  className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-muted/60"
                 >
-                  <span className="inline-flex items-center gap-2 text-slate-800 dark:text-slate-200 truncate">
-                    <CalendarDays className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                  <span className="inline-flex items-center gap-2 text-foreground truncate">
+                    <CalendarDays className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                     <span className="truncate">{ev.title}</span>
                   </span>
-                  <span className="text-[11px] text-slate-400 tabular-nums shrink-0">{ev.date}</span>
+                  <span className="text-[11px] text-muted-foreground tabular-nums shrink-0">{ev.date}</span>
                 </button>
               ))}
             </div>
@@ -377,7 +377,7 @@ export function CommandSearchModal({ isOpen, onClose, onOpenAi }: CommandSearchM
 
           {matchedTransactions.length > 0 && (
             <div className="space-y-1">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 {t('nav.finance')}
               </p>
               {matchedTransactions.map(tx => (
@@ -385,13 +385,13 @@ export function CommandSearchModal({ isOpen, onClose, onOpenAi }: CommandSearchM
                   key={tx.id}
                   type="button"
                   onClick={() => goTo('/finance')}
-                  className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
+                  className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-muted/60"
                 >
-                  <span className="inline-flex items-center gap-2 text-slate-800 dark:text-slate-200 truncate">
-                    <ReceiptText className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                  <span className="inline-flex items-center gap-2 text-foreground truncate">
+                    <ReceiptText className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                     <span className="truncate">{tx.title}</span>
                   </span>
-                  <span className="text-[11px] font-medium tabular-nums shrink-0 text-slate-600 dark:text-slate-300">
+                  <span className="text-[11px] font-medium tabular-nums shrink-0 text-muted-foreground">
                     {formatMoney(tx.amount, tx.currency || 'UAH', language)}
                   </span>
                 </button>
@@ -401,7 +401,7 @@ export function CommandSearchModal({ isOpen, onClose, onOpenAi }: CommandSearchM
 
           {matchedNav.length > 0 && (
             <div className="space-y-1">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 {isUk ? 'Розділи' : 'Sections'}
               </p>
               {matchedNav.map(item => (
@@ -409,20 +409,20 @@ export function CommandSearchModal({ isOpen, onClose, onOpenAi }: CommandSearchM
                   key={item.to}
                   type="button"
                   onClick={() => goTo(item.to)}
-                  className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-foreground hover:bg-muted/60"
                 >
                   <span className="inline-flex items-center gap-2">
-                    <span className="text-slate-400">{item.icon}</span>
+                    <span className="text-muted-foreground">{item.icon}</span>
                     <span>{item.label}</span>
                   </span>
-                  <ArrowRight className="h-3 w-3 text-slate-400" />
+                  <ArrowRight className="h-3 w-3 text-muted-foreground" />
                 </button>
               ))}
             </div>
           )}
 
           {!hasResults && (
-            <p className="py-6 text-center text-xs text-slate-400">
+            <p className="py-6 text-center text-xs text-muted-foreground">
               {isUk ? 'Збігів не знайдено' : 'No matching items found'}
             </p>
           )}

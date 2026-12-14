@@ -32,13 +32,13 @@ export function EvolutionHint({
 
   return (
     <div
-      className={`rounded-xl border border-blue-200/70 dark:border-blue-900/50 bg-blue-50/55 dark:bg-blue-950/20 px-4 py-3 ${className}`}
+      className={`rounded-xl border border-primary/20 bg-accent/60 px-4 py-3 ${className}`}
     >
       <div className="flex items-start gap-3">
         <Lightbulb className="h-4 w-4 text-primary-ink shrink-0 mt-0.5" />
         <div className="flex-1 min-w-0">
           <p className="text-sm font-semibold text-foreground">{title}</p>
-          <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+          <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">
             {description}
           </p>
           {(actionLabel && (actionPath || onAction)) && (
@@ -60,7 +60,7 @@ export function EvolutionHint({
           onClick={() => dismissHint(hintId)}
           aria-label={t('evo.hint.dismiss')}
           title={t('evo.hint.dismiss')}
-          className="rounded-lg p-1 text-slate-400 hover:text-slate-700 hover:bg-white/70 dark:hover:bg-slate-800 dark:hover:text-slate-200 transition-colors shrink-0"
+          className="rounded-lg p-1 text-muted-foreground hover:text-foreground hover:bg-card/70 transition-colors shrink-0"
         >
           <X className="h-4 w-4" />
         </button>

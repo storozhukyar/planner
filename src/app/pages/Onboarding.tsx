@@ -124,7 +124,7 @@ export function Onboarding() {
         </header>
 
         {/* Hairline progress */}
-        <div className="mt-4 h-1 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+        <div className="mt-4 h-1 w-full rounded-full bg-muted overflow-hidden">
           <div
             className="h-full bg-primary transition-all duration-300"
             style={{ width: `${Math.max(12, stepPct)}%` }}
@@ -141,16 +141,16 @@ export function Onboarding() {
                     ? 'Почни з організації свого дня'
                     : 'Start by organizing your day'}
                 </h1>
-                <p className="mt-2 text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-xl">
+                <p className="mt-2 text-sm text-muted-foreground leading-relaxed max-w-xl">
                   {isUk
                     ? 'Поступово побудуй систему управління власним життям. Без перевантаження на старті — спочатку фокус, вхідні та нотатки.'
                     : 'Gradually build a system to run your life. Simple at start — begin with daily focus, Inbox capture, and notes.'}
                 </p>
               </div>
 
-              <div className="rounded-xl border border-border bg-card p-5 space-y-4">
+              <div className="rounded-2xl border border-border bg-card p-5 shadow-xs space-y-4">
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  <label className="block text-xs font-medium text-muted-foreground">
                     {t('onboarding.first_name')} *
                     <input
                       autoFocus
@@ -160,7 +160,7 @@ export function Onboarding() {
                       className="mt-1.5 w-full rounded-xl border border-border bg-muted/60 px-3.5 py-2.5 text-sm text-foreground outline-none focus:border-primary"
                     />
                   </label>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  <label className="block text-xs font-medium text-muted-foreground">
                     {t('onboarding.last_name')}
                     <input
                       value={lastName}
@@ -172,7 +172,7 @@ export function Onboarding() {
                 </div>
 
                 <div>
-                  <p className="mb-2 text-xs font-medium text-slate-600 dark:text-slate-400">
+                  <p className="mb-2 text-xs font-medium text-muted-foreground">
                     {t('onboarding.language')}
                   </p>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -190,7 +190,7 @@ export function Onboarding() {
                           className={`flex min-h-[38px] items-center gap-2 rounded-xl border px-3 py-1.5 text-left text-xs font-medium transition-colors ${
                             active
                               ? 'border-primary bg-accent text-accent-foreground'
-                              : 'border-border bg-muted/60 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                              : 'border-border bg-muted/60 text-foreground/85 hover:bg-muted'
                           }`}
                         >
                           <span>{item.flag}</span>
@@ -210,15 +210,15 @@ export function Onboarding() {
                 <h2 className="text-2xl font-bold tracking-tight text-foreground">
                   {isUk ? 'Перша задача або думка у Вхідні' : 'First task or Inbox capture'}
                 </h2>
-                <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
+                <p className="mt-1.5 text-sm text-muted-foreground">
                   {isUk
                     ? 'Розділяйте те, що точно робите сьогодні, та ідеї без дати у Вхідних (Inbox).'
                     : 'Separate tasks committed for today from undated thoughts saved in your Inbox.'}
                 </p>
               </div>
 
-              <div className="rounded-xl border border-border bg-card p-5 space-y-4">
-                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+              <div className="rounded-2xl border border-border bg-card p-5 shadow-xs space-y-4">
+                <label className="block text-xs font-medium text-muted-foreground">
                   {isUk ? 'Головна справа на старт' : 'Primary task to begin'}
                   <input
                     autoFocus
@@ -236,7 +236,7 @@ export function Onboarding() {
                     className={`flex items-center gap-2 rounded-xl border p-3 text-left text-xs font-medium transition-colors ${
                       firstTaskPlacement === 'today'
                         ? 'border-primary bg-accent text-accent-foreground'
-                        : 'border-border text-slate-600 dark:text-slate-300'
+                        : 'border-border text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     <CalendarDays size={15} />
@@ -248,7 +248,7 @@ export function Onboarding() {
                     className={`flex items-center gap-2 rounded-xl border p-3 text-left text-xs font-medium transition-colors ${
                       firstTaskPlacement === 'inbox'
                         ? 'border-primary bg-accent text-accent-foreground'
-                        : 'border-border text-slate-600 dark:text-slate-300'
+                        : 'border-border text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     <Inbox size={15} />
@@ -256,7 +256,7 @@ export function Onboarding() {
                   </button>
                 </div>
 
-                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                <label className="block text-xs font-medium text-muted-foreground">
                   {isUk ? 'Додатково у Вхідні (опційно)' : 'Extra Inbox note (optional)'}
                   <input
                     value={secondTaskTitle}
@@ -275,14 +275,14 @@ export function Onboarding() {
                 <h2 className="text-2xl font-bold tracking-tight text-foreground">
                   {isUk ? 'Перша нотатка в базі знань' : 'First knowledge note'}
                 </h2>
-                <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
+                <p className="mt-1.5 text-sm text-muted-foreground">
                   {isUk
                     ? 'Нотатки в NEXOS — це контекст: думки, рішення, конспекти, які згодом можна прив’язувати до цілей та подій.'
                     : 'Notes store context — thoughts, decisions, and references you can link to tasks, events, and goals.'}
                 </p>
               </div>
 
-              <div className="rounded-xl border border-border bg-card p-5 space-y-3">
+              <div className="rounded-2xl border border-border bg-card p-5 shadow-xs space-y-3">
                 <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
                   <FileText size={14} className="text-primary-ink" />
                   <span>{isUk ? 'Категорія: Швидка нотатка' : 'Category: Quick note'}</span>
@@ -311,14 +311,14 @@ export function Onboarding() {
                 <h2 className="text-2xl font-bold tracking-tight text-foreground">
                   {isUk ? 'Система росте разом із вами' : 'A system that grows with you'}
                 </h2>
-                <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
+                <p className="mt-1.5 text-sm text-muted-foreground">
                   {isUk
                     ? 'Ви починаєте з чистого базового контуру. Нові розділи відкриваються природно по мірі практики — або ви можете ввімкнути будь-який модуль достроково.'
                     : 'You start with a calm core workspace. Deeper modules unlock organically through real usage — or manually whenever you choose.'}
                 </p>
               </div>
 
-              <div className="rounded-xl border border-border bg-card divide-y divide-border">
+              <div className="rounded-2xl border border-border bg-card shadow-xs divide-y divide-border/80">
                 {EVOLUTION_STAGE_ORDER.map((stageKey, idx) => {
                   const def = STAGE_DEFINITIONS[stageKey];
                   const isStart = idx === 0;
@@ -361,16 +361,16 @@ export function Onboarding() {
                 <h2 className="text-2xl font-bold tracking-tight text-foreground">
                   {isUk ? 'Рівень 01 «Організатор» готовий' : 'Level 01 “Organizer” is ready'}
                 </h2>
-                <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
+                <p className="mt-1.5 text-sm text-muted-foreground">
                   {isUk
                     ? 'Сьогодні, Планер з Вхідними, Нотатки знань та Базовий огляд вже активовані.'
                     : 'Today, Planner with Inbox, Knowledge Notes, and Basic Review are ready to use.'}
                 </p>
               </div>
 
-              <div className="rounded-xl border border-border bg-card p-5 space-y-4">
+              <div className="rounded-2xl border border-border bg-card p-5 shadow-xs space-y-4">
                 <div>
-                  <div className="flex items-center justify-between text-xs font-medium text-slate-600 dark:text-slate-400 mb-2">
+                  <div className="flex items-center justify-between text-xs font-medium text-muted-foreground mb-2">
                     <span>{t('onboarding.hours')}</span>
                     <span className="font-mono tabular-nums text-foreground">
                       {t('onb.hoursShort', { hours: weeklyHours })}
@@ -426,7 +426,7 @@ export function Onboarding() {
             <button
               type="button"
               onClick={() => setStep(s => (s - 1) as Step)}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-foreground hover:bg-muted/60"
               aria-label={t('common.back')}
             >
               <ArrowLeft size={18} />
@@ -458,7 +458,7 @@ export function Onboarding() {
             <button
               type="button"
               onClick={() => setStep(s => (s + 1) as Step)}
-              className="px-3 py-2 text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 whitespace-nowrap"
+              className="px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground whitespace-nowrap"
             >
               {t('common.skip')}
             </button>

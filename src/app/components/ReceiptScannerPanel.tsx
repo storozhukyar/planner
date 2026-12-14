@@ -388,7 +388,7 @@ export function ReceiptScannerPanel({ onSaved, compact = false }: ReceiptScanner
           <button
             type="button"
             onClick={saveTransaction}
-            className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white py-2 text-xs font-semibold"
+            className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground py-2 text-xs font-semibold"
           >
             <Check className="h-3.5 w-3.5" />
             <span>{isUk ? 'Зберегти у витрати' : 'Save expense'}</span>

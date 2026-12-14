@@ -19,8 +19,10 @@ import {
   ChevronRight,
   Circle,
   Clock,
+  ExternalLink,
   FileText,
   Inbox,
+  Link2,
   Loader2,
   Pause,
   Pencil,
@@ -31,12 +33,16 @@ import {
   Sparkles,
   Timer,
   Trash2,
+  Video,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Modal } from '../components/Modal';
 import { AiErrorCallout } from '../components/AiErrorCallout';
+import { CalendarConnectionsModal } from '../components/CalendarConnectionsModal';
 import { EvolutionHint } from '../components/EvolutionHint';
+import { ExternalEventModal } from '../components/ExternalEventModal';
+import { PageHero } from '../components/PageHero';
 import {
   DEFAULT_POMODORO,
   eventMatchesDate,
@@ -46,9 +52,11 @@ import {
   type EventRecurrence,
   type Task,
 } from '../context/AppContext';
+import { useExternalCalendars } from '../context/ExternalCalendarContext';
 import { useLanguage, type TranslateFn } from '../i18n/LanguageContext';
 import { getLocalizedDateUnits } from '../i18n/helpers';
 import { toDateStr } from '../utils/date';
+import { sanitizeExternalHttpUrl, type ExternalCalendarEvent } from '../utils/icsParser';
 import { generatePlannerOptimization, type PlannerOptimizationResult } from '../ai/nexosAi';
 import { isModuleEnabled } from '../utils/evolution';
 import { getNotesForEvent, getNotesForTask } from '../utils/notes';
@@ -65,10 +73,10 @@ const WEEKDAY_NUMS = [1, 2, 3, 4, 5, 6, 0];
 const DURATION_OPTIONS = [15, 30, 45, 60, 90, 120];
 const EVENT_DOT_COLORS = {
   blue: 'bg-primary',
-  emerald: 'bg-emerald-600',
-  amber: 'bg-amber-600',
-  purple: 'bg-indigo-600',
-  rose: 'bg-red-600',
+  emerald: 'bg-primary/70',
+  amber: 'bg-accent-foreground/70',
+  purple: 'bg-muted-foreground',
+  rose: 'bg-destructive',
 } as const;
 
 function formatRecurrenceLabel(
@@ -128,6 +136,7 @@ export function Planner() {
     recordPomodoroSession,
     openAiAssistant,
   } = useAppContext();
+  const { externalEvents, connectedSourceCount } = useExternalCalendars();
   const { t, dateLocale, language } = useLanguage();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -189,6 +198,8 @@ export function Planner() {
   const [confirmDuration, setConfirmDuration] = useState(30);
 
   const [eventModal, setEventModal] = useState(false);
+  const [connectionsOpen, setConnectionsOpen] = useState(false);
+  const [selectedExternalEvent, setSelectedExternalEvent] = useState<ExternalCalendarEvent | null>(null);
   const [editingEventId, setEditingEventId] = useState<number | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
   const [linkEventNoteSelectId, setLinkEventNoteSelectId] = useState('');
@@ -240,6 +251,11 @@ export function Planner() {
         .filter(ev => eventMatchesDate(ev, activeDateStr))
         .sort((a, b) => (a.isHoliday ? -1 : 0) - (b.isHoliday ? -1 : 0) || (a.time || '').localeCompare(b.time || '')),
     [allEvents, activeDateStr]
+  );
+
+  const dayExternalEvents = useMemo(
+    () => externalEvents.filter(ev => ev.date === activeDateStr),
+    [externalEvents, activeDateStr]
   );
 
   const dayPickerDays = useMemo(() => {
@@ -514,70 +530,83 @@ export function Planner() {
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-5">
+    <div className="p-4 sm:p-6 lg:p-7 space-y-5 max-w-[1440px] mx-auto">
       {/* Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">
-            {t('planner.title')}
-          </h1>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {isUk ? 'Вхідні задачі, реалістичний розклад дня та календар' : 'Inbox capture, realistic day capacity, and calendar'}
-          </p>
-        </div>
+      <PageHero
+        title={t('planner.title')}
+        subtitle={
+          isUk
+            ? 'Вхідні задачі, реалістичний розклад дня та календар'
+            : 'Inbox capture, realistic day capacity, and calendar'
+        }
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={openNewEventModal}
+              className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs sm:text-sm font-semibold text-primary-foreground shadow-xs hover:bg-primary-hover transition-colors whitespace-nowrap"
+            >
+              <CalendarPlus size={15} />
+              <span>{t('planner.addEvent')}</span>
+            </button>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setTimerOpen(o => !o)}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
-              timerOpen
-                ? 'border-primary bg-accent text-accent-foreground'
-                : 'border-border bg-card text-foreground hover:bg-muted/60'
-            }`}
-          >
-            <Timer size={14} />
-            <span>{isUk ? 'Фокус-таймер' : 'Focus timer'}</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => openAiAssistant({ tab: 'co-plan', focus: 'plan' })}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card/90 backdrop-blur-xs px-3.5 py-2.5 text-xs font-medium text-foreground hover:bg-muted/70 transition-colors whitespace-nowrap"
+            >
+              <Sparkles size={14} className="text-primary-ink" />
+              <span>{isUk ? 'Діалог з ШІ' : 'AI Co-plan'}</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => openAiAssistant({ tab: 'co-plan', focus: 'plan' })}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-xs font-medium text-foreground hover:bg-muted/60 transition-colors whitespace-nowrap"
-          >
-            <Sparkles size={14} className="text-primary-ink" />
-            <span>{isUk ? 'Діалог з ШІ' : 'AI Co-plan'}</span>
-          </button>
+            <button
+              type="button"
+              onClick={runAiScheduleOptimization}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card/90 backdrop-blur-xs px-3.5 py-2.5 text-xs font-medium text-foreground hover:bg-muted/70 transition-colors whitespace-nowrap"
+            >
+              <Sparkles size={14} className="text-primary-ink" />
+              <span>{t('planner.aiPlanBtn')}</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={runAiScheduleOptimization}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-xs font-medium text-foreground hover:bg-muted/60 transition-colors whitespace-nowrap"
-          >
-            <Sparkles size={14} className="text-primary-ink" />
-            <span>{t('planner.aiPlanBtn')}</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setTimerOpen(o => !o)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                timerOpen
+                  ? 'border-primary bg-accent text-primary-ink shadow-xs'
+                  : 'border-border bg-card/90 backdrop-blur-xs text-foreground hover:bg-muted/70'
+              }`}
+            >
+              <Timer size={14} className="text-primary-ink" />
+              <span>{isUk ? 'Фокус-таймер' : 'Focus timer'}</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={openNewEventModal}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-medium text-primary-foreground hover:bg-primary-hover transition-colors whitespace-nowrap"
-          >
-            <CalendarPlus size={14} />
-            <span>{t('planner.addEvent')}</span>
-          </button>
-        </div>
-      </header>
+            <button
+              type="button"
+              onClick={() => setConnectionsOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card/90 backdrop-blur-xs px-3.5 py-2.5 text-xs font-medium text-foreground hover:bg-muted/70 transition-colors whitespace-nowrap"
+            >
+              <Link2 size={14} className="text-primary-ink" />
+              <span>{isUk ? 'Google / Teams' : 'Google / Teams'}</span>
+              {connectedSourceCount > 0 && (
+                <span className="rounded-md bg-accent px-1.5 py-0.5 text-[10px] font-mono font-semibold text-primary-ink">
+                  {connectedSourceCount}
+                </span>
+              )}
+            </button>
+          </>
+        }
+      />
 
       {/* Segmented View Switcher */}
-      <div className="grid w-full sm:max-w-xl grid-cols-4 items-center gap-1 rounded-lg border border-border bg-muted/50 p-1">
+      <div className="grid w-full sm:max-w-xl grid-cols-4 items-center gap-1 rounded-xl border border-border bg-muted/50 p-1">
         <button
           type="button"
           onClick={() => changeViewMode('inbox')}
           className={`min-w-0 truncate rounded-lg py-2 px-1.5 sm:px-3 text-[11px] sm:text-xs font-medium transition-colors ${
             viewMode === 'inbox'
               ? 'bg-card text-foreground shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              : 'text-muted-foreground hover:text-foreground'
           }`}
         >
           {isUk ? 'Вхідні' : 'Inbox'} <span className="font-mono tabular-nums">({inboxTasks.length})</span>
@@ -588,7 +617,7 @@ export function Planner() {
           className={`min-w-0 truncate rounded-lg py-2 px-1.5 sm:px-3 text-[11px] sm:text-xs font-medium transition-colors ${
             viewMode === 'day'
               ? 'bg-card text-foreground shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              : 'text-muted-foreground hover:text-foreground'
           }`}
         >
           {t('planner.day')}
@@ -599,7 +628,7 @@ export function Planner() {
           className={`min-w-0 truncate rounded-lg py-2 px-1.5 sm:px-3 text-[11px] sm:text-xs font-medium transition-colors ${
             viewMode === 'week'
               ? 'bg-card text-foreground shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              : 'text-muted-foreground hover:text-foreground'
           }`}
         >
           {t('planner.week')}
@@ -610,7 +639,7 @@ export function Planner() {
           className={`min-w-0 truncate rounded-lg py-2 px-1.5 sm:px-3 text-[11px] sm:text-xs font-medium transition-colors ${
             viewMode === 'month'
               ? 'bg-card text-foreground shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              : 'text-muted-foreground hover:text-foreground'
           }`}
         >
           {t('planner.month')}
@@ -636,8 +665,20 @@ export function Planner() {
             description={t('inbox.subtitle')}
           />
 
-          <section className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row gap-2">
+          <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+            <div className="flex items-center justify-between gap-2 px-5 py-4 border-b border-border">
+              <div className="flex items-center gap-2 min-w-0">
+                <Inbox size={17} className="text-primary-ink shrink-0" />
+                <h2 className="text-sm sm:text-base font-semibold text-foreground truncate">
+                  {t('inbox.title')}
+                </h2>
+                <span className="text-xs font-mono tabular-nums text-muted-foreground">
+                  {inboxTasks.length}
+                </span>
+              </div>
+            </div>
+
+            <div className="p-4 sm:p-5 border-b border-border/80 bg-muted/20 flex flex-col sm:flex-row gap-2">
               <input
                 value={inboxInput}
                 onChange={e => setInboxInput(e.target.value)}
@@ -656,9 +697,9 @@ export function Planner() {
             </div>
 
             {inboxTasks.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-border p-8 text-center">
-                <Inbox size={22} className="mx-auto mb-2 text-slate-400" />
-                <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+              <div className="m-4 sm:m-5 rounded-xl border border-dashed border-border p-8 text-center">
+                <Inbox size={22} className="mx-auto mb-2 text-muted-foreground" />
+                <p className="text-sm font-medium text-foreground">
                   {isUk ? 'У Вхідних чисто' : 'Inbox is clear'}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
@@ -668,17 +709,17 @@ export function Planner() {
                 </p>
               </div>
             ) : (
-              <div className="divide-y divide-border border-t border-border">
+              <div className="divide-y divide-border/80">
                 {inboxTasks.map(task => {
                   const linkedNotes = getNotesForTask(notes, task.id);
                   const goal = task.goalId ? strategicGoals.find(g => g.id === task.goalId) : null;
                   return (
-                    <div key={task.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                    <div key={task.id} className="px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3 hover:bg-muted/30 transition-colors">
                       <div className="flex items-start gap-3 min-w-0 flex-1">
                         <button
                           type="button"
                           onClick={() => requestTaskToggle(task)}
-                          className="mt-0.5 text-slate-300 hover:text-primary-ink dark:text-slate-600 shrink-0"
+                          className="mt-0.5 text-muted-foreground/60 hover:text-primary-ink shrink-0"
                           aria-label={t('dashboard.mark_done')}
                         >
                           <Circle size={18} />
@@ -705,7 +746,7 @@ export function Planner() {
                         <button
                           type="button"
                           onClick={() => handleAssignTaskDate(task, realToday)}
-                          className="rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+                          className="rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-muted/60 whitespace-nowrap"
                         >
                           {isUk ? 'На сьогодні' : 'Today'}
                         </button>
@@ -733,7 +774,7 @@ export function Planner() {
                               setScheduleDateVal(realToday);
                               setScheduleDatePickerId(task.id);
                             }}
-                            className="rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+                            className="rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 whitespace-nowrap"
                           >
                             {isUk ? 'Дата' : 'Date'}
                           </button>
@@ -742,7 +783,7 @@ export function Planner() {
                         <button
                           type="button"
                           onClick={() => removeTask(task.id)}
-                          className="rounded-lg p-1.5 text-slate-400 hover:text-red-600"
+                          className="rounded-lg p-1.5 text-muted-foreground hover:text-destructive"
                           aria-label={t('common.delete')}
                         >
                           <Trash2 size={14} />
@@ -762,10 +803,10 @@ export function Planner() {
         <div className="space-y-5">
           {/* Overdue Triage Banner */}
           {overdueTasks.length > 0 && (
-            <section className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/50 dark:bg-amber-950/20 p-4 space-y-3">
+            <section className="rounded-2xl border border-primary/25 bg-accent/50 p-4 space-y-3 shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-semibold text-amber-900 dark:text-amber-200">
-                  <AlertCircle size={15} className="text-amber-600 shrink-0" />
+                <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                  <AlertCircle size={15} className="text-primary-ink shrink-0" />
                   <span>
                     {isUk
                       ? `Прострочено або не розібрано з минулих днів: ${overdueTasks.length}`
@@ -784,12 +825,12 @@ export function Planner() {
               </div>
 
               {overdueExpanded && (
-                <div className="divide-y divide-amber-200/70 dark:divide-amber-900/40 border-t border-amber-200/70 dark:border-amber-900/40 pt-2">
+                <div className="divide-y divide-border border-t border-border pt-2">
                   {overdueTasks.map(ot => (
                     <div key={ot.id} className="py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div className="min-w-0 flex-1">
                         <p className="font-medium text-foreground truncate">{ot.title}</p>
-                        <p className="text-[11px] font-mono text-slate-500">
+                        <p className="text-[11px] font-mono text-muted-foreground">
                           {ot.deadline || ot.date}
                         </p>
                       </div>
@@ -797,21 +838,21 @@ export function Planner() {
                         <button
                           type="button"
                           onClick={() => handleAssignTaskDate(ot, realToday)}
-                          className="rounded-lg border border-border bg-card px-2.5 py-1 font-medium text-slate-700 dark:text-slate-200"
+                          className="rounded-lg border border-border bg-card px-2.5 py-1 font-medium text-foreground hover:bg-muted"
                         >
                           {isUk ? 'На сьогодні' : 'Today'}
                         </button>
                         <button
                           type="button"
                           onClick={() => handleAssignTaskDate(ot, '')}
-                          className="rounded-lg border border-border bg-card px-2.5 py-1 font-medium text-slate-600 dark:text-slate-300"
+                          className="rounded-lg border border-border bg-card px-2.5 py-1 font-medium text-muted-foreground hover:text-foreground"
                         >
                           {isUk ? 'У Вхідні' : 'Inbox'}
                         </button>
                         <button
                           type="button"
                           onClick={() => requestTaskToggle(ot)}
-                          className="rounded-lg border border-emerald-200 dark:border-emerald-900 bg-card px-2.5 py-1 font-medium text-emerald-700 dark:text-emerald-300"
+                          className="rounded-lg border border-primary/30 bg-accent px-2.5 py-1 font-medium text-primary-ink hover:opacity-90"
                         >
                           ✓
                         </button>
@@ -828,7 +869,7 @@ export function Planner() {
             <button
               type="button"
               onClick={() => setActiveDate(d => addDays(d, -7))}
-              className="flex h-10 w-7 sm:w-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
+              className="flex h-10 w-7 sm:w-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground hover:text-foreground"
               aria-label="Previous week"
             >
               <ChevronLeft size={16} />
@@ -840,18 +881,20 @@ export function Planner() {
                 const isActive = isSameDay(date, activeDate);
                 const isToday = dateStr === realToday;
                 const countTasks = tasks.filter(tk => tk.date === dateStr && !tk.completed).length;
-                const countEvents = allEvents.filter(ev => eventMatchesDate(ev, dateStr)).length;
+                const countEvents =
+                  allEvents.filter(ev => eventMatchesDate(ev, dateStr)).length +
+                  externalEvents.filter(ev => ev.date === dateStr).length;
                 return (
                   <button
                     key={dateStr}
                     type="button"
                     onClick={() => setActiveDate(date)}
-                    className={`min-w-0 flex flex-col items-center justify-center rounded-xl border py-2 px-0.5 sm:px-1 transition-colors ${
+                    className={`min-w-0 flex flex-col items-center justify-center rounded-2xl border py-2.5 px-0.5 sm:px-1 transition-colors shadow-xs ${
                       isActive
                         ? 'border-primary bg-primary text-primary-foreground'
                         : isToday
                           ? 'border-primary/40 bg-card text-foreground'
-                          : 'border-border bg-card text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                          : 'border-border bg-card text-muted-foreground hover:bg-muted/60 hover:text-foreground'
                     }`}
                   >
                     <span className="text-[10px] font-medium uppercase opacity-75 truncate max-w-full">
@@ -860,7 +903,7 @@ export function Planner() {
                     <span className="text-xs sm:text-sm font-semibold font-mono tabular-nums">
                       {format(date, 'd')}
                     </span>
-                    <span className={`mt-0.5 text-[10px] font-mono tabular-nums ${isActive ? 'text-primary-foreground/80' : 'text-slate-400'}`}>
+                    <span className={`mt-0.5 text-[10px] font-mono tabular-nums ${isActive ? 'text-primary-foreground/80' : 'text-muted-foreground'}`}>
                       {countTasks + countEvents > 0 ? `${countTasks + countEvents}` : '·'}
                     </span>
                   </button>
@@ -871,7 +914,7 @@ export function Planner() {
             <button
               type="button"
               onClick={() => setActiveDate(d => addDays(d, 7))}
-              className="flex h-10 w-7 sm:w-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
+              className="flex h-10 w-7 sm:w-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground hover:text-foreground"
               aria-label="Next week"
             >
               <ChevronRight size={16} />
@@ -882,12 +925,12 @@ export function Planner() {
             {/* Tasks & Time Load */}
             <div className="min-w-0 lg:col-span-7 space-y-4">
               {/* Time-Based Load Meter */}
-              <section className="rounded-xl border border-border bg-card p-4 space-y-2.5">
+              <section className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-2.5 shadow-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-foreground capitalize">
                     {format(activeDate, 'EEEE, d MMMM', { locale: dateLocale })}
                   </span>
-                  <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                  <span className="font-mono tabular-nums text-muted-foreground">
                     {Math.round((workload.totalMinutes / 60) * 10) / 10} / {Math.round((workload.capacityMinutes / 60) * 10) / 10} {t('dash.hoursShort')} · {workload.loadPct}%
                   </span>
                 </div>
@@ -895,10 +938,8 @@ export function Planner() {
                   <div
                     className={`h-full transition-all ${
                       workload.status === 'overloaded'
-                        ? 'bg-red-500'
-                        : workload.status === 'balanced'
-                          ? 'bg-primary'
-                          : 'bg-emerald-500'
+                        ? 'bg-destructive'
+                        : 'bg-primary'
                     }`}
                     style={{ width: `${Math.min(100, workload.loadPct)}%` }}
                   />
@@ -915,15 +956,21 @@ export function Planner() {
               </section>
 
               {/* Day Tasks Card */}
-              <section className="rounded-xl border border-border bg-card p-5 space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-base font-semibold text-foreground">
-                    {isUk ? 'Задачі на день' : 'Tasks for the day'}
-                  </h2>
+              <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+                <div className="flex items-center justify-between gap-2 px-5 py-4 border-b border-border">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Clock size={17} className="text-primary-ink shrink-0" />
+                    <h2 className="text-sm sm:text-base font-semibold text-foreground truncate">
+                      {isUk ? 'Задачі на день' : 'Tasks for the day'}
+                    </h2>
+                    <span className="text-xs font-mono tabular-nums text-muted-foreground">
+                      {dayTasks.filter(tk => tk.completed).length}/{dayTasks.length}
+                    </span>
+                  </div>
                   <button
                     type="button"
                     onClick={handleOpenAddTaskForDay}
-                    className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary-hover"
+                    className="inline-flex items-center gap-1 rounded-xl bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary-hover transition-colors whitespace-nowrap"
                   >
                     <Plus size={14} />
                     <span>{t('planner.add_task')}</span>
@@ -931,23 +978,23 @@ export function Planner() {
                 </div>
 
                 {dayTasks.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-border p-6 text-center">
+                  <div className="m-4 sm:m-5 rounded-xl border border-dashed border-border p-6 text-center">
                     <p className="text-xs text-muted-foreground">
                       {isUk ? 'На цю дату ще не заплановано задач.' : 'No tasks scheduled for this date.'}
                     </p>
                   </div>
                 ) : (
-                  <div className="divide-y divide-border border-t border-border">
+                  <div className="divide-y divide-border/80">
                     {dayTasks.map(task => {
                       const linkedNotes = getNotesForTask(notes, task.id);
                       const goal = task.goalId ? strategicGoals.find(g => g.id === task.goalId) : null;
                       return (
-                        <div key={task.id} className="py-3 flex items-start gap-3">
+                        <div key={task.id} className="px-4 sm:px-5 py-3 flex items-start gap-3 hover:bg-muted/30 transition-colors">
                           <button
                             type="button"
                             onClick={() => requestTaskToggle(task)}
                             className={`mt-0.5 shrink-0 ${
-                              task.completed ? 'text-emerald-600' : 'text-slate-300 hover:text-primary-ink dark:text-slate-600'
+                              task.completed ? 'text-primary-ink' : 'text-muted-foreground/50 hover:text-primary-ink'
                             }`}
                             aria-label={task.completed ? t('dashboard.cancel_done') : t('dashboard.mark_done')}
                           >
@@ -962,7 +1009,7 @@ export function Planner() {
                             <p
                               className={`text-sm font-medium ${
                                 task.completed
-                                  ? 'line-through text-slate-400 dark:text-slate-500'
+                                  ? 'line-through text-muted-foreground'
                                   : 'text-foreground'
                               }`}
                             >
@@ -979,7 +1026,7 @@ export function Planner() {
                                 {task.time ? '· ' : ''}{task.duration || 30} {t('common.min')}
                               </span>
                               {task.priority === 'High' && (
-                                <span className="text-red-600 dark:text-red-400 font-medium">· {t('common.high')}</span>
+                                <span className="text-destructive font-medium">· {t('common.high')}</span>
                               )}
                               {goal && <span>· {goal.title}</span>}
                               {linkedNotes.length > 0 && (
@@ -992,7 +1039,7 @@ export function Planner() {
                             type="button"
                             onClick={() => handleAssignTaskDate(task, '')}
                             title={isUk ? 'Перенести у Вхідні' : 'Move to Inbox'}
-                            className="rounded-lg p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                            className="rounded-lg p-1.5 text-muted-foreground hover:text-foreground"
                           >
                             <Inbox size={14} />
                           </button>
@@ -1006,42 +1053,54 @@ export function Planner() {
 
             {/* Right Column: Events & Quick Notes Link */}
             <div className="lg:col-span-5 space-y-4">
-              <section className="rounded-xl border border-border bg-card p-5 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-base font-semibold text-foreground">
+              <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+                <div className="flex items-center justify-between gap-2 px-5 py-4 border-b border-border">
+                  <div className="min-w-0">
+                    <h2 className="text-sm sm:text-base font-semibold text-foreground truncate">
                       {t('planner.eventsTodayTitle')}
                     </h2>
                     <p className="text-xs text-muted-foreground font-mono tabular-nums">
-                      {dayEvents.filter(ev => isEventCompletedOnDate(ev, activeDateStr)).length}/{dayEvents.length}
+                      {dayEvents.filter(ev => isEventCompletedOnDate(ev, activeDateStr)).length}/
+                      {dayEvents.length + dayExternalEvents.length}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={openNewEventModal}
-                    className="rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-                  >
-                    + {t('planner.addEvent')}
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setConnectionsOpen(true)}
+                      className="rounded-xl border border-border px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors whitespace-nowrap"
+                      title={isUk ? 'Підключити Google або Teams' : 'Connect Google or Teams'}
+                    >
+                      <Link2 size={13} className="inline mr-1" />
+                      {connectedSourceCount > 0 ? connectedSourceCount : (isUk ? 'Синхр.' : 'Sync')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={openNewEventModal}
+                      className="rounded-xl border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted/60 transition-colors whitespace-nowrap"
+                    >
+                      + {t('planner.addEvent')}
+                    </button>
+                  </div>
                 </div>
 
-                {dayEvents.length === 0 ? (
-                  <p className="text-xs text-muted-foreground py-2">
+                {dayEvents.length === 0 && dayExternalEvents.length === 0 ? (
+                  <p className="text-xs text-muted-foreground px-5 py-4">
                     {isUk ? 'Подій на обрану дату немає.' : 'No events on this date.'}
                   </p>
                 ) : (
-                  <div className="divide-y divide-border border-t border-border">
+                  <div className="divide-y divide-border/80">
                     {dayEvents.map(ev => {
                       const done = isEventCompletedOnDate(ev, activeDateStr);
                       const isRecurring = ev.recurrence && ev.recurrence !== 'none';
                       const linkedNotes = getNotesForEvent(notes, ev.id);
                       return (
-                        <div key={ev.id} className="py-2.5 flex items-start gap-2.5">
+                        <div key={ev.id} className="px-4 sm:px-5 py-3 flex items-start gap-2.5 hover:bg-muted/30 transition-colors">
                           <button
                             type="button"
                             onClick={() => handleToggleAnyEvent(ev, activeDateStr)}
                             className={`mt-0.5 shrink-0 ${
-                              done ? 'text-emerald-600' : 'text-slate-300 hover:text-primary-ink dark:text-slate-600'
+                              done ? 'text-primary-ink' : 'text-muted-foreground/50 hover:text-primary-ink'
                             }`}
                             aria-label={ev.title}
                           >
@@ -1053,7 +1112,7 @@ export function Planner() {
                             className="flex-1 min-w-0 text-left"
                           >
                             <div className="flex items-center gap-1.5">
-                              <p className={`text-sm font-medium truncate ${done ? 'line-through text-slate-400' : 'text-foreground'}`}>
+                              <p className={`text-sm font-medium truncate ${done ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
                                 {ev.title}
                               </p>
                             </div>
@@ -1076,16 +1135,75 @@ export function Planner() {
                         </div>
                       );
                     })}
+
+                    {dayExternalEvents.map(ext => {
+                      const safeMeetingUrl = sanitizeExternalHttpUrl(ext.meetingUrl);
+                      const badgeText =
+                        ext.source === 'teams'
+                          ? 'Teams'
+                          : ext.source === 'google'
+                            ? 'Google'
+                            : 'iCal';
+                      return (
+                        <div
+                          key={ext.id}
+                          className="px-4 sm:px-5 py-3 flex items-start gap-2.5 hover:bg-muted/30 transition-colors"
+                        >
+                          <span
+                            className="mt-1.5 h-2.5 w-2.5 rounded-full shrink-0 border border-black/10"
+                            style={{ backgroundColor: ext.color || 'var(--primary)' }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setSelectedExternalEvent(ext)}
+                            className="flex-1 min-w-0 text-left"
+                          >
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <p className="text-sm font-medium text-foreground truncate">
+                                {ext.title}
+                              </p>
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                              <span className="rounded bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-primary-ink shrink-0">
+                                {badgeText}
+                              </span>
+                              {ext.isAllDay ? (
+                                <span>{isUk ? 'Увесь день' : 'All day'}</span>
+                              ) : ext.time ? (
+                                <span className="font-mono tabular-nums">
+                                  {ext.time}{ext.endTime ? `–${ext.endTime}` : ''}
+                                </span>
+                              ) : null}
+                              <span className="truncate opacity-80">· {ext.calendarName}</span>
+                            </div>
+                          </button>
+
+                          {safeMeetingUrl && (
+                            <a
+                              href={safeMeetingUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded-lg border border-primary/25 bg-accent px-2 py-1 text-[11px] font-medium text-primary-ink hover:opacity-90 shrink-0"
+                              title={isUk ? 'Приєднатися до зустрічі' : 'Join meeting'}
+                            >
+                              <Video size={12} />
+                              <span className="hidden sm:inline">{isUk ? 'Дзвінок' : 'Join'}</span>
+                              <ExternalLink size={10} />
+                            </a>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </section>
 
               {notesEnabled && (
-                <section className="rounded-xl border border-border bg-card p-5 space-y-3">
-                  <div className="flex items-center justify-between">
+                <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+                  <div className="flex items-center justify-between px-5 py-4 border-b border-border">
                     <div className="flex items-center gap-2">
                       <FileText size={16} className="text-primary-ink" />
-                      <h3 className="text-sm font-semibold text-foreground">
+                      <h3 className="text-sm sm:text-base font-semibold text-foreground">
                         {t('nav.notes')}
                       </h3>
                     </div>
@@ -1097,7 +1215,7 @@ export function Planner() {
                       {isUk ? 'Всі нотатки' : 'All notes'} →
                     </button>
                   </div>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="px-5 py-4 text-xs text-muted-foreground leading-relaxed">
                     {isUk
                       ? 'Натисніть на будь-яку задачу або подію, щоб прив’язати чи переглянути пов’язані нотатки.'
                       : 'Click any task or event to attach or inspect linked knowledge notes.'}
@@ -1117,6 +1235,7 @@ export function Planner() {
               activeDate={activeDate}
               tasks={tasks}
               events={allEvents}
+              externalEvents={externalEvents}
               dateLocale={dateLocale}
               t={t}
               onSelectDay={d => {
@@ -1126,9 +1245,9 @@ export function Planner() {
             />
           </div>
           {habitsEnabled && (
-            <section className="lg:col-span-4 rounded-xl border border-border bg-card p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-foreground">
+            <section className="lg:col-span-4 rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+              <div className="flex items-center justify-between px-5 py-4 border-b border-border">
+                <h3 className="text-sm sm:text-base font-semibold text-foreground">
                   {t('planner.habits_week')}
                 </h3>
                 <button
@@ -1139,17 +1258,18 @@ export function Planner() {
                   {t('nav.goals')} →
                 </button>
               </div>
+              <div className="p-5">
               {habits.length === 0 ? (
-                <p className="text-xs text-slate-500">{t('dashboard.no_habits')}</p>
+                <p className="text-xs text-muted-foreground">{t('dashboard.no_habits')}</p>
               ) : (
                 <div className="space-y-3">
                   {habits.map(h => (
                     <div key={h.id} className="space-y-1">
                       <div className="flex items-center justify-between text-xs">
-                        <span className="font-medium text-slate-800 dark:text-slate-200">
+                        <span className="font-medium text-foreground">
                           {h.icon} {h.name}
                         </span>
-                        <span className="font-mono tabular-nums text-slate-500">
+                        <span className="font-mono tabular-nums text-muted-foreground">
                           {h.streak}{t('common.daysShort')}
                         </span>
                       </div>
@@ -1158,13 +1278,13 @@ export function Planner() {
                           <div
                             key={i}
                             className={`h-1.5 flex-1 rounded-full ${
-                              done ? 'bg-primary' : 'bg-slate-200 dark:bg-slate-800'
+                              done ? 'bg-primary' : 'bg-muted'
                             }`}
                           />
                         ))}
                         <div
                           className={`h-1.5 flex-1 rounded-full ${
-                            h.completedToday ? 'bg-primary' : 'bg-slate-200 dark:bg-slate-800'
+                            h.completedToday ? 'bg-primary' : 'bg-muted'
                           }`}
                         />
                       </div>
@@ -1172,6 +1292,7 @@ export function Planner() {
                   ))}
                 </div>
               )}
+              </div>
             </section>
           )}
         </div>
@@ -1184,7 +1305,7 @@ export function Planner() {
             <button
               type="button"
               onClick={() => setCurrentMonth(m => addDays(startOfMonth(m), -1))}
-              className="rounded-lg border border-border p-2 text-slate-600 dark:text-slate-300"
+              className="rounded-lg border border-border p-2 text-muted-foreground hover:text-foreground hover:bg-muted/60"
             >
               <ChevronLeft size={18} />
             </button>
@@ -1194,7 +1315,7 @@ export function Planner() {
             <button
               type="button"
               onClick={() => setCurrentMonth(m => addDays(endOfMonth(m), 1))}
-              className="rounded-lg border border-border p-2 text-slate-600 dark:text-slate-300"
+              className="rounded-lg border border-border p-2 text-muted-foreground hover:text-foreground hover:bg-muted/60"
             >
               <ChevronRight size={18} />
             </button>
@@ -1203,6 +1324,7 @@ export function Planner() {
             month={currentMonth}
             tasks={tasks}
             events={allEvents}
+            externalEvents={externalEvents}
             weekdaysMonSun={weekdaysMonSun}
             t={t}
             onSelectDay={d => {
@@ -1224,7 +1346,7 @@ export function Planner() {
             className="w-full rounded-xl border border-border bg-card p-3 text-sm text-foreground outline-none"
           />
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <label className="text-xs text-slate-500">
+            <label className="text-xs text-muted-foreground">
               {isUk ? 'Дата' : 'Date'}
               <input
                 type="date"
@@ -1233,7 +1355,7 @@ export function Planner() {
                 className="mt-1 w-full rounded-lg border border-border bg-card p-2 text-xs text-foreground"
               />
             </label>
-            <label className="text-xs text-slate-500">
+            <label className="text-xs text-muted-foreground">
               {t('planner.startTime')}
               <input
                 type="time"
@@ -1242,7 +1364,7 @@ export function Planner() {
                 className="mt-1 w-full rounded-lg border border-border bg-card p-2 text-xs text-foreground"
               />
             </label>
-            <label className="text-xs text-slate-500">
+            <label className="text-xs text-muted-foreground">
               {t('dashboard.task_priority')}
               <select
                 value={newTask.priority}
@@ -1264,7 +1386,7 @@ export function Planner() {
                 className={`rounded-lg px-3 py-1.5 text-xs font-medium font-mono ${
                   newTask.duration === d
                     ? 'bg-primary text-primary-foreground'
-                    : 'border border-border text-slate-600 dark:text-slate-300'
+                    : 'border border-border text-muted-foreground hover:text-foreground'
                 }`}
               >
                 {d} {t('common.min')}
@@ -1326,7 +1448,7 @@ export function Planner() {
               </div>
 
               {taskDetailModal.desc && (
-                <p className="rounded-xl border border-border bg-muted/50 p-3 text-sm text-slate-700 dark:text-slate-300">
+                <p className="rounded-xl border border-border bg-muted/50 p-3 text-sm text-foreground">
                   {taskDetailModal.desc}
                 </p>
               )}
@@ -1334,7 +1456,7 @@ export function Planner() {
               {/* Linked Notes Section */}
               {notesEnabled && (
                 <div className="space-y-2.5 border-t border-border pt-3">
-                  <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  <p className="text-xs font-semibold text-foreground">
                     {isUk ? 'Прив’язані нотатки знань' : 'Linked knowledge notes'}
                   </p>
                   {linkedNotes.length > 0 && (
@@ -1342,7 +1464,7 @@ export function Planner() {
                       {linkedNotes.map(n => (
                         <div
                           key={n.id}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
+                          className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-xs hover:bg-muted/60"
                         >
                           <button
                             type="button"
@@ -1365,7 +1487,7 @@ export function Planner() {
                                 },
                               })
                             }
-                            className="text-slate-400 hover:text-red-500 shrink-0"
+                            className="text-muted-foreground hover:text-destructive shrink-0"
                             title={isUk ? 'Відв’язати нотатку' : 'Unlink note'}
                           >
                             <X size={13} />
@@ -1417,7 +1539,7 @@ export function Planner() {
                         setQuickTaskNoteTitle('');
                         toast.success(isUk ? 'Нотатку створено і прив’язано' : 'Note created & linked');
                       }}
-                      className="rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 px-3 py-1.5 text-xs font-medium disabled:opacity-40"
+                      className="rounded-lg bg-primary text-primary-foreground hover:bg-primary-hover px-3 py-1.5 text-xs font-medium disabled:opacity-40"
                     >
                       +
                     </button>
@@ -1444,7 +1566,7 @@ export function Planner() {
                       handleAssignTaskDate(taskDetailModal, '');
                       setTaskDetailModal(null);
                     }}
-                    className="rounded-xl border border-border px-3 py-2.5 text-xs font-medium text-slate-700 dark:text-slate-200"
+                    className="rounded-xl border border-border px-3 py-2.5 text-xs font-medium text-foreground hover:bg-muted/60"
                   >
                     {isUk ? 'У Вхідні' : 'Inbox'}
                   </button>
@@ -1455,7 +1577,7 @@ export function Planner() {
                     removeTask(taskDetailModal.id);
                     setTaskDetailModal(null);
                   }}
-                  className="rounded-xl border border-red-200 dark:border-red-900/50 px-3 py-2.5 text-xs font-medium text-red-600 dark:text-red-400"
+                  className="rounded-xl border border-destructive/30 px-3 py-2.5 text-xs font-medium text-destructive hover:bg-destructive/10"
                 >
                   {t('common.delete')}
                 </button>
@@ -1475,16 +1597,16 @@ export function Planner() {
           <div className="space-y-4">
             <p className="text-sm font-medium text-foreground">{confirmCompleteTask.title}</p>
             <div className="grid grid-cols-2 gap-3">
-              <label className="text-xs text-slate-500">
+              <label className="text-xs text-muted-foreground">
                 {t('planner.execTimeLabel')}
                 <input
                   type="time"
                   value={confirmTime}
                   onChange={e => setConfirmTime(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-border bg-card p-2.5 text-sm font-mono"
+                  className="mt-1 w-full rounded-xl border border-border bg-card p-2.5 text-sm font-mono text-foreground"
                 />
               </label>
-              <label className="text-xs text-slate-500">
+              <label className="text-xs text-muted-foreground">
                 {t('planner.block_duration')}
                 <input
                   type="number"
@@ -1493,7 +1615,7 @@ export function Planner() {
                   step={5}
                   value={confirmDuration}
                   onChange={e => setConfirmDuration(Math.max(5, Number(e.target.value) || 5))}
-                  className="mt-1 w-full rounded-xl border border-border bg-card p-2.5 text-sm font-mono"
+                  className="mt-1 w-full rounded-xl border border-border bg-card p-2.5 text-sm font-mono text-foreground"
                 />
               </label>
             </div>
@@ -1501,7 +1623,7 @@ export function Planner() {
               <button
                 type="button"
                 onClick={() => setConfirmCompleteTask(null)}
-                className="flex-1 rounded-xl border border-border py-2.5 text-xs font-medium"
+                className="flex-1 rounded-xl border border-border py-2.5 text-xs font-medium text-foreground hover:bg-muted/60"
               >
                 {t('common.cancel')}
               </button>
@@ -1529,16 +1651,16 @@ export function Planner() {
       >
         <div className="space-y-3.5">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
-            <label className="text-xs text-slate-500">
+            <label className="text-xs text-muted-foreground">
               {t('planner.startDateLabel')}
               <input
                 type="date"
                 value={newEvent.date}
                 onChange={e => setNewEvent(c => ({ ...c, date: e.target.value }))}
-                className="mt-1 w-full rounded-xl border border-border bg-card p-2.5 text-xs"
+                className="mt-1 w-full rounded-xl border border-border bg-card p-2.5 text-xs text-foreground"
               />
             </label>
-            <label className="flex items-center justify-between rounded-xl border border-border px-3 py-2.5 text-xs font-medium cursor-pointer">
+            <label className="flex items-center justify-between rounded-xl border border-border px-3 py-2.5 text-xs font-medium cursor-pointer text-foreground">
               <span>{t('planner.holidayBtn')}</span>
               <input
                 type="checkbox"
@@ -1559,34 +1681,34 @@ export function Planner() {
             value={newEvent.title}
             onChange={e => setNewEvent(c => ({ ...c, title: e.target.value }))}
             placeholder={newEvent.isHoliday ? t('planner.holidayPh') : t('planner.regularEventPh')}
-            className="w-full rounded-xl border border-border bg-card p-3 text-sm outline-none"
+            className="w-full rounded-xl border border-border bg-card p-3 text-sm text-foreground outline-none"
           />
 
           {!newEvent.isHoliday && (
             <div className="grid grid-cols-2 gap-2.5">
-              <label className="text-xs text-slate-500">
+              <label className="text-xs text-muted-foreground">
                 {t('planner.startTime')}
                 <input
                   type="time"
                   value={newEvent.time}
                   onChange={e => setNewEvent(c => ({ ...c, time: e.target.value }))}
-                  className="mt-1 w-full rounded-xl border border-border bg-card p-2.5 text-xs font-mono"
+                  className="mt-1 w-full rounded-xl border border-border bg-card p-2.5 text-xs font-mono text-foreground"
                 />
               </label>
-              <label className="text-xs text-slate-500">
+              <label className="text-xs text-muted-foreground">
                 {t('planner.endTime')}
                 <input
                   type="time"
                   value={newEvent.endTime}
                   onChange={e => setNewEvent(c => ({ ...c, endTime: e.target.value }))}
-                  className="mt-1 w-full rounded-xl border border-border bg-card p-2.5 text-xs font-mono"
+                  className="mt-1 w-full rounded-xl border border-border bg-card p-2.5 text-xs font-mono text-foreground"
                 />
               </label>
             </div>
           )}
 
           <div className="space-y-2 rounded-xl border border-border p-3">
-            <label className="text-xs font-medium text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+            <label className="text-xs font-medium text-foreground flex items-center gap-1.5">
               <Repeat size={13} /> {t('planner.recurrenceLabel')}
             </label>
             <select
@@ -1636,7 +1758,7 @@ export function Planner() {
                       className={`rounded-lg py-1.5 text-xs font-medium ${
                         active
                           ? 'bg-primary text-primary-foreground'
-                          : 'border border-border text-slate-600 dark:text-slate-300'
+                          : 'border border-border text-muted-foreground hover:text-foreground'
                       }`}
                     >
                       {weekdaysMonSun[idx]}
@@ -1676,25 +1798,25 @@ export function Planner() {
           const unlinkedNotes = notes.filter(n => !n.isArchived && !n.links.eventIds.includes(selectedEvent.id));
           return (
             <div className="space-y-4">
-              <p className="text-xs font-mono text-slate-500">
+              <p className="text-xs font-mono text-muted-foreground">
                 {selectedEvent.date}
                 {!selectedEvent.isHoliday && selectedEvent.time ? ` · ${selectedEvent.time}${selectedEvent.endTime ? `–${selectedEvent.endTime}` : ''}` : ''}
               </p>
               {selectedEvent.description && (
-                <p className="rounded-xl border border-border bg-muted/50 p-3 text-sm">
+                <p className="rounded-xl border border-border bg-muted/50 p-3 text-sm text-foreground">
                   {selectedEvent.description}
                 </p>
               )}
 
               {notesEnabled && (
                 <div className="space-y-2 border-t border-border pt-3">
-                  <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  <p className="text-xs font-semibold text-foreground">
                     {isUk ? 'Прив’язані нотатки до плану / події' : 'Linked notes for this plan / event'}
                   </p>
                   {linkedNotes.map(n => (
                     <div
                       key={n.id}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
+                      className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-xs hover:bg-muted/60"
                     >
                       <button
                         type="button"
@@ -1717,7 +1839,7 @@ export function Planner() {
                             },
                           })
                         }
-                        className="text-slate-400 hover:text-red-500 shrink-0"
+                        className="text-muted-foreground hover:text-destructive shrink-0"
                         title={isUk ? 'Відв’язати нотатку' : 'Unlink note'}
                       >
                         <X size={13} />
@@ -1767,7 +1889,7 @@ export function Planner() {
                         setQuickEventNoteTitle('');
                         toast.success(isUk ? 'Нотатку створено і прив’язано' : 'Note created & linked');
                       }}
-                      className="rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 px-3 py-1.5 text-xs font-medium disabled:opacity-40"
+                      className="rounded-lg bg-primary text-primary-foreground hover:bg-primary-hover px-3 py-1.5 text-xs font-medium disabled:opacity-40"
                     >
                       +
                     </button>
@@ -1789,7 +1911,7 @@ export function Planner() {
                 <button
                   type="button"
                   onClick={() => openEditEventModal(selectedEvent)}
-                  className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-2.5 text-xs font-medium"
+                  className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-2.5 text-xs font-medium text-foreground hover:bg-muted/60"
                 >
                   <Pencil size={13} /> {t('common.edit')}
                 </button>
@@ -1799,7 +1921,7 @@ export function Planner() {
                     removeCalendarEvent(selectedEvent.id);
                     setSelectedEvent(null);
                   }}
-                  className="rounded-xl border border-red-200 dark:border-red-900/50 px-3 py-2.5 text-xs font-medium text-red-600 dark:text-red-400"
+                  className="rounded-xl border border-destructive/30 px-3 py-2.5 text-xs font-medium text-destructive hover:bg-destructive/10"
                 >
                   {t('common.delete')}
                 </button>
@@ -1819,21 +1941,21 @@ export function Planner() {
         {aiPlanLoading ? (
           <div className="flex flex-col items-center justify-center py-8">
             <Loader2 size={24} className="animate-spin text-primary-ink" />
-            <p className="mt-3 text-xs text-slate-500">{t('planner.aiAnalyzingSchedule')}</p>
+            <p className="mt-3 text-xs text-muted-foreground">{t('planner.aiAnalyzingSchedule')}</p>
           </div>
         ) : aiPlanError ? (
           <AiErrorCallout error={aiPlanError as Error} onRetry={runAiScheduleOptimization} />
         ) : aiPlanResult ? (
           <div className="space-y-4">
-            <p className="rounded-xl border border-border bg-muted/50 p-3 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+            <p className="rounded-xl border border-border bg-muted/50 p-3 text-xs leading-relaxed text-foreground">
               {aiPlanResult.summary}
             </p>
 
             {aiPlanResult.advice.length > 0 && (
               <div className="space-y-1.5">
-                <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">{t('planner.aiAdviceTitle')}</p>
+                <p className="text-xs font-semibold text-foreground">{t('planner.aiAdviceTitle')}</p>
                 {aiPlanResult.advice.map((tip, i) => (
-                  <p key={i} className="text-xs text-slate-600 dark:text-slate-400">
+                  <p key={i} className="text-xs text-muted-foreground">
                     • {tip}
                   </p>
                 ))}
@@ -1842,7 +1964,7 @@ export function Planner() {
 
             {aiPlanResult.suggestedTasks.length > 0 && (
               <div className="space-y-2">
-                <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">{t('planner.aiSuggestedTasksTitle')}</p>
+                <p className="text-xs font-semibold text-foreground">{t('planner.aiSuggestedTasksTitle')}</p>
                 {aiPlanResult.suggestedTasks.map((st, i) => (
                   <label
                     key={i}
@@ -1856,7 +1978,7 @@ export function Planner() {
                     />
                     <div className="min-w-0 flex-1">
                       <p className="font-semibold text-foreground">{st.title}</p>
-                      <p className="mt-0.5 text-slate-500 font-mono tabular-nums">
+                      <p className="mt-0.5 text-muted-foreground font-mono tabular-nums">
                         {st.time} · {st.duration} {t('common.min')}
                       </p>
                     </div>
@@ -1867,7 +1989,7 @@ export function Planner() {
 
             {aiPlanResult.suggestedEvents.length > 0 && (
               <div className="space-y-2">
-                <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">{t('planner.aiSuggestedEventsTitle')}</p>
+                <p className="text-xs font-semibold text-foreground">{t('planner.aiSuggestedEventsTitle')}</p>
                 {aiPlanResult.suggestedEvents.map((ev, i) => (
                   <label
                     key={i}
@@ -1881,7 +2003,7 @@ export function Planner() {
                     />
                     <div className="min-w-0 flex-1">
                       <p className="font-semibold text-foreground">{ev.title}</p>
-                      <p className="mt-0.5 text-slate-500 font-mono tabular-nums">
+                      <p className="mt-0.5 text-muted-foreground font-mono tabular-nums">
                         {ev.time}–{ev.endTime}
                       </p>
                     </div>
@@ -1903,6 +2025,16 @@ export function Planner() {
           </div>
         ) : null}
       </Modal>
+
+      <CalendarConnectionsModal
+        isOpen={connectionsOpen}
+        onClose={() => setConnectionsOpen(false)}
+      />
+
+      <ExternalEventModal
+        event={selectedExternalEvent}
+        onClose={() => setSelectedExternalEvent(null)}
+      />
     </div>
   );
 }
@@ -1951,7 +2083,7 @@ function CompactFocusTimer({
   const fmt = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 
   return (
-    <section className="rounded-xl border border-border bg-card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+    <section className="rounded-2xl border border-border bg-card px-5 py-3.5 shadow-xs flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-center gap-3">
         <span className="font-mono text-xl font-semibold tabular-nums text-foreground">
           {fmt}
@@ -1975,7 +2107,7 @@ function CompactFocusTimer({
             setRunning(false);
             setSeconds(pomodoroSettings.focusMinutes * 60);
           }}
-          className="rounded-lg border border-border p-1.5 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
+          className="rounded-lg border border-border p-1.5 text-muted-foreground hover:text-foreground"
           aria-label={t('common.reset')}
         >
           <RotateCcw size={14} />
@@ -1991,6 +2123,7 @@ function WeekView({
   activeDate,
   tasks,
   events,
+  externalEvents,
   dateLocale,
   t,
   onSelectDay,
@@ -1998,6 +2131,7 @@ function WeekView({
   activeDate: Date;
   tasks: Task[];
   events: CalendarEvent[];
+  externalEvents: ExternalCalendarEvent[];
   dateLocale: Locale;
   t: TranslateFn;
   onSelectDay: (d: Date) => void;
@@ -2007,11 +2141,12 @@ function WeekView({
   const todayStr = toDateStr();
 
   return (
-    <div className="rounded-xl border border-border bg-card divide-y divide-border">
+    <div className="rounded-2xl border border-border bg-card divide-y divide-border/80 shadow-xs overflow-hidden">
       {weekDays.map(day => {
         const dStr = toDateStr(day);
         const dTasks = tasks.filter(tk => tk.date === dStr);
         const dEvents = events.filter(ev => eventMatchesDate(ev, dStr));
+        const dExt = externalEvents.filter(ev => ev.date === dStr);
         const isToday = dStr === todayStr;
         return (
           <div key={dStr} className="p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-4">
@@ -2023,23 +2158,35 @@ function WeekView({
               <p className={`text-xs font-semibold capitalize ${isToday ? 'text-primary-ink' : 'text-foreground'}`}>
                 {format(day, 'eee, d MMM', { locale: dateLocale })}
               </p>
-              <p className="text-[11px] font-mono tabular-nums text-slate-400">
-                {dTasks.length + dEvents.length}
+              <p className="text-[11px] font-mono tabular-nums text-muted-foreground">
+                {dTasks.length + dEvents.length + dExt.length}
               </p>
             </button>
             <div className="flex-1 min-w-0 space-y-1">
-              {dTasks.length === 0 && dEvents.length === 0 ? (
-                <p className="text-xs text-slate-400">—</p>
+              {dTasks.length === 0 && dEvents.length === 0 && dExt.length === 0 ? (
+                <p className="text-xs text-muted-foreground">—</p>
               ) : (
                 <>
                   {dEvents.map(ev => (
-                    <p key={ev.id} className="text-xs text-slate-700 dark:text-slate-300 truncate">
+                    <p key={ev.id} className="text-xs text-muted-foreground truncate">
                       <span className={`inline-block h-1.5 w-1.5 rounded-full mr-1.5 ${EVENT_DOT_COLORS[ev.color]}`} />
                       {ev.time ? `${ev.time} ` : ''}{ev.title}
                     </p>
                   ))}
+                  {dExt.map(ext => (
+                    <p key={ext.id} className="text-xs text-muted-foreground truncate">
+                      <span
+                        className="inline-block h-1.5 w-1.5 rounded-full mr-1.5"
+                        style={{ backgroundColor: ext.color || 'var(--primary)' }}
+                      />
+                      <span className="text-[10px] font-semibold text-primary-ink mr-1">
+                        [{ext.source === 'teams' ? 'Teams' : ext.source === 'google' ? 'Google' : 'iCal'}]
+                      </span>
+                      {ext.time ? `${ext.time} ` : ''}{ext.title}
+                    </p>
+                  ))}
                   {dTasks.map(tk => (
-                    <p key={tk.id} className={`text-xs truncate ${tk.completed ? 'line-through text-slate-400' : 'text-foreground'}`}>
+                    <p key={tk.id} className={`text-xs truncate ${tk.completed ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
                       {tk.completed ? '✓ ' : '· '}{tk.title}
                     </p>
                   ))}
@@ -2059,6 +2206,7 @@ function MonthView({
   month,
   tasks,
   events,
+  externalEvents,
   weekdaysMonSun,
   t,
   onSelectDay,
@@ -2066,6 +2214,7 @@ function MonthView({
   month: Date;
   tasks: Task[];
   events: CalendarEvent[];
+  externalEvents: ExternalCalendarEvent[];
   weekdaysMonSun: string[];
   t: TranslateFn;
   onSelectDay: (d: Date) => void;
@@ -2077,10 +2226,10 @@ function MonthView({
   const calDays = eachDayOfInterval({ start: calStart, end: calEnd });
 
   return (
-    <div className="rounded-xl border border-border bg-card p-4 max-w-2xl mx-auto">
+    <div className="rounded-2xl border border-border bg-card p-5 shadow-xs max-w-2xl mx-auto">
       <div className="grid grid-cols-7 mb-2">
         {weekdaysMonSun.map((d, idx) => (
-          <div key={idx} className="text-center text-[11px] font-medium text-slate-400 uppercase py-1">
+          <div key={idx} className="text-center text-[11px] font-medium text-muted-foreground uppercase py-1">
             {d}
           </div>
         ))}
@@ -2092,7 +2241,8 @@ function MonthView({
           const dateStr = toDateStr(day);
           const dayTasks = tasks.filter(tk => tk.date === dateStr);
           const dayEvs = events.filter(event => eventMatchesDate(event, dateStr));
-          const totalItems = dayTasks.length + dayEvs.length;
+          const dayExt = externalEvents.filter(ext => ext.date === dateStr);
+          const totalItems = dayTasks.length + dayEvs.length + dayExt.length;
           return (
             <button
               key={dateStr}
@@ -2103,12 +2253,12 @@ function MonthView({
               } ${
                 isToday
                   ? 'bg-primary text-primary-foreground'
-                  : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200'
+                  : 'hover:bg-muted/60 text-foreground'
               }`}
             >
               <span className="text-xs font-semibold font-mono tabular-nums">{format(day, 'd')}</span>
               {totalItems > 0 && (
-                <span className={`text-[10px] font-mono tabular-nums ${isToday ? 'text-primary-foreground/80' : 'text-slate-400'}`}>
+                <span className={`text-[10px] font-mono tabular-nums ${isToday ? 'text-primary-foreground/80' : 'text-muted-foreground'}`}>
                   {totalItems}
                 </span>
               )}

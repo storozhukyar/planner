@@ -16,6 +16,8 @@ import {
   ArrowRight,
   BarChart3,
   CheckCircle2,
+  CheckSquare,
+  Clock,
   Compass,
   FileDown,
   FileText,
@@ -25,6 +27,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { AiErrorCallout } from '../components/AiErrorCallout';
+import { PageHero } from '../components/PageHero';
 import {
   formatMoney,
   useAppContext,
@@ -273,152 +276,194 @@ export function Analytics() {
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6">
+    <div className="p-4 sm:p-6 lg:p-7 space-y-5 max-w-[1440px] mx-auto">
       {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-border pb-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">
-            {t('nav.analytics')}
-          </h1>
-          <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
-            {isUk
-              ? 'Об’єктивна картина ритму, навантаження та балансу без оціночного тиску'
-              : 'Objective view of execution, capacity, and balance without vanity scores'}
-          </p>
-        </div>
+      <PageHero
+        title={t('nav.analytics')}
+        subtitle={
+          isUk
+            ? 'Об’єктивна картина ритму, навантаження та балансу без оціночного тиску'
+            : 'Objective view of execution, capacity, and balance without vanity scores'
+        }
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={handleWeeklyReview}
+              className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs sm:text-sm font-semibold text-primary-foreground shadow-xs hover:bg-primary-hover transition-colors whitespace-nowrap"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              <span>{isUk ? 'Підбити підсумок тижня' : 'Record weekly review'}</span>
+            </button>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleWeeklyReview}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card hover:bg-muted/60 text-foreground px-3.5 py-2 text-xs font-medium transition-colors"
-          >
-            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-            <span>{isUk ? 'Підбити підсумок тижня' : 'Record weekly review'}</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={docxExporting}
-            onClick={() => void handleExportDocx()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card hover:bg-muted/60 text-foreground px-3.5 py-2 text-xs font-medium disabled:opacity-50 transition-colors"
-          >
-            <FileDown className="h-3.5 w-3.5" />
-            <span>{docxExporting ? '...' : 'DOCX'}</span>
-          </button>
-        </div>
-      </div>
+            <button
+              type="button"
+              disabled={docxExporting}
+              onClick={() => void handleExportDocx()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card/90 backdrop-blur-xs px-3.5 py-2.5 text-xs font-medium text-foreground hover:bg-muted/70 disabled:opacity-50 transition-colors whitespace-nowrap"
+            >
+              <FileDown className="h-3.5 w-3.5 text-primary-ink" />
+              <span>{docxExporting ? '...' : 'DOCX'}</span>
+            </button>
+          </>
+        }
+      />
 
       {/* Attention Signals (Factual, Non-Alarmist) */}
       {attentionSignals.length > 0 && (
-        <section className="space-y-2.5">
-          <h2 className="text-sm font-semibold text-foreground">
-            {isUk ? 'Сигнали уваги' : 'Attention signals'}
-          </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {attentionSignals.map(sig => (
+        <section className="rounded-2xl border border-border bg-card divide-y divide-border/80 shadow-xs overflow-hidden">
+          {attentionSignals.map(sig => (
+            <div
+              key={sig.id}
+              className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 hover:bg-muted/30 transition-colors"
+            >
+              <div className="flex items-start gap-2.5 min-w-0">
+                <AlertCircle
+                  size={16}
+                  className={`shrink-0 mt-0.5 ${
+                    sig.severity === 'critical'
+                      ? 'text-destructive'
+                      : 'text-primary-ink'
+                  }`}
+                />
+                <div className="min-w-0 text-xs">
+                  <span className="font-semibold text-foreground">
+                    {t(`signal.${sig.kind}`)}
+                  </span>
+                  <span className="mx-1.5 text-muted-foreground">·</span>
+                  <span className="text-muted-foreground font-mono tabular-nums">
+                    {sig.kind === 'overdue_deadlines' &&
+                      (isUk
+                        ? `Кількість: ${sig.metricValue}`
+                        : `Count: ${sig.metricValue}`)}
+                    {sig.kind === 'calendar_overload' &&
+                      (isUk
+                        ? `Заплановано ${sig.details.plannedHours} год при нормі ${sig.details.capacityHours} год`
+                        : `Planned ${sig.details.plannedHours}h vs ${sig.details.capacityHours}h capacity`)}
+                    {sig.kind === 'habit_drop' &&
+                      (isUk
+                        ? `${sig.details.habitName}: ${sig.details.adherencePct}% за 7 дн.`
+                        : `${sig.details.habitName}: ${sig.details.adherencePct}% over 7d`)}
+                    {sig.kind === 'budget_exceeded' &&
+                      (isUk
+                        ? `${sig.details.categoryName}: ${sig.details.pct}% від ліміту`
+                        : `${sig.details.categoryName}: ${sig.details.pct}% of limit`)}
+                  </span>
+                </div>
+              </div>
               <button
-                key={sig.id}
                 type="button"
                 onClick={() => navigate(sig.actionPath)}
-                className="flex items-start justify-between gap-3 rounded-xl border border-border bg-card p-4 text-left hover:border-primary/40 transition-colors"
+                className="inline-flex items-center gap-1 text-xs font-medium text-primary-ink hover:underline whitespace-nowrap"
               >
-                <div className="flex items-start gap-2.5 min-w-0">
-                  <AlertCircle
-                    className={`h-4 w-4 shrink-0 mt-0.5 ${
-                      sig.severity === 'critical'
-                        ? 'text-red-600 dark:text-red-400'
-                        : 'text-amber-600 dark:text-amber-400'
-                    }`}
-                  />
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-foreground">
-                      {t(`signal.${sig.kind}`)}
-                    </p>
-                    <p className="text-xs text-muted-foreground tabular-nums mt-0.5">
-                      {sig.kind === 'overdue_deadlines' &&
-                        (isUk
-                          ? `Кількість: ${sig.metricValue}`
-                          : `Count: ${sig.metricValue}`)}
-                      {sig.kind === 'calendar_overload' &&
-                        (isUk
-                          ? `Заплановано ${sig.details.plannedHours} год при нормі ${sig.details.capacityHours} год`
-                          : `Planned ${sig.details.plannedHours}h vs ${sig.details.capacityHours}h capacity`)}
-                      {sig.kind === 'habit_drop' &&
-                        (isUk
-                          ? `${sig.details.habitName}: ${sig.details.adherencePct}% за 7 дн.`
-                          : `${sig.details.habitName}: ${sig.details.adherencePct}% over 7d`)}
-                      {sig.kind === 'budget_exceeded' &&
-                        (isUk
-                          ? `${sig.details.categoryName}: ${sig.details.pct}% від ліміту`
-                          : `${sig.details.categoryName}: ${sig.details.pct}% of limit`)}
-                    </p>
-                  </div>
-                </div>
-                <ArrowRight className="h-4 w-4 text-slate-400 shrink-0 mt-0.5" />
+                <span>{isUk ? 'Переглянути' : 'Review'}</span>
+                <ArrowRight className="h-3.5 w-3.5" />
               </button>
-            ))}
-          </div>
+            </div>
+          ))}
         </section>
       )}
 
       {/* TIER 1: Basic Execution Review (Levels 1-3) */}
       <section className="space-y-4">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="rounded-xl border border-border bg-card p-4">
-            <p className="text-xs text-muted-foreground">
-              {isUk ? 'Виконано за тиждень' : 'Done this week'}
-            </p>
-            <p className="mt-1.5 text-xl font-semibold text-foreground tabular-nums">
-              {weekTotals.done} / {weekTotals.planned}
-            </p>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+          <div className="rounded-2xl border border-border bg-card p-4 shadow-xs flex flex-col justify-between gap-3 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+                <CheckSquare size={18} />
+              </div>
+              <span className="text-xs font-medium text-muted-foreground truncate">
+                {isUk ? 'Виконано за тиждень' : 'Done this week'}
+              </span>
+            </div>
+            <div>
+              <p className="text-2xl sm:text-[26px] font-bold font-mono tabular-nums text-foreground leading-none">
+                {weekTotals.done} / {weekTotals.planned}
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground truncate">
+                {isUk ? 'задач завершено' : 'tasks completed'}
+              </p>
+            </div>
           </div>
 
-          <div className="rounded-xl border border-border bg-card p-4">
-            <p className="text-xs text-muted-foreground">
-              {isUk ? 'Ритм виконання' : 'Completion rate'}
-            </p>
-            <p className="mt-1.5 text-xl font-semibold text-primary-ink tabular-nums">
-              {weekTotals.rate}%
-            </p>
+          <div className="rounded-2xl border border-border bg-card p-4 shadow-xs flex flex-col justify-between gap-3 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+                <BarChart3 size={18} />
+              </div>
+              <span className="text-xs font-medium text-muted-foreground truncate">
+                {isUk ? 'Ритм виконання' : 'Completion rate'}
+              </span>
+            </div>
+            <div className="space-y-2">
+              <p className="text-2xl sm:text-[26px] font-bold font-mono tabular-nums text-primary-ink leading-none">
+                {weekTotals.rate}%
+              </p>
+              <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-primary transition-all"
+                  style={{ width: `${Math.max(weekTotals.rate > 0 ? 6 : 0, weekTotals.rate)}%` }}
+                />
+              </div>
+            </div>
           </div>
 
-          <div className="rounded-xl border border-border bg-card p-4">
-            <p className="text-xs text-muted-foreground">
-              {isUk ? 'Глибокий фокус (тиждень)' : 'Deep focus (week)'}
-            </p>
-            <p className="mt-1.5 text-xl font-semibold text-foreground tabular-nums">
-              {weekTotals.focusHours} {isUk ? 'год' : 'h'}
-            </p>
+          <div className="rounded-2xl border border-border bg-card p-4 shadow-xs flex flex-col justify-between gap-3 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+                <Clock size={18} />
+              </div>
+              <span className="text-xs font-medium text-muted-foreground truncate">
+                {isUk ? 'Глибокий фокус (тиждень)' : 'Deep focus (week)'}
+              </span>
+            </div>
+            <div>
+              <p className="text-2xl sm:text-[26px] font-bold font-mono tabular-nums text-foreground leading-none">
+                {weekTotals.focusHours} {isUk ? 'год' : 'h'}
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground truncate">
+                {isUk ? 'концентрованої роботи' : 'deep work hours'}
+              </p>
+            </div>
           </div>
 
-          <div className="rounded-xl border border-border bg-card p-4">
-            <p className="text-xs text-muted-foreground">
-              {isUk ? 'Нотатки зі зв’язками' : 'Linked knowledge notes'}
-            </p>
-            <p className="mt-1.5 text-xl font-semibold text-foreground tabular-nums">
-              {linkedNotesCount} / {activeNotes.length}
-            </p>
+          <div className="rounded-2xl border border-border bg-card p-4 shadow-xs flex flex-col justify-between gap-3 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+                <FileText size={18} />
+              </div>
+              <span className="text-xs font-medium text-muted-foreground truncate">
+                {isUk ? 'Нотатки зі зв’язками' : 'Linked knowledge notes'}
+              </span>
+            </div>
+            <div>
+              <p className="text-2xl sm:text-[26px] font-bold font-mono tabular-nums text-foreground leading-none">
+                {linkedNotesCount} / {activeNotes.length}
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground truncate">
+                {isUk ? 'прив’язані до системи' : 'connected notes'}
+              </p>
+            </div>
           </div>
         </div>
 
         {/* Execution Chart */}
-        <div className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+        <div className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4 border-b border-border">
+            <h2 className="text-sm sm:text-base font-semibold text-foreground flex items-center gap-2">
               <BarChart3 className="h-4 w-4 text-primary-ink" />
               <span>{isUk ? 'Динаміка задач' : 'Task execution'}</span>
             </h2>
-            <div className="inline-flex rounded-lg border border-border p-0.5 text-xs">
+            <div className="inline-flex rounded-xl border border-border bg-muted/50 p-0.5 text-xs">
               {(['week', 'month'] as const).map(p => (
                 <button
                   key={p}
                   type="button"
                   onClick={() => setChartPeriod(p)}
-                  className={`px-2.5 py-1 rounded-md font-medium ${
+                  className={`px-3 py-1.5 rounded-lg font-medium transition-colors ${
                     chartPeriod === p
-                      ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                      : 'text-muted-foreground'
+                      ? 'bg-card text-foreground shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   {p === 'week' ? (isUk ? 'Тиждень' : 'Week') : (isUk ? 'Місяць' : 'Month')}
@@ -427,26 +472,28 @@ export function Analytics() {
             </div>
           </div>
 
-          <div className="h-56 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke={themeTokens.chartGrid} vertical={false} />
-                <XAxis dataKey="name" tick={{ fontSize: 11, fill: themeTokens.mutedForeground }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 11, fill: themeTokens.mutedForeground }} axisLine={false} tickLine={false} allowDecimals={false} />
-                <Tooltip />
-                <Bar dataKey="tasks" name={isUk ? 'Заплановано' : 'Planned'} fill={themeTokens.chartTertiary} radius={[4, 4, 0, 0]} />
-                <Bar dataKey="done" name={isUk ? 'Виконано' : 'Completed'} fill={themeTokens.chartPrimary} radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+          <div className="p-4 sm:p-5">
+            <div className="h-56 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={chartData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={themeTokens.chartGrid} vertical={false} />
+                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: themeTokens.mutedForeground }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 11, fill: themeTokens.mutedForeground }} axisLine={false} tickLine={false} allowDecimals={false} />
+                  <Tooltip />
+                  <Bar dataKey="tasks" name={isUk ? 'Заплановано' : 'Planned'} fill={themeTokens.chartTertiary} radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="done" name={isUk ? 'Виконано' : 'Completed'} fill={themeTokens.chartPrimary} radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
           </div>
         </div>
       </section>
 
       {/* TIER 2: Advanced Analytics (Level 4 or Early Activation) */}
       {!advancedEnabled ? (
-        <section className="rounded-xl border border-border bg-card p-5 flex flex-wrap items-center justify-between gap-3">
+        <section className="rounded-2xl border border-border bg-card p-5 shadow-xs flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="text-sm font-semibold text-foreground">
+            <p className="text-sm sm:text-base font-semibold text-foreground">
               {isUk ? 'Розширена аналітика (Рівень 4)' : 'Advanced analytics (Level 4)'}
             </p>
             <p className="text-xs text-muted-foreground mt-0.5">
@@ -461,108 +508,114 @@ export function Analytics() {
               activateEvolutionModule('advanced_analytics');
               toast.success(isUk ? 'Розширену аналітику активовано' : 'Advanced analytics enabled');
             }}
-            className="rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground px-3.5 py-2 text-xs font-medium shrink-0"
+            className="rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground px-4 py-2 text-xs font-semibold shrink-0"
           >
             {isUk ? 'Активувати достроково' : 'Activate early'}
           </button>
         </section>
       ) : (
         <section className="space-y-4">
-          <h2 className="text-sm font-semibold text-foreground">
-            {isUk ? 'Тенденції та регулярність' : 'Trends & consistency'}
-          </h2>
-
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {/* Habit Consistency */}
             {habitsEnabled && (
-              <div className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <p className="text-sm font-semibold text-foreground">
+              <div className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+                <div className="flex items-center justify-between px-5 py-4 border-b border-border">
+                  <p className="text-sm sm:text-base font-semibold text-foreground">
                     {isUk ? 'Ритм звичок (7 днів)' : 'Habit consistency (7d)'}
                   </p>
-                  <span className="text-xs font-semibold text-primary-ink tabular-nums">
+                  <span className="text-xs font-semibold font-mono text-primary-ink tabular-nums">
                     {habitSummary.overallRate7d}% ({habitSummary.deltaPercent >= 0 ? '+' : ''}
                     {habitSummary.deltaPercent}%)
                   </span>
                 </div>
 
-                {habitSummary.perHabit.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">
-                    {isUk ? 'Звичок поки немає' : 'No habits tracked yet'}
-                  </p>
-                ) : (
-                  <div className="space-y-2.5">
-                    {habitSummary.perHabit.map(h => (
-                      <div key={h.id} className="space-y-1">
-                        <div className="flex justify-between text-xs">
-                          <span className="text-slate-700 dark:text-slate-200 truncate">
-                            {h.icon} {h.name}
-                          </span>
-                          <span className="text-muted-foreground tabular-nums">
-                            {h.rate7d}%
-                          </span>
+                <div className="p-4 sm:p-5">
+                  {habitSummary.perHabit.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      {isUk ? 'Звичок поки немає' : 'No habits tracked yet'}
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {habitSummary.perHabit.map(h => (
+                        <div key={h.id} className="space-y-1">
+                          <div className="flex justify-between text-xs">
+                            <span className="text-foreground truncate">
+                              {h.icon} {h.name}
+                            </span>
+                            <span className="text-muted-foreground font-mono tabular-nums">
+                              {h.rate7d}%
+                            </span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-primary"
+                              style={{ width: `${h.rate7d}%` }}
+                            />
+                          </div>
                         </div>
-                        <div className="h-1.5 rounded-full bg-muted overflow-hidden">
-                          <div
-                            className="h-full rounded-full bg-emerald-600"
-                            style={{ width: `${h.rate7d}%` }}
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
             {/* 35-day Activity Heatmap */}
-            <div className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-3">
-              <p className="text-sm font-semibold text-foreground">
-                {isUk ? 'Активність за останні 5 тижнів' : '5-week execution cadence'}
-              </p>
-              <div className="grid grid-cols-7 gap-1.5">
-                {activityHeatmap.map(cell => {
-                  const tone =
-                    cell.value === 0
-                      ? 'bg-muted'
-                      : cell.value === 1
-                      ? 'bg-primary/25'
-                      : cell.value === 2
-                      ? 'bg-primary/60'
-                      : 'bg-primary';
-                  return (
-                    <div
-                      key={cell.date}
-                      title={`${cell.date}: ${cell.doneCount}`}
-                      className={`h-7 rounded-md ${tone} flex items-center justify-center text-[10px] font-medium tabular-nums ${
-                        cell.value >= 2 ? 'text-primary-foreground' : 'text-muted-foreground'
-                      }`}
-                    >
-                      {cell.doneCount > 0 ? cell.doneCount : ''}
-                    </div>
-                  );
-                })}
+            <div className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+              <div className="px-5 py-4 border-b border-border">
+                <p className="text-sm sm:text-base font-semibold text-foreground">
+                  {isUk ? 'Активність за останні 5 тижнів' : '5-week execution cadence'}
+                </p>
+              </div>
+              <div className="p-4 sm:p-5">
+                <div className="grid grid-cols-7 gap-1.5">
+                  {activityHeatmap.map(cell => {
+                    const tone =
+                      cell.value === 0
+                        ? 'bg-muted'
+                        : cell.value === 1
+                        ? 'bg-primary/25'
+                        : cell.value === 2
+                        ? 'bg-primary/60'
+                        : 'bg-primary';
+                    return (
+                      <div
+                        key={cell.date}
+                        title={`${cell.date}: ${cell.doneCount}`}
+                        className={`h-7 rounded-md ${tone} flex items-center justify-center text-[10px] font-medium font-mono tabular-nums ${
+                          cell.value >= 2 ? 'text-primary-foreground' : 'text-muted-foreground'
+                        }`}
+                      >
+                        {cell.doneCount > 0 ? cell.doneCount : ''}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </div>
 
           {/* 6-month Personal Finance Chart */}
           {financeEnabled && (
-            <div className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-3">
-              <p className="text-sm font-semibold text-foreground">
-                {isUk ? 'Особисті фінанси за 6 місяців (UAH)' : 'Personal finance 6-month trend (UAH)'}
-              </p>
-              <div className="h-56 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={personalChartData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={themeTokens.chartGrid} vertical={false} />
-                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: themeTokens.mutedForeground }} axisLine={false} tickLine={false} />
-                    <YAxis tick={{ fontSize: 11, fill: themeTokens.mutedForeground }} axisLine={false} tickLine={false} />
-                    <Tooltip />
-                    <Area type="monotone" dataKey="income" name={isUk ? 'Дохід' : 'Income'} stroke={themeTokens.chartSecondary} fill={`${themeTokens.chartSecondary}30`} />
-                    <Area type="monotone" dataKey="expenses" name={isUk ? 'Витрати' : 'Expenses'} stroke={themeTokens.chartPrimary} fill={`${themeTokens.chartPrimary}30`} />
-                  </AreaChart>
-                </ResponsiveContainer>
+            <div className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+              <div className="px-5 py-4 border-b border-border">
+                <p className="text-sm sm:text-base font-semibold text-foreground">
+                  {isUk ? 'Особисті фінанси за 6 місяців (UAH)' : 'Personal finance 6-month trend (UAH)'}
+                </p>
+              </div>
+              <div className="p-4 sm:p-5">
+                <div className="h-56 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={personalChartData}>
+                      <CartesianGrid strokeDasharray="3 3" stroke={themeTokens.chartGrid} vertical={false} />
+                      <XAxis dataKey="label" tick={{ fontSize: 11, fill: themeTokens.mutedForeground }} axisLine={false} tickLine={false} />
+                      <YAxis tick={{ fontSize: 11, fill: themeTokens.mutedForeground }} axisLine={false} tickLine={false} />
+                      <Tooltip />
+                      <Area type="monotone" dataKey="income" name={isUk ? 'Дохід' : 'Income'} stroke={themeTokens.chartSecondary} fill={`${themeTokens.chartSecondary}30`} />
+                      <Area type="monotone" dataKey="expenses" name={isUk ? 'Витрати' : 'Expenses'} stroke={themeTokens.chartPrimary} fill={`${themeTokens.chartPrimary}30`} />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
               </div>
             </div>
           )}
@@ -571,9 +624,9 @@ export function Analytics() {
 
       {/* TIER 3: Life Architecture & Cross-Area AI Audit (Level 5 or Early Activation) */}
       {!lifeArchEnabled ? (
-        <section className="rounded-xl border border-border bg-card p-5 flex flex-wrap items-center justify-between gap-3">
+        <section className="rounded-2xl border border-border bg-card p-5 shadow-xs flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="text-sm font-semibold text-foreground">
+            <p className="text-sm sm:text-base font-semibold text-foreground">
               {isUk ? 'Архітектура життя та системний ШІ-аудит (Рівень 5)' : 'Life Architecture & Cross-Area AI (Level 5)'}
             </p>
             <p className="text-xs text-muted-foreground mt-0.5">
@@ -588,7 +641,7 @@ export function Analytics() {
               activateEvolutionModule('life_architecture');
               toast.success(isUk ? 'Архітектуру життя активовано' : 'Life architecture enabled');
             }}
-            className="rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground px-3.5 py-2 text-xs font-medium shrink-0"
+            className="rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground px-4 py-2 text-xs font-semibold shrink-0"
           >
             {isUk ? 'Активувати достроково' : 'Activate early'}
           </button>
@@ -596,29 +649,29 @@ export function Analytics() {
       ) : (
         <section className="space-y-5">
           {/* Life Areas Balance */}
-          <div className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-4">
-            <div className="flex items-center gap-2">
+          <div className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+            <div className="flex items-center gap-2 px-5 py-4 border-b border-border">
               <Layers className="h-4 w-4 text-primary-ink" />
-              <h2 className="text-sm font-semibold text-foreground">
+              <h2 className="text-sm sm:text-base font-semibold text-foreground">
                 {isUk ? 'Баланс сфер життя' : 'Life areas balance'}
               </h2>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
               {lifeAreaBalance.map(({ area, goalsCount, tasksCount, notesCount, avgProgress }) => (
                 <div
                   key={area.id}
-                  className="rounded-xl border border-border p-3.5 space-y-1.5"
+                  className="rounded-2xl border border-border bg-muted/20 p-4 space-y-1.5"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-xs font-semibold text-foreground truncate">
                       {area.name}
                     </p>
-                    <span className="text-xs font-semibold text-primary-ink tabular-nums">
+                    <span className="text-xs font-semibold font-mono text-primary-ink tabular-nums">
                       {avgProgress}%
                     </span>
                   </div>
-                  <p className="text-[11px] text-muted-foreground tabular-nums">
+                  <p className="text-[11px] text-muted-foreground font-mono tabular-nums">
                     {goalsCount} {isUk ? 'ціл.' : 'goals'} · {tasksCount} {isUk ? 'зад.' : 'tasks'} · {notesCount} {isUk ? 'нот.' : 'notes'}
                   </p>
                 </div>
@@ -628,16 +681,18 @@ export function Analytics() {
 
           {/* Goal Resource Flow */}
           {goalsEnabled && goalFlowMetrics.length > 0 && (
-            <div className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-3">
-              <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                <Compass className="h-4 w-4 text-primary-ink" />
-                <span>{isUk ? 'Час і ресурси на цілі' : 'Time & resource flow per goal'}</span>
-              </h2>
-              <div className="divide-y divide-border text-xs">
+            <div className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+              <div className="px-5 py-4 border-b border-border">
+                <h2 className="text-sm sm:text-base font-semibold text-foreground flex items-center gap-2">
+                  <Compass className="h-4 w-4 text-primary-ink" />
+                  <span>{isUk ? 'Час і ресурси на цілі' : 'Time & resource flow per goal'}</span>
+                </h2>
+              </div>
+              <div className="divide-y divide-border/80 text-xs">
                 {goalFlowMetrics.map(item => (
-                  <div key={item.goal.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-medium text-slate-800 dark:text-slate-200">{item.goal.title}</span>
-                    <span className="text-muted-foreground tabular-nums">
+                  <div key={item.goal.id} className="px-5 py-3 flex flex-wrap items-center justify-between gap-2 hover:bg-muted/30 transition-colors">
+                    <span className="font-medium text-foreground">{item.goal.title}</span>
+                    <span className="text-muted-foreground font-mono tabular-nums">
                       {item.progressPct}% · {item.focusHours} {isUk ? 'год фокусу' : 'h focus'}
                       {financeEnabled && item.netMoneyUah !== 0
                         ? ` · ${formatMoney(item.netMoneyUah, 'UAH', language)}`
@@ -650,8 +705,8 @@ export function Analytics() {
           )}
 
           {/* Cross-Area AI Audit */}
-          <div className="rounded-xl border border-border bg-card p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-border">
               <div>
                 <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
                   <Sparkles className="h-4 w-4 text-primary-ink" />
@@ -675,23 +730,24 @@ export function Analytics() {
               </button>
             </div>
 
+            <div className="p-4 sm:p-5 space-y-4">
             <AiErrorCallout
               error={aiError as string | Error | null}
               onRetry={() => void handleRunAiAudit()}
             />
 
             {aiAudit && (
-              <div className="space-y-4 pt-2 border-t border-border">
-                <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+              <div className="space-y-4">
+                <p className="text-sm text-foreground leading-relaxed">
                   {aiAudit.executiveSummary}
                 </p>
 
                 {aiAudit.crossAreaInsights && aiAudit.crossAreaInsights.length > 0 && (
                   <div className="space-y-1.5">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                       {isUk ? 'Міжроздільні спостереження' : 'Cross-area insights'}
                     </p>
-                    <ul className="space-y-1 text-xs text-slate-600 dark:text-slate-300">
+                    <ul className="space-y-1 text-xs text-muted-foreground">
                       {aiAudit.crossAreaInsights.map((ins, idx) => (
                         <li key={idx}>• {ins}</li>
                       ))}
@@ -701,7 +757,7 @@ export function Analytics() {
 
                 {aiAudit.citedNotes && aiAudit.citedNotes.length > 0 && (
                   <div className="space-y-1.5">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                       {isUk ? 'Використані нотатки' : 'Referenced notes'}
                     </p>
                     <div className="flex flex-wrap gap-2">
@@ -725,10 +781,10 @@ export function Analytics() {
 
                 {aiAudit.actionPlan7Days.length > 0 && (
                   <div className="space-y-1.5">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                       {isUk ? 'План на 7 днів' : '7-day action plan'}
                     </p>
-                    <ul className="space-y-1 text-xs text-slate-600 dark:text-slate-300">
+                    <ul className="space-y-1 text-xs text-muted-foreground">
                       {aiAudit.actionPlan7Days.map((step, idx) => (
                         <li key={idx}>{idx + 1}. {step}</li>
                       ))}
@@ -737,6 +793,7 @@ export function Analytics() {
                 )}
               </div>
             )}
+            </div>
           </div>
         </section>
       )}

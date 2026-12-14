@@ -115,7 +115,7 @@ export function ImageCropper({ src, onApply, onCancel }: ImageCropperProps) {
   };
 
   return (
-    <div className="space-y-2.5 rounded-2xl border border-blue-200 bg-blue-50/40 p-3 dark:border-blue-900/40 dark:bg-blue-950/20">
+    <div className="space-y-2.5 rounded-2xl border border-primary/25 bg-accent/45 p-3">
       <div className="flex items-center justify-between text-[11px] font-bold text-accent-foreground">
         <span className="flex items-center gap-1.5">
           <Crop size={13} /> {t('cropper.hint')}
@@ -123,7 +123,7 @@ export function ImageCropper({ src, onApply, onCancel }: ImageCropperProps) {
         <button
           type="button"
           onClick={() => setBox({ x: 0, y: 0, w: 1, h: 1 })}
-          className="flex items-center gap-1 rounded-lg bg-white px-2 py-1 text-[10px] font-bold text-gray-600 shadow-sm hover:bg-gray-100 dark:bg-gray-800 dark:text-gray-300"
+          className="flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 text-[10px] font-bold text-muted-foreground shadow-xs hover:bg-muted hover:text-foreground"
         >
           <RotateCcw size={10} /> {t('cropper.fullPhoto')}
         </button>
@@ -153,7 +153,7 @@ export function ImageCropper({ src, onApply, onCancel }: ImageCropperProps) {
             width: `${box.w * 100}%`,
             height: `${box.h * 100}%`,
           }}
-          className="absolute cursor-move touch-none border-2 border-blue-400 bg-white/10 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]"
+          className="absolute cursor-move touch-none border-2 border-primary bg-card/10 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]"
         >
           {/* Сітка 3x3 */}
           <div className="pointer-events-none absolute inset-0 grid grid-cols-3 grid-rows-3 opacity-40">
@@ -199,7 +199,7 @@ export function ImageCropper({ src, onApply, onCancel }: ImageCropperProps) {
         <button
           type="button"
           onClick={() => applyCrop(true)}
-          className="rounded-xl bg-white px-3 py-2 text-xs font-bold text-gray-700 shadow-sm hover:bg-gray-100 dark:bg-gray-800 dark:text-gray-200"
+          className="rounded-xl border border-border bg-card px-3 py-2 text-xs font-bold text-foreground shadow-xs hover:bg-muted"
         >
           {t('cropper.useFull')}
         </button>
@@ -207,7 +207,7 @@ export function ImageCropper({ src, onApply, onCancel }: ImageCropperProps) {
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-xl px-2.5 py-2 text-xs font-semibold text-gray-500 hover:bg-gray-200/60 dark:hover:bg-gray-800"
+            className="rounded-xl px-2.5 py-2 text-xs font-semibold text-muted-foreground hover:bg-muted"
           >
             {t('common.cancel')}
           </button>

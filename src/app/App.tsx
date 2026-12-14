@@ -9,6 +9,7 @@ import { AuthProvider, useAuth } from './auth/AuthContext';
 import { AuthGate } from './auth/AuthGate';
 import { cloudBackend, localBackend } from './data/sync';
 import { isLocalMode } from './firebase';
+import { ExternalCalendarProvider } from './context/ExternalCalendarContext';
 
 function Authenticated({
   holdSplash,
@@ -30,9 +31,11 @@ function Authenticated({
       onSkipSplash={onSkipSplash}
       onSplashInteract={onSplashInteract}
     >
-      <AppErrorBoundary>
-        <RouterProvider router={router} />
-      </AppErrorBoundary>
+      <ExternalCalendarProvider userId={user!.uid}>
+        <AppErrorBoundary>
+          <RouterProvider router={router} />
+        </AppErrorBoundary>
+      </ExternalCalendarProvider>
     </AppProvider>
   );
 }
