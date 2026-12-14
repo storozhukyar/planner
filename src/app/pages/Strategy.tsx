@@ -605,7 +605,7 @@ export function Strategy() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6">
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -1008,7 +1008,7 @@ export function Strategy() {
                               </p>
                             </button>
 
-                            <div className="flex items-center gap-1.5 shrink-0">
+                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                               <button
                                 type="button"
                                 onClick={() => toggleWeeklyActive(goal)}
@@ -1306,13 +1306,13 @@ export function Strategy() {
                                     if (unlinkedForGoal.length === 0) return null;
                                     const pick = goalNoteLinkPick[goal.id] || '';
                                     return (
-                                      <div className="flex items-center gap-1.5">
+                                      <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
                                         <select
                                           value={pick}
                                           onChange={e =>
                                             setGoalNoteLinkPick(p => ({ ...p, [goal.id]: e.target.value }))
                                           }
-                                          className="rounded-lg border border-border bg-card px-2 py-1 text-xs max-w-[200px]"
+                                          className="min-w-0 flex-1 sm:flex-initial rounded-lg border border-border bg-card px-2 py-1 text-xs max-w-full sm:max-w-[200px]"
                                         >
                                           <option value="">{isUk ? 'Прив’язати існуючу...' : 'Link existing...'}</option>
                                           {unlinkedForGoal.map(n => (
@@ -1479,8 +1479,8 @@ export function Strategy() {
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-between gap-2 pt-1">
-                          <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <button
                               type="button"
                               onClick={() => toggleHabit(habit.id, todayStr)}
@@ -1887,7 +1887,7 @@ export function Strategy() {
             <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
               {isUk ? 'Ритм виконання' : 'Schedule rhythm'}
             </label>
-            <div className="grid grid-cols-3 gap-1.5 text-xs">
+            <div className="grid grid-cols-1 min-[380px]:grid-cols-3 gap-1.5 text-xs">
               {(['daily', 'weekly_target', 'selected_days'] as HabitScheduleType[]).map(st => (
                 <button
                   key={st}
@@ -2014,7 +2014,7 @@ export function Strategy() {
                 placeholder={isUk ? 'Бажаний результат (необов’язково)' : 'Desired result (optional)'}
                 className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
               />
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <select
                   value={aiNewGoalAreaId}
                   onChange={e => setAiNewGoalAreaId(e.target.value)}

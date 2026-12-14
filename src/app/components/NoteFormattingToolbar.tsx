@@ -225,7 +225,7 @@ export function NoteFormattingToolbar({
         <button
           type="button"
           onClick={() => onViewModeChange('split')}
-          className={`hidden md:inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium transition-colors ${
+          className={`hidden lg:inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium transition-colors ${
             viewMode === 'split'
               ? 'bg-primary text-primary-foreground'
               : 'text-muted-foreground hover:text-foreground'

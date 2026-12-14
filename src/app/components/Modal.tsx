@@ -53,7 +53,7 @@ export function Modal({ isOpen, onClose, title, children, size = 'md' }: ModalPr
       <div
         className={`
           relative w-full ${SIZE_CLASSES[size]} bg-card rounded-t-[28px] sm:rounded-[28px] p-4 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom,0px))] sm:pb-6 shadow-2xl
-          transform transition-transform duration-300 ease-out max-h-[90dvh] overflow-y-auto overscroll-contain
+          transform transition-transform duration-300 ease-out max-h-[90dvh] overflow-y-auto overflow-x-hidden overscroll-contain
           ${isOpen ? 'translate-y-0 scale-100' : 'translate-y-full sm:translate-y-10 sm:scale-95'}
         `}
       >

@@ -502,7 +502,7 @@ export function Notes() {
       : 0;
 
   return (
-    <div className="space-y-6">
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6">
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -580,7 +580,7 @@ export function Notes() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Left: Search, Filters & Note List */}
           <div
-            className={`lg:col-span-4 space-y-3 ${
+            className={`min-w-0 lg:col-span-4 space-y-3 ${
               mobileShowEditor ? 'hidden lg:block' : 'block'
             }`}
           >
@@ -619,7 +619,7 @@ export function Notes() {
                 ))}
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <select
                   value={categoryFilter}
                   onChange={e => setCategoryFilter(e.target.value as NoteCategory | 'all')}
@@ -735,7 +735,7 @@ export function Notes() {
 
           {/* Right: Editor Workspace */}
           <div
-            className={`lg:col-span-8 ${
+            className={`min-w-0 lg:col-span-8 ${
               mobileShowEditor ? 'block' : 'hidden lg:block'
             }`}
           >
@@ -951,7 +951,7 @@ export function Notes() {
                   <div
                     className={
                       editorViewMode === 'split'
-                        ? 'grid grid-cols-1 md:grid-cols-2 gap-3'
+                        ? 'grid grid-cols-1 lg:grid-cols-2 gap-3'
                         : 'space-y-2'
                     }
                   >
@@ -1039,7 +1039,8 @@ export function Notes() {
                           <button
                             type="button"
                             onClick={() => handleRemoveChecklistItem(item.id)}
-                            className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-red-500 transition-opacity"
+                            aria-label={isUk ? 'Видалити пункт' : 'Remove item'}
+                            className="opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 p-1 text-slate-400 hover:text-red-500 transition-opacity"
                           >
                             <X className="h-3.5 w-3.5" />
                           </button>
@@ -1169,7 +1170,7 @@ export function Notes() {
       ) : (
         /* Daily Summaries Tab (DayNote legacy + AI summaries) */
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          <div className={`lg:col-span-4 space-y-3 ${mobileShowEditor ? 'hidden lg:block' : 'block'}`}>
+          <div className={`min-w-0 lg:col-span-4 space-y-3 ${mobileShowEditor ? 'hidden lg:block' : 'block'}`}>
             <div className="relative">
               <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -1230,7 +1231,7 @@ export function Notes() {
             </div>
           </div>
 
-          <div className={`lg:col-span-8 ${mobileShowEditor ? 'block' : 'hidden lg:block'}`}>
+          <div className={`min-w-0 lg:col-span-8 ${mobileShowEditor ? 'block' : 'hidden lg:block'}`}>
             {selectedDayNote ? (
               <div className="rounded-xl border border-border bg-card p-4 sm:p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
@@ -1299,7 +1300,7 @@ export function Notes() {
                   <div
                     className={
                       dayEditorViewMode === 'split'
-                        ? 'grid grid-cols-1 md:grid-cols-2 gap-3'
+                        ? 'grid grid-cols-1 lg:grid-cols-2 gap-3'
                         : 'space-y-2'
                     }
                   >

@@ -75,20 +75,20 @@ export function Notifications() {
   }
 
   return (
-    <div className="flex min-h-full flex-col pb-6 md:pb-12">
-      <div className="md:sticky md:top-0 z-20 border-b border-border bg-card/95 px-4 pb-4 pt-4 md:pt-6 backdrop-blur-xl">
+    <div className="flex min-h-full flex-col overflow-x-hidden pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] md:pb-12">
+      <div className="md:sticky md:top-0 z-20 border-b border-border bg-card/95 px-4 sm:px-6 lg:px-8 pb-4 pt-4 md:pt-6 backdrop-blur-xl">
         <div className="mx-auto max-w-4xl">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 min-w-0">
               <button
                 onClick={() => navigate(-1)}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-muted text-muted-foreground hover:text-foreground"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground hover:text-foreground"
               >
                 <ChevronLeft size={20} />
               </button>
-              <div className="flex items-center gap-2">
-                <div>
-                  <h1 className="text-xl font-bold text-foreground">{t('notif.title')}</h1>
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="min-w-0">
+                  <h1 className="text-xl font-bold text-foreground truncate">{t('notif.title')}</h1>
                   {unreadCount > 0 && <p className="text-[11px] text-muted-foreground">{t('notif.unreadCount', { count: unreadCount })}</p>}
                 </div>
                 <HelpTip
@@ -97,7 +97,7 @@ export function Notifications() {
                 />
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {unreadCount > 0 && (
                 <button
                   onClick={markAllRead}
@@ -137,7 +137,7 @@ export function Notifications() {
         </div>
       </div>
 
-      <div className="mx-auto w-full max-w-4xl flex-1 space-y-5 px-4 py-4">
+      <div className="mx-auto w-full max-w-4xl flex-1 space-y-5 px-4 sm:px-6 lg:px-8 py-4 sm:py-6">
         {webPerm !== 'unsupported' && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/20 bg-accent/70 px-4 py-3">
             <div className="min-w-0 flex-1">
@@ -237,7 +237,7 @@ function NotificationCard({
             </span>
           </div>
           <p className="mb-2 text-xs leading-relaxed text-gray-600 dark:text-gray-300">{notif.message}</p>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[10px] text-gray-400">{timeAgo}</span>
             <div className="flex items-center gap-2">
               {notif.action && (

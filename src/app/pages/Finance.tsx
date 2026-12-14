@@ -525,7 +525,7 @@ export function Finance() {
 
   if (!financeEnabled) {
     return (
-      <div className="space-y-6">
+      <div className="p-4 sm:p-6 lg:p-8 space-y-6">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">
             {t('nav.finance')}
@@ -578,7 +578,7 @@ export function Finance() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6">
       {/* Header */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
@@ -659,40 +659,40 @@ export function Finance() {
       />
 
       {/* Top 4 Metrics (Unified Mercury-style ledger strip) */}
-      <div className="rounded-xl border border-border bg-card grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-border overflow-hidden">
-        <div className="p-4">
+      <div className="rounded-xl border border-border bg-border grid grid-cols-1 min-[380px]:grid-cols-2 lg:grid-cols-4 gap-px overflow-hidden">
+        <div className="bg-card p-3.5 sm:p-4">
           <p className="text-xs text-muted-foreground">
             {isUk ? 'На рахунках (UAH екв.)' : 'Accounts total (UAH)'}
           </p>
-          <p className="mt-1.5 text-xl font-semibold font-mono text-foreground tabular-nums">
+          <p className="mt-1.5 text-xl font-semibold font-mono text-foreground tabular-nums truncate">
             {formatMoney(totalCashUah, 'UAH', language)}
           </p>
         </div>
 
-        <div className="p-4">
+        <div className="bg-card p-3.5 sm:p-4">
           <p className="text-xs text-muted-foreground">
             {isUk ? 'Дохід за місяць' : 'Monthly income'}
           </p>
-          <p className="mt-1.5 text-xl font-semibold font-mono text-emerald-600 dark:text-emerald-400 tabular-nums">
+          <p className="mt-1.5 text-xl font-semibold font-mono text-emerald-600 dark:text-emerald-400 tabular-nums truncate">
             +{formatMoney(monthIncome, 'UAH', language)}
           </p>
         </div>
 
-        <div className="p-4">
+        <div className="bg-card p-3.5 sm:p-4">
           <p className="text-xs text-muted-foreground">
             {isUk ? 'Витрати за місяць' : 'Monthly expenses'}
           </p>
-          <p className="mt-1.5 text-xl font-semibold font-mono text-foreground tabular-nums">
+          <p className="mt-1.5 text-xl font-semibold font-mono text-foreground tabular-nums truncate">
             −{formatMoney(monthExpenses, 'UAH', language)}
           </p>
         </div>
 
-        <div className="p-4">
+        <div className="bg-card p-3.5 sm:p-4">
           <p className="text-xs text-muted-foreground">
             {isUk ? 'Чистий потік (місяць)' : 'Net cashflow (month)'}
           </p>
           <p
-            className={`mt-1.5 text-xl font-semibold font-mono tabular-nums ${
+            className={`mt-1.5 text-xl font-semibold font-mono tabular-nums truncate ${
               monthNet >= 0 ? 'text-primary-ink' : 'text-destructive'
             }`}
           >
@@ -751,7 +751,7 @@ export function Finance() {
             </p>
           </div>
 
-          <div className="inline-flex flex-wrap rounded-lg border border-border bg-muted/50 p-1 gap-0.5">
+          <div className="flex w-full sm:w-auto flex-wrap sm:inline-flex rounded-lg border border-border bg-muted/50 p-1 gap-1">
             {(
               [
                 { id: 'day', uk: 'День', en: 'Day' },
@@ -769,7 +769,7 @@ export function Finance() {
                   setSelectedPeriodKey(null);
                   setTxPeriodFilterKey(null);
                 }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
+                className={`flex-1 sm:flex-initial justify-center px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
                   periodGranularity === item.id
                     ? 'bg-primary text-primary-foreground shadow-xs'
                     : 'text-muted-foreground hover:bg-card hover:text-foreground'
@@ -854,7 +854,7 @@ export function Finance() {
 
             {/* Breakdown Table + Selected Period Categories */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-              <div className="lg:col-span-7 overflow-hidden rounded-xl border border-border">
+              <div className="min-w-0 lg:col-span-7 overflow-hidden rounded-xl border border-border">
                 <div className="max-h-72 overflow-y-auto divide-y divide-border">
                   {periodBreakdowns.rowsDesc.map(bucket => {
                     const isSelected = activePeriodBucket?.key === bucket.key;
@@ -864,7 +864,7 @@ export function Finance() {
                         key={bucket.key}
                         type="button"
                         onClick={() => setSelectedPeriodKey(bucket.key)}
-                        className={`w-full px-3.5 py-2.5 text-left transition-colors flex flex-wrap items-center justify-between gap-2 ${
+                        className={`w-full px-3.5 py-2.5 text-left transition-colors flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 ${
                           isSelected
                             ? 'bg-accent/80'
                             : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
@@ -872,11 +872,11 @@ export function Finance() {
                       >
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className="text-xs font-semibold text-foreground">
+                            <span className="text-xs font-semibold text-foreground truncate">
                               {bucket.label}
                             </span>
                             {isFiltered && (
-                              <span className="rounded-md bg-primary px-1.5 py-0.5 text-[10px] font-medium text-primary-foreground">
+                              <span className="rounded-md bg-primary px-1.5 py-0.5 text-[10px] font-medium text-primary-foreground shrink-0">
                                 {isUk ? 'Фільтр' : 'Filtered'}
                               </span>
                             )}
@@ -886,7 +886,7 @@ export function Finance() {
                           </span>
                         </div>
 
-                        <div className="flex items-center gap-3 text-xs tabular-nums shrink-0">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums shrink-0">
                           <span className="text-emerald-600 dark:text-emerald-400 font-medium">
                             +{formatMoney(bucket.incomeUah, 'UAH', language)}
                           </span>
@@ -894,7 +894,7 @@ export function Finance() {
                             −{formatMoney(bucket.expenseUah, 'UAH', language)}
                           </span>
                           <span
-                            className={`font-semibold min-w-[78px] text-right ${
+                            className={`font-semibold sm:min-w-[78px] sm:text-right ${
                               bucket.netUah >= 0
                                 ? 'text-primary-ink'
                                 : 'text-red-600 dark:text-red-400'
@@ -911,7 +911,7 @@ export function Finance() {
               </div>
 
               {activePeriodBucket && (
-                <div className="lg:col-span-5 rounded-xl border border-border bg-slate-50/70 dark:bg-slate-950/40 p-3.5 space-y-3">
+                <div className="min-w-0 lg:col-span-5 rounded-xl border border-border bg-slate-50/70 dark:bg-slate-950/40 p-3.5 space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <p className="text-xs font-semibold text-foreground">
@@ -1122,7 +1122,7 @@ export function Finance() {
       {/* Main 2-column grid: Transactions (left) + Budget Limits & Reserves (right) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Transactions List */}
-        <section className="lg:col-span-7 rounded-xl border border-border bg-card p-4 sm:p-5 space-y-4">
+        <section className="min-w-0 lg:col-span-7 rounded-xl border border-border bg-card p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-sm font-semibold text-foreground">
@@ -1241,7 +1241,8 @@ export function Finance() {
                       <button
                         type="button"
                         onClick={() => openEditTx(tx)}
-                        className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 opacity-0 group-hover:opacity-100 transition-opacity"
+                        aria-label={isUk ? 'Редагувати операцію' : 'Edit transaction'}
+                        className="p-1.5 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
@@ -1251,7 +1252,8 @@ export function Finance() {
                           removeTransaction(tx.id);
                           toast.success(isUk ? 'Видалено' : 'Deleted');
                         }}
-                        className="p-1 text-slate-400 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity"
+                        aria-label={isUk ? 'Видалити операцію' : 'Delete transaction'}
+                        className="p-1.5 rounded-md text-slate-400 hover:text-red-500 opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -1276,7 +1278,7 @@ export function Finance() {
         </section>
 
         {/* Right Column: Budget Limits + Savings Goals */}
-        <div className="lg:col-span-5 space-y-5">
+        <div className="min-w-0 lg:col-span-5 space-y-5">
           {/* Category Budgets */}
           <section className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between">
@@ -1490,7 +1492,7 @@ export function Finance() {
             </select>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <select
               value={txForm.category}
               onChange={e => setTxForm(p => ({ ...p, category: e.target.value }))}
@@ -1514,7 +1516,7 @@ export function Finance() {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <select
               value={txForm.accountId}
               onChange={e => {
@@ -1582,7 +1584,7 @@ export function Finance() {
             placeholder={isUk ? 'Наприклад: Основна картка' : 'e.g., Main Card'}
             className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
           />
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <select
               value={accountForm.kind}
               onChange={e => setAccountForm(p => ({ ...p, kind: e.target.value as FinanceAccount['kind'] }))}
@@ -1638,7 +1640,7 @@ export function Finance() {
         title={isUk ? 'Переказ між рахунками' : 'Transfer between accounts'}
       >
         <div className="space-y-3.5">
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <select
               value={accTransferForm.fromId}
               onChange={e => setAccTransferForm(p => ({ ...p, fromId: e.target.value }))}
@@ -1777,7 +1779,7 @@ export function Finance() {
             placeholder={isUk ? 'Наприклад: Подушка безпеки' : 'e.g., Emergency Cushion'}
             className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
           />
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2">
             <input
               type="number"
               value={savingsForm.target}
@@ -1921,7 +1923,7 @@ export function Finance() {
                   {aiFinResult.limitSuggestions.map(sug => (
                     <div
                       key={sug.categoryId}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-border p-3 text-xs"
+                      className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 rounded-xl border border-border p-3 text-xs"
                     >
                       <div className="min-w-0">
                         <p className="font-semibold text-slate-800 dark:text-slate-200">
@@ -1939,7 +1941,7 @@ export function Finance() {
                             toast.success(isUk ? 'Ліміт оновлено' : 'Limit updated');
                           }
                         }}
-                        className="rounded-lg bg-primary text-primary-foreground px-2.5 py-1.5 font-medium shrink-0 inline-flex items-center gap-1"
+                        className="rounded-lg bg-primary text-primary-foreground px-2.5 py-1.5 font-medium shrink-0 self-start sm:self-auto inline-flex items-center gap-1"
                       >
                         <Check className="h-3 w-3" />
                         <span>{isUk ? 'Застосувати' : 'Apply'}</span>

@@ -58,16 +58,16 @@ export function History() {
   const grouped = groupByDate(filtered);
 
   return (
-    <div className="flex min-h-full flex-col pb-6 md:pb-12">
-      <div className="md:sticky md:top-0 z-20 border-b border-border bg-card/95 px-4 pb-3 pt-4 backdrop-blur-xl">
+    <div className="flex min-h-full flex-col overflow-x-hidden pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] md:pb-12">
+      <div className="md:sticky md:top-0 z-20 border-b border-border bg-card/95 px-4 sm:px-6 lg:px-8 pb-3 pt-4 backdrop-blur-xl">
         <div className="mx-auto max-w-4xl">
-          <div className="mb-3 flex items-center gap-3">
-            <button onClick={() => navigate(-1)} className="flex h-9 w-9 items-center justify-center rounded-xl bg-muted text-foreground hover:bg-accent">
+          <div className="mb-3 flex flex-wrap items-center gap-3">
+            <button onClick={() => navigate(-1)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted text-foreground hover:bg-accent">
               <ChevronLeft size={20} />
             </button>
-            <div className="flex flex-1 items-center gap-2">
-              <div>
-                <h1 className="text-xl font-bold text-foreground">{t('history.title')}</h1>
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <div className="min-w-0">
+                <h1 className="text-xl font-bold text-foreground truncate">{t('history.title')}</h1>
                 <p className="text-xs text-muted-foreground">{t('history.eventsCount', { count: activityLog.length })}</p>
               </div>
               <HelpTip
@@ -103,7 +103,7 @@ export function History() {
         </div>
       </div>
 
-      <div className="mx-auto w-full max-w-4xl flex-1 px-4 py-4">
+      <div className="mx-auto w-full max-w-4xl flex-1 px-4 sm:px-6 lg:px-8 py-4 sm:py-6">
         {grouped.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
             <HistoryIcon size={40} className="text-muted-foreground/40" />

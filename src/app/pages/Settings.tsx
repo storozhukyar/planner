@@ -206,7 +206,7 @@ export function Settings() {
   ];
 
   return (
-    <div className="min-h-screen bg-background pb-14">
+    <div className="min-h-screen bg-background pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))] overflow-x-hidden">
       <input
         ref={fileRef}
         type="file"
@@ -216,18 +216,18 @@ export function Settings() {
       />
 
       {/* Sticky Top Header */}
-      <div className="border-b border-border bg-card px-4 py-4">
-        <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+      <div className="border-b border-border bg-card px-4 sm:px-6 lg:px-8 py-4">
+        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => navigate(-1)}
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-border hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border hover:bg-slate-50 dark:hover:bg-slate-800"
             >
               <ChevronLeft size={18} className="text-slate-700 dark:text-slate-200" />
             </button>
-            <div>
-              <h1 className="text-lg font-semibold text-foreground">
+            <div className="min-w-0">
+              <h1 className="text-lg font-semibold text-foreground truncate">
                 {t('nav.settings')}
               </h1>
               <p className="text-xs text-muted-foreground">
@@ -241,7 +241,7 @@ export function Settings() {
           <button
             type="button"
             onClick={() => navigate('/evolution')}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-border px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-border px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
           >
             <Compass className="h-3.5 w-3.5 text-primary-ink" />
             <span>{t('nav.evolution')}</span>
@@ -249,7 +249,7 @@ export function Settings() {
         </div>
       </div>
 
-      <div className="mx-auto max-w-3xl space-y-5 p-4 sm:p-6">
+      <div className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6 lg:p-8">
         {/* 1. Profile & Capacity */}
         <section className="rounded-xl border border-border bg-card p-5 space-y-4">
           <div className="flex items-center justify-between gap-3">
@@ -396,7 +396,7 @@ export function Settings() {
             </div>
 
             {/* Base system styles */}
-            <div className="grid grid-cols-3 gap-2 text-xs">
+            <div className="grid grid-cols-1 min-[380px]:grid-cols-3 gap-2 text-xs">
               {LEGACY_DESIGN_PRESETS.map(preset => {
                 const active = resolveDesignTheme(uiPreferences.designTheme) === preset.id;
                 return (
@@ -664,7 +664,7 @@ export function Settings() {
           {/* Density */}
           <div className="space-y-2 pt-2 border-t border-border">
             <p className="text-xs font-medium text-slate-500">{t('settings.density')}</p>
-            <div className="grid grid-cols-3 gap-2 text-xs">
+            <div className="grid grid-cols-1 min-[380px]:grid-cols-3 gap-2 text-xs">
               {(['compact', 'comfortable', 'spacious'] as const).map(d => (
                 <button
                   key={d}

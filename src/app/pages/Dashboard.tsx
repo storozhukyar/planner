@@ -526,12 +526,12 @@ export function Dashboard() {
         </section>
       )}
 
-      {/* Unified Mercury-style Key Figures Strip (1 continuous bar with hairlines) */}
-      <section className="rounded-xl border border-border bg-card grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-border overflow-hidden">
+      {/* Unified Mercury-style Key Figures Strip (uniform 1px hairline grid across mobile, tablet, desktop) */}
+      <section className="rounded-xl border border-border bg-border grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-px overflow-hidden">
         <button
           type="button"
           onClick={() => navigate('/planner')}
-          className="p-4 text-left hover:bg-muted/35 transition-colors"
+          className="bg-card p-3.5 sm:p-4 text-left hover:bg-muted/35 transition-colors"
         >
           <p className="text-xs text-muted-foreground">
             {isUk ? 'Задачі сьогодні' : 'Tasks today'}
@@ -545,7 +545,7 @@ export function Dashboard() {
           </p>
         </button>
 
-        <div className="p-4">
+        <div className="bg-card p-3.5 sm:p-4">
           <p className="text-xs text-muted-foreground">
             {isUk ? 'Виконано' : 'Completed'}
           </p>
@@ -560,7 +560,7 @@ export function Dashboard() {
         <button
           type="button"
           onClick={() => navigate('/planner?tab=inbox')}
-          className="p-4 text-left hover:bg-muted/35 transition-colors"
+          className="bg-card p-3.5 sm:p-4 text-left hover:bg-muted/35 transition-colors"
         >
           <p className="text-xs text-muted-foreground">
             {isUk ? 'Вхідні (Inbox)' : 'Inbox'}
@@ -577,7 +577,7 @@ export function Dashboard() {
           </p>
         </button>
 
-        <div className="p-4">
+        <div className="bg-card p-3.5 sm:p-4">
           <p className="text-xs text-muted-foreground">
             {isUk ? 'Ресурс дня' : 'Day capacity'}
           </p>
@@ -598,7 +598,7 @@ export function Dashboard() {
           <button
             type="button"
             onClick={() => navigate('/finance')}
-            className="col-span-2 sm:col-span-1 p-4 text-left hover:bg-muted/35 transition-colors"
+            className="col-span-2 sm:col-span-2 lg:col-span-1 bg-card p-3.5 sm:p-4 text-left hover:bg-muted/35 transition-colors"
           >
             <p className="text-xs text-muted-foreground">
               {isUk ? 'Особистий баланс' : 'Personal balance'}
@@ -615,7 +615,7 @@ export function Dashboard() {
           <button
             type="button"
             onClick={() => navigate('/analytics')}
-            className="col-span-2 sm:col-span-1 p-4 text-left hover:bg-muted/35 transition-colors"
+            className="col-span-2 sm:col-span-2 lg:col-span-1 bg-card p-3.5 sm:p-4 text-left hover:bg-muted/35 transition-colors"
           >
             <p className="text-xs text-muted-foreground">
               {isUk ? 'Ритм тижня' : 'Weekly pace'}
@@ -633,7 +633,7 @@ export function Dashboard() {
       {/* Primary Asymmetric Two-Column Workspace */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Primary Column (7 cols): Tasks Sheet + Linear-style Insights */}
-        <div className="lg:col-span-7 space-y-5">
+        <div className="min-w-0 lg:col-span-7 space-y-5">
           {/* Today's Tasks Sheet */}
           <section className="rounded-xl border border-border bg-card overflow-hidden">
             <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-border">
@@ -905,21 +905,21 @@ export function Dashboard() {
                   </ResponsiveContainer>
                 </div>
 
-                <div className="grid grid-cols-3 gap-4 border-t border-border pt-3 text-xs">
-                  <div>
-                    <p className="text-muted-foreground">{isUk ? 'Ритм дня' : 'Today score'}</p>
+                <div className="grid grid-cols-1 min-[380px]:grid-cols-3 gap-2.5 sm:gap-4 border-t border-border pt-3 text-xs">
+                  <div className="min-w-0">
+                    <p className="text-muted-foreground truncate">{isUk ? 'Ритм дня' : 'Today score'}</p>
                     <p className="mt-0.5 font-mono font-semibold tabular-nums text-foreground">
                       {momentumStats.pct}% · {momentumStats.doneItems}/{momentumStats.totalItems}
                     </p>
                   </div>
-                  <div>
-                    <p className="text-muted-foreground">{isUk ? 'Середній тиждень' : 'Weekly rate'}</p>
+                  <div className="min-w-0">
+                    <p className="text-muted-foreground truncate">{isUk ? 'Середній тиждень' : 'Weekly rate'}</p>
                     <p className="mt-0.5 font-mono font-semibold tabular-nums text-foreground">
                       {weeklyTotals.pct}%
                     </p>
                   </div>
-                  <div>
-                    <p className="text-muted-foreground">{isUk ? 'Події сьогодні' : 'Events today'}</p>
+                  <div className="min-w-0">
+                    <p className="text-muted-foreground truncate">{isUk ? 'Події сьогодні' : 'Events today'}</p>
                     <p className="mt-0.5 font-mono font-semibold tabular-nums text-foreground">
                       {todayEvents.length}
                     </p>
@@ -960,7 +960,7 @@ export function Dashboard() {
         </div>
 
         {/* Right Context Rail (5 cols): Agenda Ledger + Notes & Finance Sheet */}
-        <div className="lg:col-span-5 space-y-5">
+        <div className="min-w-0 lg:col-span-5 space-y-5">
           {hasAgendaOrGoals && (
             <section className="rounded-xl border border-border bg-card divide-y divide-border">
               {/* Schedule & Capacity */}
@@ -1240,12 +1240,12 @@ export function Dashboard() {
                     }
                     className="w-full rounded-lg border border-border bg-muted/35 p-3 text-xs text-foreground outline-none focus:border-primary resize-none"
                   />
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
                     <Link2 size={13} className="text-muted-foreground shrink-0" />
                     <select
                       value={quickNoteLinkTarget}
                       onChange={e => setQuickNoteLinkTarget(e.target.value)}
-                      className="flex-1 rounded-lg border border-border bg-muted/35 px-2.5 py-1.5 text-xs text-foreground outline-none"
+                      className="min-w-[140px] flex-1 rounded-lg border border-border bg-muted/35 px-2.5 py-1.5 text-xs text-foreground outline-none"
                     >
                       <option value="">
                         {isUk ? 'Без прив’язки' : 'Standalone note'}
@@ -1314,9 +1314,9 @@ export function Dashboard() {
               {/* Calm Finance Summary */}
               {financeEnabled && dashboardPrefs.showFinanceSummary && (
                 <div className="p-5 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="text-sm font-semibold text-foreground">{t('nav.finance')}</h2>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => openAiAssistant({ tab: 'receipt' })}
@@ -1334,22 +1334,22 @@ export function Dashboard() {
                       </button>
                     </div>
                   </div>
-                  <div className="grid grid-cols-3 gap-3 text-xs">
-                    <div>
-                      <p className="text-muted-foreground">{isUk ? 'Залишок' : 'Cash'}</p>
-                      <p className="mt-1 font-mono font-semibold tabular-nums text-foreground">
+                  <div className="grid grid-cols-1 min-[400px]:grid-cols-3 gap-2.5 sm:gap-3 text-xs">
+                    <div className="min-w-0">
+                      <p className="text-muted-foreground truncate">{isUk ? 'Залишок' : 'Cash'}</p>
+                      <p className="mt-1 font-mono font-semibold tabular-nums text-foreground truncate">
                         {formatMoney(financeSummary.personalCash, 'UAH', language)}
                       </p>
                     </div>
-                    <div>
-                      <p className="text-muted-foreground">{t('finance.income')}</p>
-                      <p className="mt-1 font-mono font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                    <div className="min-w-0">
+                      <p className="text-muted-foreground truncate">{t('finance.income')}</p>
+                      <p className="mt-1 font-mono font-semibold tabular-nums text-emerald-600 dark:text-emerald-400 truncate">
                         {formatMoney(financeSummary.monthIncome, 'UAH', language)}
                       </p>
                     </div>
-                    <div>
-                      <p className="text-muted-foreground">{t('finance.expenses')}</p>
-                      <p className="mt-1 font-mono font-semibold tabular-nums text-foreground">
+                    <div className="min-w-0">
+                      <p className="text-muted-foreground truncate">{t('finance.expenses')}</p>
+                      <p className="mt-1 font-mono font-semibold tabular-nums text-foreground truncate">
                         {formatMoney(financeSummary.monthExpense, 'UAH', language)}
                       </p>
                     </div>
@@ -1384,7 +1384,7 @@ export function Dashboard() {
               placeholder={t('dashboard.task_desc')}
               className="w-full rounded-lg border border-border bg-card p-3 text-sm text-foreground outline-none resize-none"
             />
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <label className="text-xs text-muted-foreground">
                 {isUk ? 'Дата (пусто = Inbox)' : 'Date (empty = Inbox)'}
                 <input

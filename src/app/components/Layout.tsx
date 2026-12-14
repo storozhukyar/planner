@@ -622,7 +622,7 @@ export function Layout() {
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-background text-foreground">
       {/* Desktop Left Sidebar */}
-      <aside className="hidden md:flex md:w-56 lg:w-60 md:flex-col md:border-r md:border-border md:bg-sidebar md:p-3 shrink-0">
+      <aside className="hidden md:flex md:w-52 lg:w-60 md:flex-col md:border-r md:border-border md:bg-sidebar md:p-3 shrink-0">
         {/* Clean Brand Wordmark */}
         <div className="mb-3 flex items-center justify-between gap-2 px-1.5 pt-0.5">
           <button
@@ -759,7 +759,7 @@ export function Layout() {
       </aside>
 
       {/* Main Content Viewport */}
-      <main className="flex-1 flex flex-col overflow-y-auto overflow-x-hidden pb-20 md:pb-8">
+      <main className="min-w-0 flex-1 flex flex-col overflow-y-auto overflow-x-hidden pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:pb-8">
         {/* Desktop Minimal Top Bar */}
         <header className="sticky top-0 z-20 hidden h-12 items-center justify-between gap-4 border-b border-border bg-background/85 px-6 lg:px-8 backdrop-blur-md md:flex shrink-0">
           <div className="flex items-center gap-2.5 min-w-0 text-xs">
@@ -799,18 +799,18 @@ export function Layout() {
           </div>
         </header>
 
-        {/* Mobile Top Bar (compact <= 52px) */}
-        <header className="sticky top-0 z-30 flex h-[52px] items-center justify-between gap-2 border-b border-border bg-sidebar/95 px-3.5 backdrop-blur-md md:hidden shrink-0">
+        {/* Mobile Top Bar (compact <= 52px, fits 360px+ without overflow) */}
+        <header className="sticky top-0 z-30 flex h-[52px] items-center justify-between gap-1.5 border-b border-border bg-sidebar/95 px-3 backdrop-blur-md md:hidden shrink-0">
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="flex items-center gap-2 min-w-0 whitespace-nowrap shrink-0"
+            className="flex items-center gap-1.5 min-w-0 whitespace-nowrap shrink-0"
           >
-            <NexosLogo size={24} />
-            <span className="text-sm font-bold tracking-wider text-foreground">NEXOS</span>
+            <NexosLogo size={22} />
+            <span className="hidden min-[350px]:inline text-sm font-bold tracking-wider text-foreground">NEXOS</span>
           </button>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 min-w-0 shrink-0">
             <SyncStatusBadge compact />
             <ThemeCustomizerPopover compact />
             <button
@@ -825,24 +825,24 @@ export function Layout() {
               type="button"
               onClick={openDefaultAi}
               aria-label={t('nav.ai')}
-              className="flex h-9 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-foreground whitespace-nowrap"
+              className="flex h-9 items-center justify-center gap-1 rounded-lg border border-border bg-card px-2 min-[410px]:px-2.5 text-xs font-medium text-foreground whitespace-nowrap"
             >
-              <Sparkles size={13} className="text-primary-ink" />
-              <span>{t('layout.aiShort')}</span>
+              <Sparkles size={14} className="text-primary-ink shrink-0" />
+              <span className="hidden min-[410px]:inline">{t('layout.aiShort')}</span>
             </button>
             <button
               type="button"
               onClick={() => openQuickCreate(null, 'create')}
               aria-label={t('common.add')}
-              className="flex h-9 items-center gap-1 rounded-lg bg-primary px-2.5 text-xs font-medium text-primary-foreground hover:bg-primary-hover whitespace-nowrap"
+              className="flex h-9 items-center justify-center gap-1 rounded-lg bg-primary px-2.5 text-xs font-medium text-primary-foreground hover:bg-primary-hover whitespace-nowrap"
             >
-              <Plus size={14} />
-              <span>{t('common.add')}</span>
+              <Plus size={14} className="shrink-0" />
+              <span className="hidden min-[410px]:inline">{t('common.add')}</span>
             </button>
           </div>
         </header>
 
-        <div className={`mx-auto w-full flex-1 ${maxContainerWidth}`}>
+        <div className={`mx-auto w-full min-w-0 flex-1 ${maxContainerWidth}`}>
           <Outlet />
         </div>
       </main>
@@ -957,6 +957,28 @@ export function Layout() {
                   <span>{t('history.title')}</span>
                 </span>
                 <ChevronRight size={15} className="text-slate-400" />
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleDarkMode}
+                className="flex w-full items-center justify-between rounded-xl border border-border px-3.5 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/60"
+              >
+                <span className="flex items-center gap-2.5">
+                  {isDarkMode ? <Sun size={18} /> : <Moon size={18} />}
+                  <span>
+                    {isDarkMode
+                      ? isUk
+                        ? 'Світла тема'
+                        : 'Light mode'
+                      : isUk
+                        ? 'Темна тема'
+                        : 'Dark mode'}
+                  </span>
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {isDarkMode ? (isUk ? 'Увімк.' : 'Dark') : isUk ? 'Світла' : 'Light'}
+                </span>
               </button>
 
               <button
@@ -1197,11 +1219,11 @@ export function Layout() {
               <div className="space-y-4">
                 {financeEnabled && (
                   <div className="rounded-xl border border-border bg-muted/50 p-3.5">
-                    <div className="mb-2 flex items-center justify-between gap-2 text-xs">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className="font-semibold text-slate-700 dark:text-slate-300">
                         {t('layout.fastOpTitle')}
                       </span>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           onClick={() => {
@@ -1243,7 +1265,7 @@ export function Layout() {
                       </button>
                     </div>
                     {scopedQuickAccounts.length > 0 && (
-                      <div className="mb-2 flex gap-2">
+                      <div className="mb-2 flex flex-wrap gap-2">
                         <select
                           value={fastTxAccountId}
                           onChange={e => {
@@ -1252,7 +1274,7 @@ export function Layout() {
                             const acc = scopedQuickAccounts.find(a => String(a.id) === val);
                             if (acc) setFastTxCurrency(acc.currency);
                           }}
-                          className="min-w-0 flex-1 rounded-lg border border-border bg-card px-2.5 py-2 text-xs text-foreground outline-none"
+                          className="min-w-[140px] flex-1 rounded-lg border border-border bg-card px-2.5 py-2 text-xs text-foreground outline-none"
                         >
                           <option value="">{t('layout.noAccount')}</option>
                           {scopedQuickAccounts.map(a => (
@@ -1272,12 +1294,12 @@ export function Layout() {
                         </select>
                       </div>
                     )}
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap sm:flex-nowrap gap-2">
                       <input
                         value={fastTxTitle}
                         onChange={e => setFastTxTitle(e.target.value)}
                         placeholder={t('layout.descShort')}
-                        className="min-w-0 flex-1 rounded-lg border border-border bg-card px-3 py-2 text-xs text-foreground outline-none"
+                        className="min-w-[140px] flex-1 rounded-lg border border-border bg-card px-3 py-2 text-xs text-foreground outline-none"
                       />
                       <input
                         type="number"
@@ -1290,7 +1312,7 @@ export function Layout() {
                       <button
                         type="button"
                         onClick={handleFastTx}
-                        className="min-h-[36px] rounded-lg bg-primary px-3.5 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary-hover"
+                        className="min-h-[36px] rounded-lg bg-primary px-3.5 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary-hover shrink-0"
                       >
                         OK
                       </button>
@@ -1590,7 +1612,7 @@ export function Layout() {
                   />
                 )}
 
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <select
                     value={task.priority}
                     onChange={e => setTask(c => ({ ...c, priority: e.target.value as 'High' | 'Medium' | 'Low' }))}

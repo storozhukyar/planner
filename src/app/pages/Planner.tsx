@@ -570,11 +570,11 @@ export function Planner() {
       </header>
 
       {/* Segmented View Switcher */}
-      <div className="flex items-center gap-1 rounded-lg border border-border bg-muted/50 p-1 max-w-xl">
+      <div className="grid w-full sm:max-w-xl grid-cols-4 items-center gap-1 rounded-lg border border-border bg-muted/50 p-1">
         <button
           type="button"
           onClick={() => changeViewMode('inbox')}
-          className={`flex-1 rounded-lg py-2 px-3 text-xs font-medium transition-colors whitespace-nowrap ${
+          className={`min-w-0 truncate rounded-lg py-2 px-1.5 sm:px-3 text-[11px] sm:text-xs font-medium transition-colors ${
             viewMode === 'inbox'
               ? 'bg-card text-foreground shadow-xs'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -585,7 +585,7 @@ export function Planner() {
         <button
           type="button"
           onClick={() => changeViewMode('day')}
-          className={`flex-1 rounded-lg py-2 px-3 text-xs font-medium transition-colors whitespace-nowrap ${
+          className={`min-w-0 truncate rounded-lg py-2 px-1.5 sm:px-3 text-[11px] sm:text-xs font-medium transition-colors ${
             viewMode === 'day'
               ? 'bg-card text-foreground shadow-xs'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -596,7 +596,7 @@ export function Planner() {
         <button
           type="button"
           onClick={() => changeViewMode('week')}
-          className={`flex-1 rounded-lg py-2 px-3 text-xs font-medium transition-colors whitespace-nowrap ${
+          className={`min-w-0 truncate rounded-lg py-2 px-1.5 sm:px-3 text-[11px] sm:text-xs font-medium transition-colors ${
             viewMode === 'week'
               ? 'bg-card text-foreground shadow-xs'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -607,7 +607,7 @@ export function Planner() {
         <button
           type="button"
           onClick={() => changeViewMode('month')}
-          className={`flex-1 rounded-lg py-2 px-3 text-xs font-medium transition-colors whitespace-nowrap ${
+          className={`min-w-0 truncate rounded-lg py-2 px-1.5 sm:px-3 text-[11px] sm:text-xs font-medium transition-colors ${
             viewMode === 'month'
               ? 'bg-card text-foreground shadow-xs'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -636,19 +636,19 @@ export function Planner() {
             description={t('inbox.subtitle')}
           />
 
-          <section className="rounded-xl border border-border bg-card p-5 space-y-4">
-            <div className="flex gap-2">
+          <section className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row gap-2">
               <input
                 value={inboxInput}
                 onChange={e => setInboxInput(e.target.value)}
                 onKeyDown={e => e.key === 'Enter' && handleQuickAddInbox()}
                 placeholder={isUk ? 'Швидко зафіксувати задачу або думку без дати...' : 'Capture an undated task or idea...'}
-                className="flex-1 rounded-xl border border-border bg-muted/60 px-3.5 py-2.5 text-sm text-foreground outline-none focus:border-primary"
+                className="min-w-0 flex-1 rounded-xl border border-border bg-muted/60 px-3.5 py-2.5 text-sm text-foreground outline-none focus:border-primary"
               />
               <button
                 type="button"
                 onClick={handleQuickAddInbox}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-medium text-primary-foreground hover:bg-primary-hover transition-colors whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 text-xs font-medium text-primary-foreground hover:bg-primary-hover transition-colors whitespace-nowrap shrink-0"
               >
                 <Plus size={14} />
                 <span>{t('common.add')}</span>
@@ -701,7 +701,7 @@ export function Planner() {
                         </button>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                         <button
                           type="button"
                           onClick={() => handleAssignTaskDate(task, realToday)}
@@ -824,17 +824,17 @@ export function Planner() {
           )}
 
           {/* 7-Day Selector Strip */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 sm:gap-2">
             <button
               type="button"
               onClick={() => setActiveDate(d => addDays(d, -7))}
-              className="flex h-10 w-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
+              className="flex h-10 w-7 sm:w-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
               aria-label="Previous week"
             >
               <ChevronLeft size={16} />
             </button>
 
-            <div className="grid flex-1 grid-cols-7 gap-1.5">
+            <div className="grid min-w-0 flex-1 grid-cols-7 gap-1 sm:gap-1.5">
               {dayPickerDays.map(date => {
                 const dateStr = toDateStr(date);
                 const isActive = isSameDay(date, activeDate);
@@ -846,7 +846,7 @@ export function Planner() {
                     key={dateStr}
                     type="button"
                     onClick={() => setActiveDate(date)}
-                    className={`flex flex-col items-center justify-center rounded-xl border py-2 px-1 transition-colors ${
+                    className={`min-w-0 flex flex-col items-center justify-center rounded-xl border py-2 px-0.5 sm:px-1 transition-colors ${
                       isActive
                         ? 'border-primary bg-primary text-primary-foreground'
                         : isToday
@@ -854,10 +854,10 @@ export function Planner() {
                           : 'border-border bg-card text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
                     }`}
                   >
-                    <span className="text-[10px] font-medium uppercase opacity-75">
+                    <span className="text-[10px] font-medium uppercase opacity-75 truncate max-w-full">
                       {format(date, 'eee', { locale: dateLocale })}
                     </span>
-                    <span className="text-sm font-semibold font-mono tabular-nums">
+                    <span className="text-xs sm:text-sm font-semibold font-mono tabular-nums">
                       {format(date, 'd')}
                     </span>
                     <span className={`mt-0.5 text-[10px] font-mono tabular-nums ${isActive ? 'text-primary-foreground/80' : 'text-slate-400'}`}>
@@ -871,7 +871,7 @@ export function Planner() {
             <button
               type="button"
               onClick={() => setActiveDate(d => addDays(d, 7))}
-              className="flex h-10 w-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
+              className="flex h-10 w-7 sm:w-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
               aria-label="Next week"
             >
               <ChevronRight size={16} />
@@ -880,7 +880,7 @@ export function Planner() {
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* Tasks & Time Load */}
-            <div className="lg:col-span-7 space-y-4">
+            <div className="min-w-0 lg:col-span-7 space-y-4">
               {/* Time-Based Load Meter */}
               <section className="rounded-xl border border-border bg-card p-4 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1223,7 +1223,7 @@ export function Planner() {
             placeholder={t('dashboard.task_title')}
             className="w-full rounded-xl border border-border bg-card p-3 text-sm text-foreground outline-none"
           />
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <label className="text-xs text-slate-500">
               {isUk ? 'Дата' : 'Date'}
               <input
@@ -2014,11 +2014,11 @@ function WeekView({
         const dEvents = events.filter(ev => eventMatchesDate(ev, dStr));
         const isToday = dStr === todayStr;
         return (
-          <div key={dStr} className="p-4 flex items-start justify-between gap-4">
+          <div key={dStr} className="p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-4">
             <button
               type="button"
               onClick={() => onSelectDay(day)}
-              className="w-28 shrink-0 text-left"
+              className="w-full sm:w-28 shrink-0 text-left flex sm:block items-center justify-between gap-2"
             >
               <p className={`text-xs font-semibold capitalize ${isToday ? 'text-primary-ink' : 'text-foreground'}`}>
                 {format(day, 'eee, d MMM', { locale: dateLocale })}

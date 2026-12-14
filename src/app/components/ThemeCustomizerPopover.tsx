@@ -35,7 +35,7 @@ export function ThemeCustomizerPopover({ compact = false }: ThemeCustomizerPopov
 
   useEffect(() => {
     if (!open) return;
-    const handlePointerDown = (event: MouseEvent) => {
+    const handlePointerDown = (event: PointerEvent) => {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
         setOpen(false);
       }
@@ -45,10 +45,10 @@ export function ThemeCustomizerPopover({ compact = false }: ThemeCustomizerPopov
         setOpen(false);
       }
     };
-    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('pointerdown', handlePointerDown);
     document.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, [open]);
@@ -108,7 +108,7 @@ export function ThemeCustomizerPopover({ compact = false }: ThemeCustomizerPopov
         <div
           role="dialog"
           aria-label={isUk ? 'Палітра та акценти' : 'Palette & accents'}
-          className="absolute right-0 top-full z-50 mt-2 w-[310px] sm:w-[360px] rounded-xl border border-border bg-card p-4 shadow-lg space-y-4 max-h-[80dvh] overflow-y-auto"
+          className="fixed inset-x-3 top-[58px] z-50 rounded-xl border border-border bg-card p-4 shadow-lg space-y-4 max-h-[80dvh] overflow-y-auto sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[360px]"
         >
           {/* Header + Mode Switcher */}
           <div className="flex items-center justify-between gap-2">
