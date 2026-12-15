@@ -359,7 +359,7 @@ export function Onboarding() {
             <div className="space-y-5">
               <div>
                 <h2 className="text-2xl font-bold tracking-tight text-foreground">
-                  {isUk ? 'Рівень 01 «Організатор» готовий' : 'Level 01 “Organizer” is ready'}
+                  {isUk ? 'Ваш базовий простір готовий' : 'Your workspace is ready'}
                 </h2>
                 <p className="mt-1.5 text-sm text-muted-foreground">
                   {isUk
@@ -409,9 +409,9 @@ export function Onboarding() {
                   </div>
                   <div className="rounded-lg border border-violet-500/20 bg-violet-500/5 p-3">
                     <Compass size={15} className="mb-1.5 text-violet-600 dark:text-violet-400" />
-                    <p className="font-semibold text-foreground">{t('nav.evolution')}</p>
+                    <p className="font-semibold text-foreground">{t('nav.settings')}</p>
                     <p className="mt-0.5 text-muted-foreground">
-                      {isUk ? 'Цілі, звички і фінанси — коли будете готові' : 'Goals, habits & finance when ready'}
+                      {isUk ? 'Цілі, звички, фінанси та карта розвитку' : 'Goals, habits, finance & growth map'}
                     </p>
                   </div>
                 </div>

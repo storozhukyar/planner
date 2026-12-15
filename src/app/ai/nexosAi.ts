@@ -47,6 +47,21 @@ export class AIConfigError extends Error {
   }
 }
 
+export class AIPrivacyError extends Error {
+  category: keyof AiPrivacySettings;
+
+  constructor(category: keyof AiPrivacySettings, message?: string) {
+    const lang = getStoredLanguage();
+    const defaultMsg =
+      lang === 'uk'
+        ? 'Доступ ШІ до цього розділу вимкнено в налаштуваннях приватності.'
+        : 'AI access to this section is disabled in your privacy settings.';
+    super(message || defaultMsg);
+    this.name = 'AIPrivacyError';
+    this.category = category;
+  }
+}
+
 export interface AiServerHealth {
   reachable: boolean;
   ok: boolean;
@@ -175,9 +190,11 @@ async function postAiJson<T>(endpoint: string, payload: Record<string, unknown>)
 function compactNotesForAi(
   dayNotes?: DayNote[],
   knowledgeNotes?: KnowledgeNote[],
-  allowNotes = true
+  allowNotes = true,
+  privacy?: AiPrivacySettings
 ) {
   if (!allowNotes) return [];
+  const p = privacy ?? DEFAULT_AI_PRIVACY;
   const kList = (knowledgeNotes || [])
     .filter(n => !n.isArchived)
     .slice(0, 10)
@@ -188,6 +205,9 @@ function compactNotesForAi(
       tags: n.tags,
       content: n.content.slice(0, 500),
       checklist: n.checklist.slice(0, 8).map(c => ({ text: c.text, done: c.done })),
+      linkedGoalIds: p.allowGoals ? n.links.goalIds : [],
+      linkedTaskIds: p.allowTasks ? n.links.taskIds : [],
+      linkedEventIds: p.allowCalendar ? n.links.eventIds : [],
     }));
   const dList = (dayNotes || []).slice(0, 4).map(n => ({
     id: n.id,
@@ -283,7 +303,7 @@ export async function parseNaturalLanguageInput(
     incomeCats,
     todayStr,
     evolutionStage: opts?.evolutionStage || 'organizer',
-    notesContext: compactNotesForAi(opts?.dayNotes, opts?.knowledgeNotes, privacy.allowNotes),
+    notesContext: compactNotesForAi(opts?.dayNotes, opts?.knowledgeNotes, privacy.allowNotes, privacy),
   });
 }
 
@@ -307,8 +327,13 @@ export async function scanReceiptImage(
   base64Data: string,
   mimeType: string,
   categories: BudgetCategory[],
-  todayStr: string
+  todayStr: string,
+  aiPrivacy?: AiPrivacySettings
 ): Promise<ReceiptScanResult> {
+  const privacy = aiPrivacy ?? DEFAULT_AI_PRIVACY;
+  if (!privacy.allowFinance) {
+    throw new AIPrivacyError('allowFinance');
+  }
   const expenseCats = categories.filter(c => (c.type || 'expense') === 'expense').map(c => c.name);
 
   return postAiJson<ReceiptScanResult>('/api/ai/receipt', {
@@ -337,10 +362,16 @@ export async function scanNotePhotoImage(
   base64Data: string,
   mimeType: string,
   categories: BudgetCategory[],
-  todayStr: string
+  todayStr: string,
+  aiPrivacy?: AiPrivacySettings
 ): Promise<NotePhotoScanResult> {
-  const expenseCats = categories.filter(c => (c.type || 'expense') === 'expense').map(c => c.name);
-  const incomeCats = categories.filter(c => c.type === 'income').map(c => c.name);
+  const privacy = aiPrivacy ?? DEFAULT_AI_PRIVACY;
+  const expenseCats = privacy.allowFinance
+    ? categories.filter(c => (c.type || 'expense') === 'expense').map(c => c.name)
+    : [];
+  const incomeCats = privacy.allowFinance
+    ? categories.filter(c => c.type === 'income').map(c => c.name)
+    : [];
 
   return postAiJson<NotePhotoScanResult>('/api/ai/note-photo', {
     base64Data,
@@ -582,8 +613,16 @@ export function buildCompactSystemSummary(input: SystemSnapshotInput) {
             completed: completedTasks.length,
             pending: safeTasks.length - completedTasks.length,
             overdueCount: overdueTasks.length,
-            overdueSamples: overdueTasks.slice(0, 6).map(t => ({ title: t.title, deadline: t.deadline, priority: t.priority })),
-            highPriorityPending: safeTasks.filter(t => !t.completed && t.priority === 'High').slice(0, 6).map(t => t.title),
+            overdueSamples: overdueTasks.slice(0, 6).map(t => ({
+              title: t.title,
+              deadline: t.deadline,
+              priority: t.priority,
+              goalId: aiPrivacy.allowGoals ? t.goalId : undefined,
+            })),
+            highPriorityPending: safeTasks
+              .filter(t => !t.completed && t.priority === 'High')
+              .slice(0, 6)
+              .map(t => ({ title: t.title, goalId: aiPrivacy.allowGoals ? t.goalId : undefined })),
             weeklyStats: weekSummary,
             monthlyStats: monthSummary,
           },
@@ -638,6 +677,7 @@ export function buildCompactSystemSummary(input: SystemSnapshotInput) {
     ...(aiPrivacy.allowGoals
       ? {
           strategy: safeGoals.map(g => ({
+            id: g.id,
             title: g.title,
             lifeAreaId: g.lifeAreaId || 'personal_growth',
             isWeeklyActive: Boolean(g.isWeeklyActive),
@@ -661,7 +701,9 @@ export function buildCompactSystemSummary(input: SystemSnapshotInput) {
               category: n.category,
               tags: n.tags,
               content: n.content.slice(0, 400),
-              linkedGoalIds: n.links.goalIds,
+              linkedGoalIds: aiPrivacy.allowGoals ? n.links.goalIds : [],
+              linkedTaskIds: aiPrivacy.allowTasks ? n.links.taskIds : [],
+              linkedEventIds: aiPrivacy.allowCalendar ? n.links.eventIds : [],
             })),
           recentDaySummaries: dayNotes.slice(0, 6).map(n => ({
             id: n.id,
@@ -715,6 +757,9 @@ export async function generateStrategyDecomposition(params: {
   aiPrivacy?: AiPrivacySettings;
 }): Promise<StrategyDecompositionResult> {
   const privacy = params.aiPrivacy ?? DEFAULT_AI_PRIVACY;
+  if (!privacy.allowGoals) {
+    throw new AIPrivacyError('allowGoals');
+  }
   return postAiJson<StrategyDecompositionResult>('/api/ai/strategy', {
     goalTitle: params.goalTitle,
     desiredResult: params.desiredResult,
@@ -723,7 +768,7 @@ export async function generateStrategyDecomposition(params: {
     vision: params.vision,
     existingSteps: params.existingSteps,
     existingHabits: privacy.allowHabits ? params.existingHabits || [] : [],
-    notesContext: compactNotesForAi(params.dayNotes, params.knowledgeNotes, privacy.allowNotes),
+    notesContext: compactNotesForAi(params.dayNotes, params.knowledgeNotes, privacy.allowNotes, privacy),
     todayStr: params.todayStr,
   });
 }
@@ -772,7 +817,7 @@ export async function generatePlannerOptimization(params: {
     activeGoals: privacy.allowGoals
       ? params.strategicGoals.slice(0, 5).map(g => ({ title: g.title, deadline: g.deadline }))
       : [],
-    recentNotesAndSummaries: compactNotesForAi(params.dayNotes, params.knowledgeNotes, privacy.allowNotes),
+    recentNotesAndSummaries: compactNotesForAi(params.dayNotes, params.knowledgeNotes, privacy.allowNotes, privacy),
   };
 
   return postAiJson<PlannerOptimizationResult>('/api/ai/planner', {
@@ -804,8 +849,14 @@ export async function generateFinanceOptimization(params: {
   savingsGoals: SavingsGoal[];
   accounts?: { name: string; kind: string; currency: string; balance: number }[];
   fopSummary?: null;
+  aiPrivacy?: AiPrivacySettings;
 }): Promise<FinanceOptimizationResult> {
-  return postAiJson<FinanceOptimizationResult>('/api/ai/finance', { params });
+  const privacy = params.aiPrivacy ?? DEFAULT_AI_PRIVACY;
+  if (!privacy.allowFinance) {
+    throw new AIPrivacyError('allowFinance');
+  }
+  const { aiPrivacy: _privacy, ...payloadParams } = params;
+  return postAiJson<FinanceOptimizationResult>('/api/ai/finance', { params: payloadParams });
 }
 
 // ─── 8. Генерація нотатки результатів дня через ШІ ────────────────────────────
@@ -907,16 +958,28 @@ export async function askContextualAiAssistant(params: {
   const context = {
     todayStr,
     permittedCategories: aiPrivacy,
-    ...(aiPrivacy.allowTasks
+        ...(aiPrivacy.allowTasks
       ? {
           todayTasks: tasks
             .filter(t => t.date === todayStr)
             .slice(0, 15)
-            .map(t => ({ id: t.id, title: t.title, completed: t.completed, priority: t.priority, duration: t.duration })),
+            .map(t => ({
+              id: t.id,
+              title: t.title,
+              completed: t.completed,
+              priority: t.priority,
+              duration: t.duration,
+              goalId: aiPrivacy.allowGoals ? t.goalId : undefined,
+            })),
           inboxTasks: tasks
             .filter(t => !t.date && !t.completed)
             .slice(0, 15)
-            .map(t => ({ id: t.id, title: t.title, priority: t.priority })),
+            .map(t => ({
+              id: t.id,
+              title: t.title,
+              priority: t.priority,
+              goalId: aiPrivacy.allowGoals ? t.goalId : undefined,
+            })),
         }
       : {}),
     ...(aiPrivacy.allowNotes
@@ -931,6 +994,9 @@ export async function askContextualAiAssistant(params: {
               tags: n.tags,
               content: n.content.slice(0, 600),
               checklist: n.checklist.slice(0, 8),
+              linkedGoalIds: aiPrivacy.allowGoals ? n.links.goalIds : [],
+              linkedTaskIds: aiPrivacy.allowTasks ? n.links.taskIds : [],
+              linkedEventIds: aiPrivacy.allowCalendar ? n.links.eventIds : [],
             })),
           dayNotes: dayNotes.slice(0, 6).map(n => ({
             id: n.id,
@@ -1205,7 +1271,7 @@ export async function structureDictatedNote(params: {
   return postAiJson<NoteStructureResult>('/api/ai/note-structure', {
     rawText: params.rawText,
     todayStr: params.todayStr,
-    existingTags: params.existingTags.slice(0, 30),
+    existingTags: privacy.allowNotes ? params.existingTags.slice(0, 30) : [],
     existingGoals: privacy.allowGoals
       ? params.existingGoals
           .filter(g => matchesGoalScope(g, 'personal') && g.status !== 'completed')

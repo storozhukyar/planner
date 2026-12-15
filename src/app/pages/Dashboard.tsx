@@ -54,7 +54,7 @@ import {
 import { toast } from 'sonner';
 import { Modal } from '../components/Modal';
 import { CalendarConnectionsModal } from '../components/CalendarConnectionsModal';
-import { EvolutionHint } from '../components/EvolutionHint';
+import { DictateNoteModal, type StructuredNoteApplyPayload } from '../components/DictateNoteModal';
 import { ExternalEventModal } from '../components/ExternalEventModal';
 import { PageHero } from '../components/PageHero';
 import {
@@ -71,6 +71,7 @@ import { translateBuiltInCategory } from '../i18n/helpers';
 import { toDateStr } from '../utils/date';
 import { sanitizeExternalHttpUrl, type ExternalCalendarEvent } from '../utils/icsParser';
 import {
+  formatHabitRhythmLabel,
   isHabitScheduledForDate,
   isHabitRestDay,
 } from '../utils/domainHelpers';
@@ -254,6 +255,7 @@ export function Dashboard() {
   const [quickNoteTitle, setQuickNoteTitle] = useState('');
   const [quickNoteBody, setQuickNoteBody] = useState('');
   const [quickNoteLinkTarget, setQuickNoteLinkTarget] = useState('');
+  const [quickDictateAiOpen, setQuickDictateAiOpen] = useState(false);
   const [insightsTab, setInsightsTab] = useState<'weekly' | 'structure' | 'expenses'>('weekly');
   const [calendarMonth, setCalendarMonth] = useState<Date>(() => startOfMonth(new Date()));
   const [selectedCalDate, setSelectedCalDate] = useState<string>(todayStr);
@@ -651,6 +653,7 @@ export function Dashboard() {
     <div className="p-4 sm:p-6 lg:p-7 space-y-5 max-w-[1440px] mx-auto">
       {/* Hero Alpine Horizon Welcome Banner */}
       <PageHero
+        showIllustration
         title={`${greetingText}, ${userProfile.firstName}!`}
         subtitle={
           isUk
@@ -677,19 +680,21 @@ export function Dashboard() {
               <span>{isUk ? 'Спланувати з ШІ' : 'Co-plan with AI'}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => navigate('/planner?tab=inbox')}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card/90 backdrop-blur-xs px-3 py-2.5 text-xs font-medium text-foreground hover:bg-muted/70 transition-colors whitespace-nowrap"
-            >
-              <Inbox size={14} className="text-sky-600 dark:text-sky-400" />
-              <span>{t('inbox.title')}</span>
-              <span className="font-mono tabular-nums text-muted-foreground">
-                · {inboxTasks.length}
-              </span>
-            </button>
+            {goalsEnabled && (
+              <button
+                type="button"
+                onClick={() => navigate('/planner?tab=inbox')}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card/90 backdrop-blur-xs px-3 py-2.5 text-xs font-medium text-foreground hover:bg-muted/70 transition-colors whitespace-nowrap"
+              >
+                <Inbox size={14} className="text-sky-600 dark:text-sky-400" />
+                <span>{t('inbox.title')}</span>
+                <span className="font-mono tabular-nums text-muted-foreground">
+                  · {inboxTasks.length}
+                </span>
+              </button>
+            )}
 
-            {overdueTasks.length > 0 && (
+            {overdueTasks.length > 0 && !dashboardPrefs.showSignals && (
               <button
                 type="button"
                 onClick={() => navigate('/planner')}
@@ -704,19 +709,6 @@ export function Dashboard() {
             )}
           </>
         }
-      />
-
-      {/* Dismissible Evolution Hint */}
-      <EvolutionHint
-        hintId="hint_today_inbox"
-        title={isUk ? '«Сьогодні» — лише для обраних справ на день' : '“Today” holds only today’s commitments'}
-        description={
-          isUk
-            ? 'Усе, що з’являється спонтанно і не має точної дати, зберігайте у Вхідних (Inbox), щоб не перевантажувати свій день.'
-            : 'Keep spontaneous ideas and undated items in Inbox so your Today view stays calm and realistic.'
-        }
-        actionLabel={isUk ? 'Відкрити Вхідні' : 'Open Inbox'}
-        actionPath="/planner?tab=inbox"
       />
 
       {/* Attention Signals */}
@@ -1372,6 +1364,18 @@ export function Dashboard() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => {
+                    quickNoteDictation.stop();
+                    setQuickDictateAiOpen(true);
+                  }}
+                  title={isUk ? 'Диктувати й оформити через ШІ' : 'Dictate & AI format options'}
+                  className="inline-flex items-center gap-1 rounded-lg border border-violet-500/30 bg-violet-500/12 text-violet-700 dark:text-violet-300 hover:bg-violet-500/20 px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap"
+                >
+                  <Sparkles size={12} />
+                  <span>{isUk ? 'ШІ' : 'AI'}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => navigate('/notes')}
                   className="text-xs font-medium text-primary-ink hover:underline whitespace-nowrap"
                 >
@@ -1744,7 +1748,7 @@ export function Dashboard() {
                                 ? isUk
                                   ? 'Відпочинок'
                                   : 'Rest'
-                                : `${h.streak}${t('common.daysShort')}`}
+                                : formatHabitRhythmLabel(h, todayStr, t('common.daysShort'), isUk)}
                             </span>
                             {!h.completedToday && (
                               <button
@@ -2101,6 +2105,67 @@ export function Dashboard() {
       <ExternalEventModal
         event={selectedExternalEvent}
         onClose={() => setSelectedExternalEvent(null)}
+      />
+
+      <DictateNoteModal
+        isOpen={quickDictateAiOpen}
+        onClose={() => setQuickDictateAiOpen(false)}
+        mode="create"
+        initialText={[quickNoteTitle.trim(), quickNoteBody.trim()].filter(Boolean).join('\n\n')}
+        autoStartMic={!quickNoteTitle.trim() && !quickNoteBody.trim()}
+        onConfirm={(payload: StructuredNoteApplyPayload) => {
+          const [kind, rawId] = quickNoteLinkTarget.split(':');
+          const numericId = Number(rawId);
+          const mergedLinks = {
+            goalIds: Array.from(
+              new Set([
+                ...payload.links.goalIds,
+                ...(kind === 'goal' && numericId ? [numericId] : []),
+              ])
+            ),
+            stepIds: payload.links.stepIds,
+            taskIds: Array.from(
+              new Set([
+                ...payload.links.taskIds,
+                ...(kind === 'task' && numericId ? [numericId] : []),
+              ])
+            ),
+            eventIds: Array.from(
+              new Set([
+                ...payload.links.eventIds,
+                ...(kind === 'event' && numericId ? [numericId] : []),
+              ])
+            ),
+          };
+          addNote({
+            title: payload.title,
+            content: payload.content,
+            category: payload.category,
+            tags: payload.tags,
+            checklist: payload.checklist,
+            links: mergedLinks,
+            externalLinks: [],
+            isFavorite: Boolean(payload.isFavorite),
+          });
+          if (payload.createChecklistTasks && payload.checklist.length > 0) {
+            payload.checklist.forEach(item => {
+              if (!item.text.trim()) return;
+              addTask({
+                title: item.text.trim(),
+                completed: false,
+                progress: 0,
+                desc: isUk ? `Із нотатки: ${payload.title}` : `From note: ${payload.title}`,
+                date: '',
+                duration: 30,
+                priority: 'Medium',
+              });
+            });
+          }
+          setQuickNoteTitle('');
+          setQuickNoteBody('');
+          setQuickNoteLinkTarget('');
+          toast.success(isUk ? 'Нотатку створено та структуровано' : 'Note created & structured');
+        }}
       />
     </div>
   );

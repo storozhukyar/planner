@@ -3,6 +3,7 @@ import { uk } from 'date-fns/locale';
 import type { Transaction } from '../../context/AppContext';
 import {
   buildPeriodBreakdowns,
+  getPeriodComparison,
   getPeriodKey,
   transactionMatchesPeriodKey,
 } from '../financePeriods';
@@ -119,5 +120,23 @@ describe('financePeriods helpers', () => {
     });
     expect(yearRes.rowsDesc).toHaveLength(1);
     expect(yearRes.rowsDesc[0].key).toBe('2026');
+  });
+
+  it('computes period comparison deltas and averages accurately', () => {
+    const monthRes = buildPeriodBreakdowns({
+      transactions: sampleTx,
+      granularity: 'month',
+      dateLocale: uk,
+      isUk: true,
+    });
+    // rowsDesc: 2026-04 (inc 0, exp 15000, net -15000), 2026-02 (inc 4100/USD, exp 0), 2026-01 (inc 50000, exp 1200)
+    const cmpLatest = getPeriodComparison(monthRes.rowsDesc, '2026-04');
+    expect(cmpLatest.prevBucket?.key).toBe('2026-02');
+    expect(cmpLatest.expenseDeltaPct).toBe(100);
+    expect(cmpLatest.avgExpenseUah).toBe(5400);
+
+    const cmpOldest = getPeriodComparison(monthRes.rowsDesc, '2026-01');
+    expect(cmpOldest.prevBucket).toBeNull();
+    expect(cmpOldest.netDeltaUah).toBeNull();
   });
 });

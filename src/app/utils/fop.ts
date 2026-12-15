@@ -22,6 +22,8 @@ export interface FopFxRates {
   GBP: number;
 }
 
+export type FxRates = Partial<FopFxRates>;
+
 export interface FopConfig {
   enabled: boolean;
   group: FopGroup;

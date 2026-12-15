@@ -1,20 +1,25 @@
 import { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, RefreshCw, Server, XCircle } from 'lucide-react';
-import { AIConfigError, checkAiServerHealth, type AiServerHealth } from '../ai/nexosAi';
+import { AlertCircle, CheckCircle2, RefreshCw, Server, Shield, XCircle } from 'lucide-react';
+import { AIConfigError, AIPrivacyError, checkAiServerHealth, type AiServerHealth } from '../ai/nexosAi';
+import { useAppContext } from '../context/AppContext';
 import { useLanguage } from '../i18n/LanguageContext';
+
+import type { AiPrivacySettings } from '../utils/evolution';
 
 interface AiErrorCalloutProps {
   error: string | Error | null;
-  onRetry?: () => void;
+  onRetry?: (grantedPrivacy?: Partial<AiPrivacySettings>) => void;
   className?: string;
 }
 
 export function AiErrorCallout({ error, onRetry, className = '' }: AiErrorCalloutProps) {
   const { language } = useLanguage();
+  const { updateAiPrivacy } = useAppContext();
   const [health, setHealth] = useState<AiServerHealth | null>(null);
   const [checking, setChecking] = useState(false);
 
   const errText = error instanceof Error ? error.message : (error || '');
+  const privacyCategory = error instanceof AIPrivacyError ? error.category : null;
   const code = error instanceof AIConfigError ? error.code : undefined;
   const isConfigErr =
     code === 'MISSING_GEMINI_API_KEY' ||
@@ -48,6 +53,40 @@ export function AiErrorCallout({ error, onRetry, className = '' }: AiErrorCallou
   if (!error) return null;
 
   const isGitHubPages = typeof window !== 'undefined' && window.location.hostname.endsWith('github.io');
+
+  if (privacyCategory) {
+    return (
+      <div
+        className={`rounded-xl border border-amber-500/35 bg-amber-500/10 p-4 text-sm ${className}`}
+        role="alert"
+      >
+        <div className="flex items-start gap-3">
+          <Shield className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+          <div className="flex-1 min-w-0 space-y-2.5">
+            <p className="text-foreground font-medium leading-relaxed break-words">
+              {errText}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const grant = { [privacyCategory]: true } as Partial<AiPrivacySettings>;
+                  updateAiPrivacy(grant);
+                  onRetry?.(grant);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary-hover transition-colors"
+              >
+                <Shield className="h-3.5 w-3.5" />
+                <span>
+                  {isUk ? 'Дозволити доступ і повторити' : 'Allow access & retry'}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -158,7 +197,7 @@ export function AiErrorCallout({ error, onRetry, className = '' }: AiErrorCallou
             <div className="pt-1">
               <button
                 type="button"
-                onClick={onRetry}
+                onClick={() => onRetry()}
                 className="inline-flex items-center gap-1.5 text-xs font-medium text-destructive hover:underline"
               >
                 <RefreshCw className="h-3 w-3" />

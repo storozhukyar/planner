@@ -101,3 +101,60 @@ export function getNotesForTask(notes: KnowledgeNote[], taskId: number): Knowled
 export function getNotesForEvent(notes: KnowledgeNote[], eventId: number): KnowledgeNote[] {
   return notes.filter(n => !n.isArchived && n.links.eventIds.includes(eventId));
 }
+
+export function scrubTaskFromNotes<T extends { links?: NoteLinks }>(notes: T[], taskId: number): T[] {
+  let changed = false;
+  const next = notes.map(note => {
+    if (!note.links || !note.links.taskIds.includes(taskId)) return note;
+    changed = true;
+    return {
+      ...note,
+      links: {
+        ...note.links,
+        taskIds: note.links.taskIds.filter(id => id !== taskId),
+      },
+    };
+  });
+  return changed ? next : notes;
+}
+
+export function scrubEventFromNotes<T extends { links?: NoteLinks }>(notes: T[], eventId: number): T[] {
+  let changed = false;
+  const next = notes.map(note => {
+    if (!note.links || !note.links.eventIds.includes(eventId)) return note;
+    changed = true;
+    return {
+      ...note,
+      links: {
+        ...note.links,
+        eventIds: note.links.eventIds.filter(id => id !== eventId),
+      },
+    };
+  });
+  return changed ? next : notes;
+}
+
+export function scrubGoalFromNotes<T extends { links?: NoteLinks }>(
+  notes: T[],
+  goalId: number,
+  stepIds: number[] = []
+): T[] {
+  const stepSet = new Set(stepIds);
+  let changed = false;
+  const next = notes.map(note => {
+    if (!note.links) return note;
+    const hasGoal = note.links.goalIds.includes(goalId);
+    const hasStep = stepSet.size > 0 && note.links.stepIds.some(id => stepSet.has(id));
+    if (!hasGoal && !hasStep) return note;
+    changed = true;
+    return {
+      ...note,
+      links: {
+        ...note.links,
+        goalIds: hasGoal ? note.links.goalIds.filter(id => id !== goalId) : note.links.goalIds,
+        stepIds: hasStep ? note.links.stepIds.filter(id => !stepSet.has(id)) : note.links.stepIds,
+      },
+    };
+  });
+  return changed ? next : notes;
+}

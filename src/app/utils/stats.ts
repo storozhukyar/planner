@@ -1,6 +1,7 @@
 import { addDays, endOfMonth, startOfMonth, startOfWeek, subMonths, type Locale } from 'date-fns';
 import type { Habit, SavingsGoal, Task, Transaction } from '../context/AppContext';
 import { isInternalTransfer } from './domainHelpers';
+import { toUahAmount, type FxRates } from './fop';
 import { toDateStr } from './date';
 import { getDateLocale } from '../i18n/LanguageContext';
 import { getLocalizedDateUnits } from '../i18n/helpers';
@@ -321,7 +322,8 @@ export function financialChartData(
   transactions: Transaction[],
   savingsGoals: SavingsGoal[],
   now = new Date(),
-  dateLocale?: Locale
+  dateLocale?: Locale,
+  fxRates?: FxRates
 ): FinancialChartPoint[] {
   const loc = dateLocale ?? getDateLocale(getStoredLanguage());
   const { monthsShort } = getLocalizedDateUnits(loc);
@@ -332,13 +334,24 @@ export function financialChartData(
   const raw = months.map(m => {
     const key = `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, '0')}`;
     const label = monthsShort[m.getMonth()];
-    const monthTx = transactions.filter(t => t.date?.startsWith(key) && (t.currency || 'UAH') === 'UAH');
+    const monthTx = transactions.filter(t => t.date?.startsWith(key));
     const operatingTx = monthTx.filter(t => !isInternalTransfer(t));
-    const income = operatingTx.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
-    const expenses = operatingTx.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+    const income = Math.round(
+      operatingTx
+        .filter(t => t.type === 'income')
+        .reduce((s, t) => s + toUahAmount(t.amount, t.currency, fxRates), 0)
+    );
+    const expenses = Math.round(
+      operatingTx
+        .filter(t => t.type === 'expense')
+        .reduce((s, t) => s + toUahAmount(t.amount, t.currency, fxRates), 0)
+    );
     const reserveTransfers = monthTx
       .filter(t => t.category === 'Перенаправлення')
-      .reduce((s, t) => s + (t.type === 'expense' ? t.amount : -t.amount), 0);
+      .reduce(
+        (s, t) => s + (t.type === 'expense' ? toUahAmount(t.amount, t.currency, fxRates) : -toUahAmount(t.amount, t.currency, fxRates)),
+        0
+      );
     return { monthKey: key, label, income, expenses, netResult: income - expenses, reserveTransfers };
   });
 

@@ -57,6 +57,7 @@ import { isModuleEnabled } from '../utils/evolution';
 import {
   buildPeriodBreakdowns,
   formatPeriodLabel,
+  getPeriodComparison,
   transactionMatchesPeriodKey,
   type FinancePeriodGranularity,
 } from '../utils/financePeriods';
@@ -67,6 +68,7 @@ import {
   getTransactionScope,
   matchesCategoryScope,
   matchesGoalScope,
+  toUahAmount,
 } from '../utils/fop';
 import { getEffectiveThemeTokens } from '../themes/colorPalettes';
 
@@ -82,6 +84,7 @@ export function Finance() {
   const {
     evolution,
     activateEvolutionModule,
+    aiPrivacy,
     userProfile,
     transactions,
     addTransaction,
@@ -226,23 +229,34 @@ export function Finance() {
     [strategicGoals]
   );
 
-  const monthOperatingUah = useMemo(
+  const monthOperatingTx = useMemo(
     () =>
       scopedTransactions.filter(
         tx =>
           !isInternalTransfer(tx) &&
-          (tx.currency || 'UAH') === 'UAH' &&
           (tx.date || '').startsWith(currentMonthPrefix)
       ),
     [scopedTransactions, currentMonthPrefix]
   );
 
-  const monthIncome = monthOperatingUah
-    .filter(t => t.type === 'income')
-    .reduce((s, t) => s + t.amount, 0);
-  const monthExpenses = monthOperatingUah
-    .filter(t => t.type === 'expense')
-    .reduce((s, t) => s + t.amount, 0);
+  const monthIncome = useMemo(
+    () =>
+      Math.round(
+        monthOperatingTx
+          .filter(t => t.type === 'income')
+          .reduce((s, t) => s + toUahAmount(t.amount, t.currency, fxRates), 0)
+      ),
+    [monthOperatingTx, fxRates]
+  );
+  const monthExpenses = useMemo(
+    () =>
+      Math.round(
+        monthOperatingTx
+          .filter(t => t.type === 'expense')
+          .reduce((s, t) => s + toUahAmount(t.amount, t.currency, fxRates), 0)
+      ),
+    [monthOperatingTx, fxRates]
+  );
   const monthNet = monthIncome - monthExpenses;
   const totalCashUah = useMemo(
     () => computeTotalCashUah(transactions, financeAccounts, fxRates, 'personal'),
@@ -271,6 +285,11 @@ export function Finance() {
     return periodBreakdowns.rowsDesc[0];
   }, [periodBreakdowns.rowsDesc, selectedPeriodKey]);
 
+  const periodComparison = useMemo(
+    () => getPeriodComparison(periodBreakdowns.rowsDesc, activePeriodBucket?.key),
+    [periodBreakdowns.rowsDesc, activePeriodBucket?.key]
+  );
+
   const filteredTx = useMemo(() => {
     const q = txSearch.trim().toLowerCase();
     return scopedTransactions
@@ -293,9 +312,11 @@ export function Finance() {
   const visibleTx = showAllTx ? filteredTx : filteredTx.slice(0, 15);
 
   const spentForCategory = (catName: string) =>
-    monthOperatingUah
-      .filter(tx => tx.type === 'expense' && tx.category === catName)
-      .reduce((s, tx) => s + tx.amount, 0);
+    Math.round(
+      monthOperatingTx
+        .filter(tx => tx.type === 'expense' && tx.category === catName)
+        .reduce((s, tx) => s + toUahAmount(tx.amount, tx.currency, fxRates), 0)
+    );
 
   // Handlers
   const openCreateTx = (preset?: Partial<typeof txForm>) => {
@@ -489,7 +510,8 @@ export function Finance() {
     toast.success(isUk ? 'Операцію з резервом виконано' : 'Reserve updated');
   };
 
-  const runAiBudgetAdvice = async () => {
+  const runAiBudgetAdvice = async (grantedPrivacy?: Partial<typeof aiPrivacy>) => {
+    const effectivePrivacy = grantedPrivacy ? { ...aiPrivacy, ...grantedPrivacy } : aiPrivacy;
     setAiFinOpen(true);
     setAiFinLoading(true);
     setAiFinError(null);
@@ -515,6 +537,7 @@ export function Finance() {
           balance: getAccountBalance(a.id),
         })),
         fopSummary: null,
+        aiPrivacy: effectivePrivacy,
       });
       setAiFinResult(res);
     } catch (err) {
@@ -543,12 +566,12 @@ export function Finance() {
             </div>
             <div className="space-y-2">
               <h2 className="text-lg font-semibold text-foreground">
-                {isUk ? 'Етап «Менеджер ресурсів»: Фінанси' : 'Resource Manager Stage: Finance'}
+                {isUk ? 'Особисті фінанси' : 'Personal Finance'}
               </h2>
               <p className="text-sm text-muted-foreground max-w-2xl leading-relaxed">
                 {isUk
-                  ? 'Цей розділ відкривається на Рівні 3, коли ви вже організували день і цілі. Але ви можете активувати його достроково прямо зараз.'
-                  : 'This module unlocks naturally at Level 3 after your daily rhythm and goals, or you can activate it right now.'}
+                  ? 'Цей розділ допоможе контролювати рахунки, категорії витрат, подушку безпеки та розбивки доходів і витрат за періодами. Активуйте його, коли будете готові.'
+                  : 'This section helps track accounts, budget categories, emergency cushion, and cashflow period breakdowns. Enable it whenever you are ready.'}
               </p>
             </div>
           </div>
@@ -563,14 +586,7 @@ export function Finance() {
               className="inline-flex items-center gap-1.5 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground px-4 py-2.5 text-xs sm:text-sm font-semibold shadow-xs transition-colors"
             >
               <Wallet className="h-4 w-4" />
-              <span>{isUk ? 'Активувати достроково' : 'Activate early'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/evolution')}
-              className="rounded-xl border border-border px-4 py-2.5 text-xs sm:text-sm font-medium text-foreground hover:bg-muted/60 transition-colors"
-            >
-              {isUk ? 'Мапа еволюції' : 'Evolution map'}
+              <span>{isUk ? 'Активувати розділ' : 'Enable section'}</span>
             </button>
           </div>
         </div>
@@ -693,7 +709,7 @@ export function Finance() {
               +{formatMoney(monthIncome, 'UAH', language)}
             </p>
             <p className="mt-1.5 text-[11px] text-muted-foreground truncate">
-              {isUk ? 'поточний місяць' : 'current month'}
+              {isUk ? 'поточний місяць (UAH екв.)' : 'current month (UAH eq.)'}
             </p>
           </div>
         </div>
@@ -712,7 +728,7 @@ export function Finance() {
               −{formatMoney(monthExpenses, 'UAH', language)}
             </p>
             <p className="mt-1.5 text-[11px] text-muted-foreground truncate">
-              {isUk ? 'поточний місяць' : 'current month'}
+              {isUk ? 'поточний місяць (UAH екв.)' : 'current month (UAH eq.)'}
             </p>
           </div>
         </div>
@@ -795,7 +811,7 @@ export function Finance() {
             </p>
           </div>
 
-          <div className="flex w-full sm:w-auto flex-wrap sm:inline-flex rounded-xl border border-border bg-muted/50 p-0.5 gap-0.5">
+          <div className="grid grid-cols-5 sm:inline-flex w-full sm:w-auto rounded-xl border border-border bg-muted/50 p-0.5 gap-0.5">
             {(
               [
                 { id: 'day', uk: 'День', en: 'Day' },
@@ -813,7 +829,7 @@ export function Finance() {
                   setSelectedPeriodKey(null);
                   setTxPeriodFilterKey(null);
                 }}
-                className={`flex-1 sm:flex-initial justify-center px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
+                className={`px-1 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-medium text-center whitespace-nowrap transition-colors ${
                   periodGranularity === item.id
                     ? 'bg-card text-foreground shadow-xs'
                     : 'text-muted-foreground hover:text-foreground'
@@ -834,6 +850,83 @@ export function Finance() {
           </div>
         ) : (
           <div className="space-y-4">
+            {/* Selected Period KPI Strip + Comparison */}
+            {activePeriodBucket && (
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+                <div className="rounded-xl border border-border bg-muted/35 p-3">
+                  <p className="text-[11px] text-muted-foreground truncate">
+                    {isUk ? 'Дохід за період' : 'Period income'}
+                  </p>
+                  <p className="mt-1 text-sm sm:text-base font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+                    +{formatMoney(activePeriodBucket.incomeUah, 'UAH', language)}
+                  </p>
+                  {periodComparison.incomeDeltaPct !== null && (
+                    <p className="mt-0.5 text-[10px] text-muted-foreground tabular-nums">
+                      {periodComparison.incomeDeltaPct >= 0 ? '+' : ''}
+                      {periodComparison.incomeDeltaPct}% {isUk ? 'до попер.' : 'vs prev.'}
+                    </p>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-border bg-muted/35 p-3">
+                  <p className="text-[11px] text-muted-foreground truncate">
+                    {isUk ? 'Витрати за період' : 'Period expenses'}
+                  </p>
+                  <p className="mt-1 text-sm sm:text-base font-bold font-mono tabular-nums text-rose-600 dark:text-rose-400">
+                    −{formatMoney(activePeriodBucket.expenseUah, 'UAH', language)}
+                  </p>
+                  {periodComparison.expenseDeltaPct !== null && (
+                    <p className="mt-0.5 text-[10px] text-muted-foreground tabular-nums">
+                      {periodComparison.expenseDeltaPct >= 0 ? '+' : ''}
+                      {periodComparison.expenseDeltaPct}% {isUk ? 'до попер.' : 'vs prev.'}
+                    </p>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-border bg-muted/35 p-3">
+                  <p className="text-[11px] text-muted-foreground truncate">
+                    {isUk ? 'Чистий результат' : 'Net cashflow'}
+                  </p>
+                  <p
+                    className={`mt-1 text-sm sm:text-base font-bold font-mono tabular-nums ${
+                      activePeriodBucket.netUah >= 0
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    {activePeriodBucket.netUah >= 0 ? '+' : ''}
+                    {formatMoney(activePeriodBucket.netUah, 'UAH', language)}
+                  </p>
+                  {periodComparison.netDeltaUah !== null && (
+                    <p className="mt-0.5 text-[10px] text-muted-foreground tabular-nums">
+                      {periodComparison.netDeltaUah >= 0 ? '+' : ''}
+                      {formatMoney(periodComparison.netDeltaUah, 'UAH', language)} {isUk ? 'різниця' : 'delta'}
+                    </p>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-border bg-muted/35 p-3">
+                  <p className="text-[11px] text-muted-foreground truncate">
+                    {isUk
+                      ? `Середній потік (${periodBreakdowns.rowsDesc.length})`
+                      : `Avg per period (${periodBreakdowns.rowsDesc.length})`}
+                  </p>
+                  <p
+                    className={`mt-1 text-sm sm:text-base font-bold font-mono tabular-nums ${
+                      periodComparison.avgNetUah >= 0 ? 'text-foreground' : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    {periodComparison.avgNetUah >= 0 ? '+' : ''}
+                    {formatMoney(periodComparison.avgNetUah, 'UAH', language)}
+                  </p>
+                  <p className="mt-0.5 text-[10px] text-muted-foreground tabular-nums truncate">
+                    +{formatMoney(periodComparison.avgIncomeUah, 'UAH', language)} / −
+                    {formatMoney(periodComparison.avgExpenseUah, 'UAH', language)}
+                  </p>
+                </div>
+              </div>
+            )}
+
             {/* Bar Chart */}
             <div className="h-[220px] w-full">
               <ResponsiveContainer width="100%" height="100%">
@@ -885,6 +978,11 @@ export function Finance() {
                     fill={isDarkMode ? '#34D399' : '#10B981'}
                     radius={[4, 4, 0, 0]}
                     maxBarSize={28}
+                    className="cursor-pointer"
+                    onClick={entry => {
+                      const key = (entry as unknown as { key?: string })?.key;
+                      if (key) setSelectedPeriodKey(key);
+                    }}
                   />
                   <Bar
                     dataKey="expenseUah"
@@ -892,6 +990,11 @@ export function Finance() {
                     fill={isDarkMode ? '#FB7185' : '#E11D48'}
                     radius={[4, 4, 0, 0]}
                     maxBarSize={28}
+                    className="cursor-pointer"
+                    onClick={entry => {
+                      const key = (entry as unknown as { key?: string })?.key;
+                      if (key) setSelectedPeriodKey(key);
+                    }}
                   />
                 </BarChart>
               </ResponsiveContainer>
@@ -1980,7 +2083,7 @@ export function Finance() {
 
           <AiErrorCallout
             error={aiFinError as string | Error | null}
-            onRetry={() => void runAiBudgetAdvice()}
+            onRetry={grant => void runAiBudgetAdvice(grant)}
           />
 
           {aiFinResult && (

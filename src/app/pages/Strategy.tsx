@@ -334,6 +334,21 @@ export function Strategy() {
       toast.error(isUk ? 'Вкажіть назву цілі' : 'Enter a goal title');
       return;
     }
+    const addingWeeklySlot =
+      goalDraft.isWeeklyActive &&
+      goalDraft.status === 'active' &&
+      (!editingGoal || !editingGoal.isWeeklyActive || (editingGoal.status || 'active') !== 'active');
+
+    let effectiveWeeklyActive = goalDraft.isWeeklyActive;
+    if (addingWeeklySlot && weeklyFocusGoals.length >= 3) {
+      effectiveWeeklyActive = false;
+      toast.warning(
+        isUk
+          ? 'У тижневому фокусі вже 3 цілі — ціль збережено без тижневого закріплення'
+          : 'Weekly focus is capped at 3 goals — saved without weekly focus pin'
+      );
+    }
+
     if (editingGoal) {
       updateStrategicGoal(
         normalizeStrategicGoal({
@@ -344,7 +359,7 @@ export function Strategy() {
           nextAction: goalDraft.nextAction.trim() || undefined,
           deadline: goalDraft.deadline,
           status: goalDraft.status,
-          isWeeklyActive: goalDraft.isWeeklyActive,
+          isWeeklyActive: effectiveWeeklyActive,
         })
       );
       toast.success(isUk ? 'Ціль оновлено' : 'Goal updated');
@@ -364,7 +379,7 @@ export function Strategy() {
         nextAction: goalDraft.nextAction.trim() || undefined,
         deadline: goalDraft.deadline,
         status: goalDraft.status,
-        isWeeklyActive: goalDraft.isWeeklyActive,
+        isWeeklyActive: effectiveWeeklyActive,
         scope: 'personal',
         steps,
       });
@@ -377,11 +392,12 @@ export function Strategy() {
   const toggleWeeklyActive = (goal: StrategicGoal) => {
     const next = !goal.isWeeklyActive;
     if (next && weeklyFocusGoals.length >= 3) {
-      toast.info(
+      toast.warning(
         isUk
-          ? 'Рекомендуємо тримати у тижневому фокусі не більше 3 цілей'
-          : 'Keeping 1–3 goals in weekly focus works best'
+          ? 'У тижневому фокусі вже 3 цілі — зніміть одну, щоб додати нову'
+          : 'Weekly focus is limited to 3 active goals — unpin one first'
       );
+      return;
     }
     updateStrategicGoal({ ...goal, isWeeklyActive: next });
   };
@@ -470,8 +486,12 @@ export function Strategy() {
     areaId?: string;
     deadline?: string;
     existingSteps?: string[];
+    privacyOverride?: Partial<typeof aiPrivacy>;
   }) => {
     if (!params.title.trim()) return;
+    const effectivePrivacy = params.privacyOverride
+      ? { ...aiPrivacy, ...params.privacyOverride }
+      : aiPrivacy;
     setAiLoading(true);
     setAiError(null);
     setAiResult(null);
@@ -488,7 +508,7 @@ export function Strategy() {
         dayNotes,
         knowledgeNotes: notes,
         todayStr,
-        aiPrivacy,
+        aiPrivacy: effectivePrivacy,
       });
       setAiResult(res);
       syncApproachSelections(res, 0);
@@ -735,12 +755,12 @@ export function Strategy() {
             </div>
             <div className="space-y-2">
               <h2 className="text-lg font-semibold text-foreground">
-                {isUk ? 'Етап «Стратег»: Цілі та Гнучкі звички' : 'Strategist Stage: Goals & Flexible Habits'}
+                {isUk ? 'Цілі та гнучкі звички' : 'Goals & Flexible Habits'}
               </h2>
               <p className="text-sm text-muted-foreground max-w-2xl leading-relaxed">
                 {isUk
-                  ? 'Цей розділ відкривається автоматично після базової організації дня та нотаток (Рівень 2), але ви можете активувати його просто зараз.'
-                  : 'This section unlocks naturally at Level 2 after daily planning and notes, or you can activate it early whenever ready.'}
+                  ? 'Цей розділ допоможе планувати ключові цілі, кроки та підтримувати щоденні звички. Активуйте його, коли будете готові.'
+                  : 'This section helps you plan key goals, milestones, and sustainable daily habits. Enable it whenever you are ready.'}
               </p>
             </div>
           </div>
@@ -756,14 +776,7 @@ export function Strategy() {
               className="inline-flex items-center gap-1.5 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground px-4 py-2.5 text-xs sm:text-sm font-semibold shadow-xs transition-colors"
             >
               <Target className="h-4 w-4" />
-              <span>{isUk ? 'Активувати достроково' : 'Activate early'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/evolution')}
-              className="rounded-xl border border-border px-4 py-2.5 text-xs sm:text-sm font-medium text-foreground hover:bg-muted/60 transition-colors"
-            >
-              {isUk ? 'Мапа еволюції' : 'Evolution map'}
+              <span>{isUk ? 'Активувати розділ' : 'Enable section'}</span>
             </button>
           </div>
         </div>
@@ -1724,7 +1737,11 @@ export function Strategy() {
                           </div>
 
                           <span className="text-xs font-semibold text-amber-600 dark:text-amber-400 font-mono tabular-nums">
-                            {isUk ? 'Ритм' : 'Rhythm'}: {habit.streak}
+                            {(habit.scheduleType || 'daily') === 'weekly_target'
+                              ? isUk
+                                ? `За 28 дн.: ${habit.streak}×`
+                                : `28d: ${habit.streak}×`
+                              : `${isUk ? 'Серія' : 'Streak'}: ${habit.streak}${t('common.daysShort')}`}
                           </span>
                         </div>
                       </div>
@@ -2286,7 +2303,7 @@ export function Strategy() {
 
           <AiErrorCallout
             error={aiError as string | Error | null}
-            onRetry={() => {
+            onRetry={grant => {
               if (aiTargetGoal) {
                 void runAiDecomposition({
                   title: aiTargetGoal.title,
@@ -2294,6 +2311,7 @@ export function Strategy() {
                   areaId: aiTargetGoal.lifeAreaId,
                   deadline: aiTargetGoal.deadline,
                   existingSteps: aiTargetGoal.steps.map(s => s.title),
+                  privacyOverride: grant,
                 });
               } else if (aiNewGoalTitle.trim()) {
                 void runAiDecomposition({
@@ -2301,6 +2319,7 @@ export function Strategy() {
                   desiredResult: aiNewGoalResult,
                   areaId: aiNewGoalAreaId,
                   deadline: aiNewGoalDeadline,
+                  privacyOverride: grant,
                 });
               }
             }}

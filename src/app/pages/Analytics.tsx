@@ -119,8 +119,10 @@ export function Analytics() {
   const lifeArchEnabled = isModuleEnabled(evolution, 'life_architecture');
 
   useEffect(() => {
-    markAnalyticsVisited();
-  }, [markAnalyticsVisited]);
+    if (advancedEnabled) {
+      markAnalyticsVisited();
+    }
+  }, [advancedEnabled, markAnalyticsVisited]);
 
   const weekData = useMemo(
     () => weeklyStats(tasks, new Date(), dateLocale),
@@ -170,8 +172,15 @@ export function Analytics() {
   );
 
   const personalChartData = useMemo(
-    () => financialChartData(personalTransactions, personalSavingsGoals, new Date(), dateLocale),
-    [personalTransactions, personalSavingsGoals, dateLocale]
+    () =>
+      financialChartData(
+        personalTransactions,
+        personalSavingsGoals,
+        new Date(),
+        dateLocale,
+        userProfile.fopConfig?.fxRates
+      ),
+    [personalTransactions, personalSavingsGoals, dateLocale, userProfile.fopConfig?.fxRates]
   );
 
   const activeNotes = useMemo(() => notes.filter(n => !n.isArchived), [notes]);
@@ -517,7 +526,7 @@ export function Analytics() {
         <section className="rounded-2xl border border-border bg-card p-5 shadow-xs flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-sm sm:text-base font-semibold text-foreground">
-              {isUk ? 'Розширена аналітика (Рівень 4)' : 'Advanced analytics (Level 4)'}
+              {isUk ? 'Розширена аналітика' : 'Advanced analytics'}
             </p>
             <p className="text-xs text-muted-foreground mt-0.5">
               {isUk
@@ -533,7 +542,7 @@ export function Analytics() {
             }}
             className="rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground px-4 py-2 text-xs font-semibold shrink-0"
           >
-            {isUk ? 'Активувати достроково' : 'Activate early'}
+            {isUk ? 'Активувати розділ' : 'Enable section'}
           </button>
         </section>
       ) : (
@@ -682,7 +691,7 @@ export function Analytics() {
         <section className="rounded-2xl border border-border bg-card p-5 shadow-xs flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-sm sm:text-base font-semibold text-foreground">
-              {isUk ? 'Архітектура життя та системний ШІ-аудит (Рівень 5)' : 'Life Architecture & Cross-Area AI (Level 5)'}
+              {isUk ? 'Архітектура життя та системний ШІ-аудит' : 'Life Architecture & Cross-Area AI'}
             </p>
             <p className="text-xs text-muted-foreground mt-0.5">
               {isUk
@@ -698,7 +707,7 @@ export function Analytics() {
             }}
             className="rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground px-4 py-2 text-xs font-semibold shrink-0"
           >
-            {isUk ? 'Активувати достроково' : 'Activate early'}
+            {isUk ? 'Активувати розділ' : 'Enable section'}
           </button>
         </section>
       ) : (

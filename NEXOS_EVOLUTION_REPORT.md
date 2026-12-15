@@ -19,8 +19,13 @@
 
 ## 3. Дизайн-система та очищення кодової бази
 - Спокійна мінімалістична дизайн-система (`#F8F9FB` / `#FFFFFF` у світлій темі, `#0B1120` / `#111827` у темній, акцент `#2563EB`, `tabular-nums`) без декоративних ефектів (`FestiveOverlay`), статичних рамок-пігулок та дубльованого верхнього перемикача ФОП (`WorkspaceModeSwitch`).
-- Вилучено застарілі модулі (`FestiveOverlay.tsx`, `WorkspaceModeSwitch.tsx`, `SystemGuideModal.tsx`, `FloatingActionButton.tsx`), синхронізовано словники перекладів (`evolutionDict.ts`) для 8 мов та узгоджено навігацію й пошук (`Layout.tsx`, `CommandSearchModal.tsx`, `ExportData.tsx`, `History.tsx`).
+- Вилучено застарілі модулі (`FestiveOverlay.tsx`, `WorkspaceModeSwitch.tsx`, `SystemGuideModal.tsx`, `FloatingActionButton.tsx`) та невикористовувані медіа-ресурси (`/public/assets/aistudio/`), синхронізовано словники перекладів (`evolutionDict.ts`) для 8 мов та узгоджено навігацію й пошук (`Layout.tsx`, `CommandSearchModal.tsx`, `ExportData.tsx`, `History.tsx`).
 
-## 4. Верифікація
-- Модульні тести (`npm run test`): **4 файли, 32 тести пройдено** (`stats.test.ts`, `fop.test.ts`, `plannerLogic.test.ts`, `evolutionAndSignals.test.ts`).
+## 4. Стабілізація перед бета-тестом
+- **Приватність ШІ**: приватні категорії (`allowNotes`, `allowFinance`) за замовчуванням вимкнено (`opt-in`), клієнтські AI-виклики (`nexosAi.ts`, сканування чеків, фінансовий оптимізатор, декомпозиція стратегії) жорстко блокують запити без дозволу з 1-кліковим підтвердженням у `AiErrorCallout.tsx`, а двосторонні зв’язки нотаток і `task.goalId` передаються до контексту лише за активним дозволом.
+- **Чесна прогресія еволюції та цілісність даних**: прибрано обхідні скорочення в `evaluateEvolution()` (необхідні реальні `plannedDaysCount >= 3`, `weeklyReviewsCount`, прив’язані задачі цілей `t.goalId`, чек-іни звичок і візит до повної аналітики на 4-му рівні), при видаленні задач/цілей/кроків/подій автоматично очищуються осиротілі посилання у нотатках, задачах, звичках і скарбничках, а ліміт 3 фокус-цілей на тиждень зафіксовано жорстко.
+- **Розрахунки, синхронізація та інтерфейс**: мультивалютні операції у місячних підсумках, бюджетах і графіках конвертуються через `toUahAmount` з `fxRates`, ритм `weekly_target`-звичок відокремлено від серії поспіль днів, суворо валідується `HH:MM`, додано підтримку `workDaysPerWeek`, контроль UTF-8 розміру Firestore-документів у `sync.ts` та спрощено `PageHero` (ілюстрація лише на головному екрані).
+
+## 5. Верифікація
+- Модульні тести (`npm run test`): **8 файлів, 56 тестів пройдено** (`colorPalettes.test.ts`, `plannerLogic.test.ts`, `icsParser.test.ts`, `markdown.test.ts`, `financePeriods.test.ts`, `stats.test.ts`, `fop.test.ts`, `evolutionAndSignals.test.ts`).
 - Перевірка типів (`tsc --noEmit`) і виробнича збірка (`vite build`): **успішно без помилок**.

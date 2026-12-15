@@ -104,7 +104,7 @@ describe('stats calculations', () => {
     expect(summary.overallRate7d).toBe(Math.round((3 / 7) * 100));
   });
 
-  it('excludes internal transfers and non-UAH currency in financialChartData operating metrics', () => {
+  it('excludes internal transfers and converts foreign currency to UAH in financialChartData', () => {
     const now = new Date(2026, 11, 9, 12, 0, 0);
     const transactions: Transaction[] = [
       { id: 1, title: 'Salary', amount: 50000, type: 'income', category: 'Зарплата', date: '2026-12-05', currency: 'UAH' },
@@ -117,13 +117,13 @@ describe('stats calculations', () => {
       { id: 1, title: 'Emergency', target: 100000, current: 30000, icon: '🛡️', color: 'emerald', kind: 'reserve' },
     ];
 
-    const series = financialChartData(transactions, savingsGoals, now, enUS);
+    const series = financialChartData(transactions, savingsGoals, now, enUS, { USD: 41.5, EUR: 45 });
     expect(series).toHaveLength(6);
     const dec = series[5];
     expect(dec.monthKey).toBe('2026-12');
-    expect(dec.income).toBe(50000);
+    expect(dec.income).toBe(91500);
     expect(dec.expenses).toBe(12000);
-    expect(dec.netResult).toBe(38000);
+    expect(dec.netResult).toBe(79500);
     expect(dec.reserves).toBe(30000);
     // Reserve transfer of +5000 in Dec means prior month had 25000
     expect(series[4].reserves).toBe(25000);

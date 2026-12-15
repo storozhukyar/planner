@@ -226,3 +226,54 @@ export function buildPeriodBreakdowns(params: {
 
   return { rowsDesc, chartAsc };
 }
+
+export interface PeriodComparisonSummary {
+  prevBucket: FinancePeriodBucket | null;
+  incomeDeltaPct: number | null;
+  expenseDeltaPct: number | null;
+  netDeltaUah: number | null;
+  avgIncomeUah: number;
+  avgExpenseUah: number;
+  avgNetUah: number;
+}
+
+export function getPeriodComparison(
+  rowsDesc: FinancePeriodBucket[],
+  activeKey: string | null | undefined
+): PeriodComparisonSummary {
+  if (rowsDesc.length === 0) {
+    return {
+      prevBucket: null,
+      incomeDeltaPct: null,
+      expenseDeltaPct: null,
+      netDeltaUah: null,
+      avgIncomeUah: 0,
+      avgExpenseUah: 0,
+      avgNetUah: 0,
+    };
+  }
+
+  const idx = activeKey ? rowsDesc.findIndex(b => b.key === activeKey) : 0;
+  const activeIdx = idx >= 0 ? idx : 0;
+  const active = rowsDesc[activeIdx];
+  const prevBucket = activeIdx + 1 < rowsDesc.length ? rowsDesc[activeIdx + 1] : null;
+
+  const pctChange = (cur: number, prev: number): number | null => {
+    if (prev <= 0) return cur > 0 ? 100 : null;
+    return Math.round(((cur - prev) / prev) * 100);
+  };
+
+  const count = rowsDesc.length;
+  const totalInc = rowsDesc.reduce((s, b) => s + b.incomeUah, 0);
+  const totalExp = rowsDesc.reduce((s, b) => s + b.expenseUah, 0);
+
+  return {
+    prevBucket,
+    incomeDeltaPct: prevBucket ? pctChange(active.incomeUah, prevBucket.incomeUah) : null,
+    expenseDeltaPct: prevBucket ? pctChange(active.expenseUah, prevBucket.expenseUah) : null,
+    netDeltaUah: prevBucket ? active.netUah - prevBucket.netUah : null,
+    avgIncomeUah: Math.round(totalInc / count),
+    avgExpenseUah: Math.round(totalExp / count),
+    avgNetUah: Math.round((totalInc - totalExp) / count),
+  };
+}

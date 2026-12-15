@@ -2,12 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   CheckSquare,
+  Eye,
   Link2,
   Loader2,
   Mic,
   MicOff,
+  Pencil,
   RotateCcw,
   Sparkles,
+  Star,
   Tag,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -25,6 +28,7 @@ import {
 import { toDateStr } from '../utils/date';
 import { matchesGoalScope } from '../utils/fop';
 import {
+  NOTE_CATEGORIES,
   emptyNoteLinks,
   type NoteCategory,
   type NoteChecklistItem,
@@ -59,6 +63,8 @@ export interface StructuredNoteApplyPayload {
   tags: string[];
   checklist: NoteChecklistItem[];
   links: NoteLinks;
+  isFavorite?: boolean;
+  createChecklistTasks?: boolean;
 }
 
 interface DictateNoteModalProps {
@@ -95,8 +101,15 @@ export function DictateNoteModal({
   const [result, setResult] = useState<NoteStructureResult | null>(null);
   const [selectedVariantIdx, setSelectedVariantIdx] = useState(0);
   const [disabledTags, setDisabledTags] = useState<Record<string, boolean>>({});
+  const [disabledChecklist, setDisabledChecklist] = useState<Record<string, boolean>>({});
   const [disabledLinks, setDisabledLinks] = useState<Record<string, boolean>>({});
   const [manualLinks, setManualLinks] = useState<NoteLinks>(() => emptyNoteLinks());
+  const [draftTitle, setDraftTitle] = useState('');
+  const [draftCategory, setDraftCategory] = useState<NoteCategory>('quick');
+  const [draftContent, setDraftContent] = useState('');
+  const [editingVariantBody, setEditingVariantBody] = useState(false);
+  const [setupIsFavorite, setSetupIsFavorite] = useState(false);
+  const [setupCreateTasks, setSetupCreateTasks] = useState(false);
 
   const rawTextRef = useRef(rawText);
   useEffect(() => {
@@ -138,7 +151,9 @@ export function DictateNoteModal({
         setResult(res);
         setSelectedVariantIdx(0);
         setDisabledTags({});
+        setDisabledChecklist({});
         setDisabledLinks({});
+        setEditingVariantBody(false);
       } catch (err) {
         setAiError(err);
       } finally {
@@ -203,8 +218,15 @@ export function DictateNoteModal({
     setResult(null);
     setSelectedVariantIdx(0);
     setDisabledTags({});
+    setDisabledChecklist({});
     setDisabledLinks({});
     setManualLinks(emptyNoteLinks());
+    setDraftTitle('');
+    setDraftCategory('quick');
+    setDraftContent('');
+    setEditingVariantBody(false);
+    setSetupIsFavorite(false);
+    setSetupCreateTasks(false);
 
     if (autoStartMic && dictation.isSupported) {
       const id = setTimeout(() => {
@@ -221,6 +243,19 @@ export function DictateNoteModal({
       ? result.variants[selectedVariantIdx] || result.variants[0]
       : null;
 
+  useEffect(() => {
+    if (!activeVariant) {
+      setDraftTitle('');
+      setDraftCategory('quick');
+      setDraftContent('');
+      return;
+    }
+    setDraftTitle(activeVariant.title || '');
+    setDraftCategory(activeVariant.category || 'quick');
+    setDraftContent(activeVariant.content || rawTextRef.current.trim());
+    setEditingVariantBody(false);
+  }, [activeVariant]);
+
   const handleApplyVariant = (variant: NoteStructureVariant) => {
     const activeTags = (variant.tags || [])
       .map(t => t.trim().replace(/^#/, ''))
@@ -230,6 +265,7 @@ export function DictateNoteModal({
     const checklist: NoteChecklistItem[] = (variant.checklist || [])
       .map(text => text.trim())
       .filter(Boolean)
+      .filter((_, idx) => !disabledChecklist[`${variant.id}:${idx}`])
       .map((text, idx) => ({
         id: `${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
         text,
@@ -269,12 +305,14 @@ export function DictateNoteModal({
     };
 
     onConfirm({
-      title: variant.title.trim() || (isUk ? 'Нова нотатка' : 'Untitled note'),
-      category: variant.category || 'quick',
-      content: variant.content || rawText.trim(),
+      title: draftTitle.trim() || variant.title.trim() || (isUk ? 'Нова нотатка' : 'Untitled note'),
+      category: draftCategory || variant.category || 'quick',
+      content: draftContent.trim() || variant.content || rawText.trim(),
       tags: activeTags,
       checklist,
       links,
+      isFavorite: setupIsFavorite,
+      createChecklistTasks: setupCreateTasks && checklist.length > 0,
     });
     dictation.stop();
     onClose();
@@ -291,6 +329,8 @@ export function DictateNoteModal({
       tags: [],
       checklist: [],
       links: manualLinks,
+      isFavorite: setupIsFavorite,
+      createChecklistTasks: false,
     });
     dictation.stop();
     onClose();
@@ -513,22 +553,75 @@ export function DictateNoteModal({
               </div>
             </div>
 
-            {/* Active Variant Preview & Setup Toggles */}
+            {/* Active Variant Preview, Inline Edit & Setup Toggles */}
             {activeVariant && (
               <div className="rounded-xl border border-border bg-card p-4 space-y-3.5">
-                <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border pb-3">
-                  <div className="min-w-0">
-                    <span className="text-[11px] font-medium text-primary-ink">
-                      {categoryLabels[activeVariant.category] || activeVariant.category}
-                    </span>
-                    <h3 className="text-base font-semibold text-foreground">
-                      {activeVariant.title}
-                    </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end border-b border-border pb-3">
+                  <div className="sm:col-span-8">
+                    <label className="block text-[11px] font-medium text-muted-foreground mb-1">
+                      {isUk ? 'Заголовок нотатки' : 'Note title'}
+                    </label>
+                    <input
+                      type="text"
+                      value={draftTitle}
+                      onChange={e => setDraftTitle(e.target.value)}
+                      className="w-full rounded-lg border border-border bg-muted/40 px-3 py-1.5 text-sm font-semibold text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                    />
+                  </div>
+                  <div className="sm:col-span-4">
+                    <label className="block text-[11px] font-medium text-muted-foreground mb-1">
+                      {isUk ? 'Категорія' : 'Category'}
+                    </label>
+                    <select
+                      value={draftCategory}
+                      onChange={e => setDraftCategory(e.target.value as NoteCategory)}
+                      className="w-full rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-xs font-medium text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                    >
+                      {NOTE_CATEGORIES.map(cat => (
+                        <option key={cat} value={cat}>
+                          {categoryLabels[cat]}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
 
-                <div className="rounded-xl bg-muted/40 border border-border p-3.5 max-h-60 overflow-y-auto">
-                  <RichNotePreview content={activeVariant.content} />
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      {isUk ? 'Оформлений зміст' : 'Formatted content'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setEditingVariantBody(v => !v)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
+                    >
+                      {editingVariantBody ? (
+                        <>
+                          <Eye className="h-3 w-3" />
+                          <span>{isUk ? 'Перегляд' : 'Preview'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Pencil className="h-3 w-3" />
+                          <span>{isUk ? 'Редагувати текст' : 'Edit text'}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {editingVariantBody ? (
+                    <textarea
+                      rows={7}
+                      value={draftContent}
+                      onChange={e => setDraftContent(e.target.value)}
+                      className="w-full rounded-xl border border-border bg-muted/40 p-3 text-sm leading-relaxed text-foreground focus:outline-none focus:ring-2 focus:ring-ring/30 resize-y"
+                    />
+                  ) : (
+                    <div className="rounded-xl bg-muted/40 border border-border p-3.5 max-h-60 overflow-y-auto">
+                      <RichNotePreview content={draftContent} />
+                    </div>
+                  )}
                 </div>
 
                 {/* Tags */}
@@ -536,7 +629,7 @@ export function DictateNoteModal({
                   <div className="space-y-1.5">
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
                       <Tag className="h-3 w-3" />
-                      <span>{isUk ? 'Запропоновані теги (натисніть, щоб увімк./вимк.)' : 'Suggested tags'}</span>
+                      <span>{isUk ? 'Запропоновані теги (натисніть, щоб увімк./вимк.)' : 'Suggested tags (click to toggle)'}</span>
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {activeVariant.tags.map(tag => {
@@ -571,16 +664,37 @@ export function DictateNoteModal({
                   <div className="space-y-1.5">
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
                       <CheckSquare className="h-3 w-3" />
-                      <span>{isUk ? 'Запропонований чекліст' : 'Suggested checklist'}</span>
+                      <span>{isUk ? 'Запропонований чекліст (натисніть, щоб увімк./вимк.)' : 'Suggested checklist (click to toggle)'}</span>
                     </p>
-                    <ul className="space-y-1 text-xs text-foreground">
-                      {activeVariant.checklist.map((item, i) => (
-                        <li key={i} className="flex items-start gap-2">
-                          <span className="mt-1 h-1.5 w-1.5 rounded-full bg-primary shrink-0" />
-                          <span>{item}</span>
-                        </li>
-                      ))}
-                    </ul>
+                    <div className="space-y-1">
+                      {activeVariant.checklist.map((item, i) => {
+                        const off = Boolean(disabledChecklist[`${activeVariant.id}:${i}`]);
+                        return (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() =>
+                              setDisabledChecklist(prev => ({
+                                ...prev,
+                                [`${activeVariant.id}:${i}`]: !off,
+                              }))
+                            }
+                            className={`w-full text-left flex items-start gap-2 rounded-lg px-2 py-1 text-xs transition-colors ${
+                              off
+                                ? 'text-muted-foreground line-through opacity-60 hover:bg-muted/40'
+                                : 'text-foreground hover:bg-muted/50'
+                            }`}
+                          >
+                            <span
+                              className={`mt-1 h-1.5 w-1.5 rounded-full shrink-0 ${
+                                off ? 'bg-muted-foreground' : 'bg-primary'
+                              }`}
+                            />
+                            <span>{item}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
 
@@ -683,6 +797,40 @@ export function DictateNoteModal({
                         : 'Optionally attach this note to any goal, plan, or task.'
                     }
                   />
+                </div>
+
+                {/* Note setup options */}
+                <div className="rounded-xl border border-border bg-muted/35 p-3 space-y-2">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    {isUk ? 'Додаткові налаштування нотатки' : 'Note setup options'}
+                  </p>
+                  <div className="flex flex-wrap gap-x-5 gap-y-2">
+                    <label className="inline-flex items-center gap-2 text-xs text-foreground cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={setupIsFavorite}
+                        onChange={e => setSetupIsFavorite(e.target.checked)}
+                        className="rounded text-primary-ink"
+                      />
+                      <Star className="h-3.5 w-3.5 text-amber-500" />
+                      <span>{isUk ? 'Позначити як обрану' : 'Mark as favorite'}</span>
+                    </label>
+                    {activeVariant.checklist && activeVariant.checklist.length > 0 && (
+                      <label className="inline-flex items-center gap-2 text-xs text-foreground cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={setupCreateTasks}
+                          onChange={e => setSetupCreateTasks(e.target.checked)}
+                          className="rounded text-primary-ink"
+                        />
+                        <span>
+                          {isUk
+                            ? 'Створити задачі у «Вхідних» із пунктів чекліста'
+                            : 'Also add checklist items as Inbox tasks'}
+                        </span>
+                      </label>
+                    )}
+                  </div>
                 </div>
 
                 <div className="flex justify-end gap-2 pt-2 border-t border-border">

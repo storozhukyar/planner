@@ -793,8 +793,8 @@ export function Settings() {
             </h2>
             <p className="text-xs text-muted-foreground mt-0.5">
               {isUk
-                ? 'Оберіть, які розділи системи ШІ-помічник має право бачити при відповідях та аудитах.'
-                : 'Choose which sections the AI assistant is permitted to read during chats and reviews.'}
+                ? 'Нотатки та фінанси вимкнені за замовчуванням — увімкніть лише ті розділи, які ШІ може бачити під час аналізу.'
+                : 'Notes and finance stay off by default — enable only the sections the AI assistant is allowed to read.'}
             </p>
           </div>
         </div>

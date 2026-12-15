@@ -136,6 +136,19 @@ export function getHabitWeeklyAdherence(habit: Habit, todayStr: string): HabitWe
   };
 }
 
+export function formatHabitRhythmLabel(
+  habit: Habit,
+  todayStr: string,
+  daysShort: string,
+  isUk = true
+): string {
+  if ((habit.scheduleType || 'daily') === 'weekly_target') {
+    const adh = getHabitWeeklyAdherence(habit, todayStr);
+    return `${adh.completedDays}/${adh.expectedDays} ${isUk ? 'за 7д' : '7d'}`;
+  }
+  return `${habit.streak}${daysShort}`;
+}
+
 /**
  * Переносить звичку на новий день без карального обнулення прогресу:
  * зберігає пройдені дати у completedDates, оновлює 7-денну історію та підраховує гнучку серію.

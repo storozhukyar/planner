@@ -56,10 +56,10 @@ export interface AiPrivacySettings {
 
 export const DEFAULT_AI_PRIVACY: AiPrivacySettings = {
   allowTasks: true,
-  allowNotes: true,
+  allowNotes: false,
   allowGoals: true,
   allowHabits: true,
-  allowFinance: true,
+  allowFinance: false,
   allowCalendar: true,
 };
 
@@ -347,29 +347,35 @@ export function evaluateEvolution(
   const current = normalizeEvolution(currentRaw);
   const milestones = new Set(current.completedMilestones);
 
-  // Stage 1 -> 2 milestones
+  const analyticsStageActive =
+    current.enabledModules.includes('advanced_analytics') ||
+    current.unlockedModules.includes('advanced_analytics');
+
+  // Stage 1 -> 2 milestones (real planning & weekly review, no task-count shortcuts)
   if (signals.tasksCount > 0 && signals.plannedDaysCount >= 1) milestones.add('m_first_task_planned');
-  if (signals.plannedDaysCount >= 2 || signals.completedTasksCount >= 3) milestones.add('m_multi_day_plan');
+  if (signals.plannedDaysCount >= 3) milestones.add('m_multi_day_plan');
   if (signals.notesCount >= 1 || signals.dayNotesCount >= 1) milestones.add('m_first_note_created');
-  if (signals.weeklyReviewsCount >= 1 || signals.dayNotesCount >= 2 || signals.completedTasksCount >= 5) {
+  if (signals.weeklyReviewsCount >= 1) {
     milestones.add('m_weekly_review_done');
   }
 
-  // Stage 2 -> 3 milestones
+  // Stage 2 -> 3 milestones (real weekly focus, goal-linked tasks & habit check-ins)
   if (signals.goalsCount >= 1) milestones.add('m_first_goal_created');
   if (signals.goalsWithTasksCount >= 1) milestones.add('m_goal_linked_task');
-  if (signals.weeklyActiveGoalsCount >= 1 || signals.goalsCount >= 2) milestones.add('m_weekly_active_goal');
-  if (signals.habitCheckinsCount >= 3 || signals.habitsCount >= 2) milestones.add('m_habit_rhythm_started');
+  if (signals.weeklyActiveGoalsCount >= 1) milestones.add('m_weekly_active_goal');
+  if (signals.habitCheckinsCount >= 3) milestones.add('m_habit_rhythm_started');
 
   // Stage 3 -> 4 milestones
   if (signals.accountsCount >= 1 || signals.transactionsCount >= 1) milestones.add('m_account_or_balance_added');
   if (signals.transactionsCount >= 3) milestones.add('m_transactions_logged');
   if (signals.budgetsWithLimitCount >= 1 || signals.savingsGoalsCount >= 1) milestones.add('m_budget_or_reserve_set');
 
-  // Stage 4 -> 5 milestones
+  // Stage 4 -> 5 milestones (m_analytics_reviewed only unlocks once Analyst/advanced_analytics is active)
   if (signals.completedTasksCount >= 12) milestones.add('m_consistent_tasks');
   if (signals.linkedNotesCount >= 1) milestones.add('m_notes_linked_to_context');
-  if (signals.analyticsVisited || signals.weeklyReviewsCount >= 2) milestones.add('m_analytics_reviewed');
+  if (analyticsStageActive && (signals.analyticsVisited || signals.weeklyReviewsCount >= 2)) {
+    milestones.add('m_analytics_reviewed');
+  }
 
   // Achievements (non-punitive, additive)
   const existingAch = new Map(current.achievements.map(a => [a.id, a]));

@@ -114,6 +114,7 @@ export function Notes() {
     addDayNote,
     updateDayNote,
     removeDayNote,
+    addTask,
   } = useAppContext();
   const { language, dateLocale, t } = useLanguage();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -154,6 +155,7 @@ export function Notes() {
   // Voice dictation + AI documentation modal
   const [dictateModalOpen, setDictateModalOpen] = useState(false);
   const [dictateModalMode, setDictateModalMode] = useState<'create' | 'apply'>('create');
+  const [dictateTarget, setDictateTarget] = useState<'knowledge' | 'day-modal'>('knowledge');
   const [dictateAutoStart, setDictateAutoStart] = useState(false);
   const [dictateSeedText, setDictateSeedText] = useState('');
 
@@ -295,6 +297,7 @@ export function Notes() {
 
   const openDictateCreateModal = (autoStart = true) => {
     editorDictation.stop();
+    setDictateTarget('knowledge');
     setDictateModalMode('create');
     setDictateSeedText('');
     setDictateAutoStart(autoStart);
@@ -304,6 +307,7 @@ export function Notes() {
   const openStructureCurrentNoteModal = (autoStart = false) => {
     if (!selectedNote) return;
     editorDictation.stop();
+    setDictateTarget('knowledge');
     setDictateModalMode('apply');
     setDictateSeedText(
       [selectedNote.title && selectedNote.title !== (isUk ? 'Нова нотатка' : 'Untitled note') ? selectedNote.title : '', selectedNote.content]
@@ -314,7 +318,50 @@ export function Notes() {
     setDictateModalOpen(true);
   };
 
+  const openStructureDayModal = (autoStart = false) => {
+    dayNoteDictation.stop();
+    setDictateTarget('day-modal');
+    setDictateModalMode('apply');
+    setDictateSeedText([newDayTitle.trim(), newDayContent.trim()].filter(Boolean).join('\n\n'));
+    setDictateAutoStart(autoStart);
+    setDictateModalOpen(true);
+  };
+
   const handleConfirmStructuredNote = (payload: StructuredNoteApplyPayload) => {
+    const maybeCreateChecklistTasks = () => {
+      if (!payload.createChecklistTasks || payload.checklist.length === 0) return;
+      payload.checklist.forEach(item => {
+        if (!item.text.trim()) return;
+        addTask({
+          title: item.text.trim(),
+          completed: false,
+          progress: 0,
+          desc: isUk ? `Із нотатки: ${payload.title}` : `From note: ${payload.title}`,
+          date: '',
+          duration: 30,
+          priority: 'Medium',
+        });
+      });
+    };
+
+    if (dictateTarget === 'day-modal') {
+      const checklistMd =
+        payload.checklist.length > 0
+          ? `\n\n### ${isUk ? 'Наступні кроки' : 'Checklist'}\n${payload.checklist.map(c => `- [ ] ${c.text}`).join('\n')}`
+          : '';
+      setNewDayTitle(payload.title);
+      setNewDayContent(`${payload.content.trim()}${checklistMd}`.trim());
+      setNewDayLinks(prev => ({
+        goalIds: Array.from(new Set([...prev.goalIds, ...payload.links.goalIds])),
+        stepIds: Array.from(new Set([...prev.stepIds, ...payload.links.stepIds])),
+        taskIds: Array.from(new Set([...prev.taskIds, ...payload.links.taskIds])),
+        eventIds: Array.from(new Set([...prev.eventIds, ...payload.links.eventIds])),
+      }));
+      maybeCreateChecklistTasks();
+      toast.success(isUk ? 'ШІ-оформлення застосовано до запису' : 'AI formatting applied to daily note');
+      return;
+    }
+
     if (dictateModalMode === 'create') {
       const created = addNote({
         title: payload.title,
@@ -324,7 +371,9 @@ export function Notes() {
         links: payload.links,
         checklist: payload.checklist,
         externalLinks: [],
+        isFavorite: Boolean(payload.isFavorite),
       });
+      maybeCreateChecklistTasks();
       setActiveTab('knowledge');
       setFilterScope('active');
       setSelectedNoteId(created.id);
@@ -354,7 +403,9 @@ export function Notes() {
       tags: mergedTags,
       checklist: mergedChecklist,
       links: mergedLinks,
+      ...(payload.isFavorite ? { isFavorite: true } : {}),
     });
+    maybeCreateChecklistTasks();
     toast.success(isUk ? 'Варіант оформлення застосовано' : 'Documentation option applied');
   };
 
@@ -923,6 +974,36 @@ export function Notes() {
                   />
                 </div>
 
+                {!selectedNote.content.trim() && (
+                  <div className="rounded-xl border border-primary/25 bg-accent/60 p-3.5 flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                        <Sparkles className="h-3.5 w-3.5 text-primary-ink shrink-0" />
+                        <span>
+                          {isUk
+                            ? 'Можете просто надиктувати думку голосом — ШІ оформить і налаштує нотатку'
+                            : 'Dictate your thoughts — AI will propose documentation formats & setup'}
+                        </span>
+                      </p>
+                      <p className="text-[11px] text-muted-foreground mt-0.5">
+                        {isUk
+                          ? 'Отримаєте кілька варіантів структури, теги, чекліст та зв’язки в системі.'
+                          : 'Get structured format variants, tags, checklist items, and system links.'}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openStructureCurrentNoteModal(true)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground px-3 py-1.5 text-xs font-semibold transition-colors"
+                      >
+                        <Mic className="h-3.5 w-3.5" />
+                        <span>{isUk ? 'Диктувати й оформити' : 'Dictate & format'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {/* Quick Templates + Voice & AI Structuring */}
                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
                   <button
@@ -1487,23 +1568,33 @@ export function Notes() {
             />
           </div>
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="block text-xs font-medium text-muted-foreground">
                 {isUk ? 'Зміст' : 'Content'}
               </label>
-              <button
-                type="button"
-                onClick={dayNoteDictation.toggle}
-                disabled={!dayNoteDictation.isSupported}
-                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-40 ${
-                  dayNoteDictation.isRecording
-                    ? 'bg-destructive text-destructive-foreground'
-                    : 'bg-accent text-accent-foreground'
-                }`}
-              >
-                {dayNoteDictation.isRecording ? <MicOff className="h-3 w-3" /> : <Mic className="h-3 w-3" />}
-                <span>{dayNoteDictation.isRecording ? (isUk ? 'Стоп' : 'Stop') : (isUk ? 'Диктувати' : 'Dictate')}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={dayNoteDictation.toggle}
+                  disabled={!dayNoteDictation.isSupported}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-40 ${
+                    dayNoteDictation.isRecording
+                      ? 'bg-destructive text-destructive-foreground'
+                      : 'bg-accent text-accent-foreground'
+                  }`}
+                >
+                  {dayNoteDictation.isRecording ? <MicOff className="h-3 w-3" /> : <Mic className="h-3 w-3" />}
+                  <span>{dayNoteDictation.isRecording ? (isUk ? 'Стоп' : 'Stop') : (isUk ? 'Диктувати' : 'Dictate')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openStructureDayModal(!newDayContent.trim())}
+                  className="inline-flex items-center gap-1 rounded-lg border border-violet-500/30 bg-violet-500/12 text-violet-700 dark:text-violet-300 hover:bg-violet-500/20 px-2.5 py-1 text-xs font-medium transition-colors"
+                >
+                  <Sparkles className="h-3 w-3" />
+                  <span>{isUk ? 'ШІ-варіанти оформлення' : 'AI format & setup'}</span>
+                </button>
+              </div>
             </div>
             {dayNoteDictation.interimText && (
               <p className="mb-1.5 text-xs text-primary-ink italic">

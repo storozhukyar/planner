@@ -13,7 +13,7 @@ import {
   getHabitWeeklyAdherence,
   isInternalTransfer,
 } from './domainHelpers';
-import { getBudgetCategoryScope, getTransactionScope } from './fop';
+import { getBudgetCategoryScope, getTransactionScope, toUahAmount, type FxRates } from './fop';
 
 // ─── Inbox / Planned / Overdue Task Separation ───────────────────────────────
 
@@ -47,7 +47,9 @@ export function getDeadlineOverdueTasks(tasks: Task[], todayStr: string): Task[]
 export function parseTimeToMinutes(hhmm?: string): number | null {
   if (!hhmm || !/^\d{1,2}:\d{2}$/.test(hhmm)) return null;
   const [h, m] = hhmm.split(':').map(Number);
-  if (Number.isNaN(h) || Number.isNaN(m)) return null;
+  if (!Number.isInteger(h) || !Number.isInteger(m) || h < 0 || h > 23 || m < 0 || m > 59) {
+    return null;
+  }
   return h * 60 + m;
 }
 
@@ -73,7 +75,8 @@ export function computeDayWorkload(
   tasks: Task[],
   events: CalendarEvent[],
   dateStr: string,
-  weeklyWorkHours = 40
+  weeklyWorkHours = 40,
+  workDaysPerWeek = 5
 ): DayWorkloadSummary {
   const dayTasks = getPlannedTasksForDate(tasks, dateStr).filter(t => !t.completed);
   const taskMinutes = dayTasks.reduce((sum, t) => sum + Math.max(15, Number(t.duration) || 30), 0);
@@ -82,7 +85,8 @@ export function computeDayWorkload(
   const eventMinutes = dayEvents.reduce((sum, ev) => sum + getEventDurationMinutes(ev), 0);
 
   const totalMinutes = taskMinutes + eventMinutes;
-  const dailyHours = Math.max(2, Math.min(14, (weeklyWorkHours || 40) / 5));
+  const safeWorkDays = Math.max(1, Math.min(7, Number(workDaysPerWeek) || 5));
+  const dailyHours = Math.max(2, Math.min(14, (weeklyWorkHours || 40) / safeWorkDays));
   const capacityMinutes = Math.round(dailyHours * 60);
   const loadPct = capacityMinutes > 0 ? Math.min(180, Math.round((totalMinutes / capacityMinutes) * 100)) : 0;
 
@@ -162,6 +166,7 @@ export function computeAttentionSignals(params: {
   financeAccounts: FinanceAccount[];
   todayStr: string;
   weeklyWorkHours?: number;
+  fxRates?: FxRates;
   includeFinanceSignals?: boolean;
   includeHabitSignals?: boolean;
 }): AttentionSignal[] {
@@ -174,6 +179,7 @@ export function computeAttentionSignals(params: {
     financeAccounts,
     todayStr,
     weeklyWorkHours = 40,
+    fxRates,
     includeFinanceSignals = true,
     includeHabitSignals = true,
   } = params;
@@ -246,14 +252,13 @@ export function computeAttentionSignals(params: {
     }
   }
 
-  // 4. Budget category exceedance (personal & operating UAH spending this month)
+  // 4. Budget category exceedance (personal & operating spending this month, converted to UAH)
   if (includeFinanceSignals) {
     const monthPrefix = todayStr.slice(0, 7);
-    const monthUahExpenses = transactions.filter(
+    const monthExpenses = transactions.filter(
       t =>
         t.type === 'expense' &&
         !isInternalTransfer(t) &&
-        (t.currency || 'UAH') === 'UAH' &&
         (t.date || '').startsWith(monthPrefix) &&
         getTransactionScope(t, financeAccounts) !== 'fop'
     );
@@ -265,9 +270,9 @@ export function computeAttentionSignals(params: {
           getBudgetCategoryScope(cat) !== 'fop'
       )
       .map(cat => {
-        const spent = monthUahExpenses
+        const spent = monthExpenses
           .filter(tx => tx.category === cat.name)
-          .reduce((sum, tx) => sum + tx.amount, 0);
+          .reduce((sum, tx) => sum + toUahAmount(tx.amount, tx.currency, fxRates), 0);
         return { cat, spent, ratio: spent / cat.limit };
       })
       .filter(item => item.spent > item.cat.limit)

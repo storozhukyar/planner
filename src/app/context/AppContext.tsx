@@ -33,6 +33,9 @@ import {
 import {
   emptyNoteLinks,
   normalizeNote,
+  scrubEventFromNotes,
+  scrubGoalFromNotes,
+  scrubTaskFromNotes,
   type KnowledgeNote,
   type NoteLinks,
 } from '../utils/notes';
@@ -49,13 +52,16 @@ import { toDateStr } from '../utils/date';
 import { getIntlLocale, useLanguage } from '../i18n/LanguageContext';
 import { getStoredLanguage, getTranslation, LANGUAGES, LANG_STORAGE_KEY, type Language } from '../i18n/translations';
 import {
-  FOP_TAX_CATEGORY,
   getAccountScope,
   getBudgetCategoryScope,
   getDefaultFopConfig,
+  getSavingsGoalScope,
   getTransactionScope,
+  matchesGoalScope,
+  toUahAmount,
   type CategoryScope,
   type FopConfig,
+  type FxRates,
   type WorkspaceMode,
 } from '../utils/fop';
 import type { DesignTheme } from '../themes/colorPalettes';
@@ -690,18 +696,14 @@ export const DEFAULT_POMODORO: PomodoroSettings = {
 
 const DEFAULT_BUDGET_CATEGORIES: BudgetCategory[] = [
   { id: 101, name: 'Зарплата', emoji: '💼', limit: 0, type: 'income', scope: 'personal' },
-  { id: 102, name: 'Фриланс', emoji: '💻', limit: 0, type: 'income', scope: 'both' },
+  { id: 102, name: 'Фриланс', emoji: '💻', limit: 0, type: 'income', scope: 'personal' },
   { id: 103, name: 'Подарунки', emoji: '🎁', limit: 0, type: 'income', scope: 'personal' },
-  { id: 104, name: 'Дохід ФОП', emoji: '🏦', limit: 0, type: 'income', scope: 'fop' },
   { id: 201, name: 'Їжа', emoji: '🍔', limit: 8000, type: 'expense', scope: 'personal' },
   { id: 202, name: 'Транспорт', emoji: '🚗', limit: 3500, type: 'expense', scope: 'personal' },
   { id: 203, name: 'Житло', emoji: '🏠', limit: 10000, type: 'expense', scope: 'personal' },
   { id: 204, name: 'Здоров’я', emoji: '💊', limit: 2500, type: 'expense', scope: 'personal' },
-  { id: 205, name: 'Освіта', emoji: '🎓', limit: 2000, type: 'expense', scope: 'both' },
+  { id: 205, name: 'Освіта', emoji: '🎓', limit: 2000, type: 'expense', scope: 'personal' },
   { id: 206, name: 'Відпочинок', emoji: '🎮', limit: 2500, type: 'expense', scope: 'personal' },
-  { id: 207, name: FOP_TAX_CATEGORY, emoji: '🧾', limit: 0, type: 'expense', scope: 'fop' },
-  { id: 208, name: 'Бізнес', emoji: '🏢', limit: 0, type: 'expense', scope: 'fop' },
-  { id: 209, name: 'Реклама та сервіси', emoji: '📣', limit: 0, type: 'expense', scope: 'fop' },
 ];
 
 const DEFAULT_UI: UIPreferences = {
@@ -774,15 +776,20 @@ function generateRecommendations(
   habits: Habit[],
   transactions: Transaction[],
   savingsGoals: SavingsGoal[],
-  lang: Language = 'uk'
+  lang: Language = 'uk',
+  fxRates?: FxRates
 ): Recommendation[] {
   const recs: Recommendation[] = [];
 
   const incompleteTasks = tasks.filter(t => !t.completed);
   const highPri = incompleteTasks.filter(t => t.priority === 'High');
-  const operatingUah = transactions.filter(t => (t.currency || 'UAH') === 'UAH' && !isInternalTransfer(t));
-  const totalIncome = operatingUah.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
-  const totalExpenses = operatingUah.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+  const operatingTx = transactions.filter(t => !isInternalTransfer(t));
+  const totalIncome = operatingTx
+    .filter(t => t.type === 'income')
+    .reduce((s, t) => s + toUahAmount(t.amount, t.currency, fxRates), 0);
+  const totalExpenses = operatingTx
+    .filter(t => t.type === 'expense')
+    .reduce((s, t) => s + toUahAmount(t.amount, t.currency, fxRates), 0);
   const savingsRate = totalIncome > 0 ? ((totalIncome - totalExpenses) / totalIncome) * 100 : 0;
   const streakAtRisk = habits.filter(h => h.streak > 3 && !h.completedToday);
 
@@ -1017,6 +1024,61 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
     [userProfile.dashboardPrefs]
   );
 
+  // ── Computed (memoized) ────────────────────────────────────────────────────────
+  // FOP data is completely hidden across the entire app while preserving raw storage safely.
+  const visibleFinanceAccounts = useMemo(
+    () => financeAccounts.filter(a => getAccountScope(a) === 'personal'),
+    [financeAccounts]
+  );
+
+  const visibleTransactions = useMemo(
+    () => transactions.filter(t => getTransactionScope(t, financeAccounts) === 'personal'),
+    [transactions, financeAccounts]
+  );
+
+  const visibleBudgetCategories = useMemo(
+    () => budgetCategories.filter(c => getBudgetCategoryScope(c) !== 'fop'),
+    [budgetCategories]
+  );
+
+  const visibleSavingsGoals = useMemo(
+    () => savingsGoals.filter(g => getSavingsGoalScope(g) === 'personal'),
+    [savingsGoals]
+  );
+
+  const visibleStrategicGoals = useMemo(
+    () => strategicGoals.filter(g => matchesGoalScope(g, 'personal')),
+    [strategicGoals]
+  );
+
+  const visibleActivityLog = useMemo(
+    () =>
+      activityLog.filter(
+        e => !/\b(fop|esv)\b|фоп|єсв|єдиний податок|податк.*фоп/i.test(`${e.title} ${e.description || ''}`)
+      ),
+    [activityLog]
+  );
+
+  const visibleNotifications = useMemo(
+    () =>
+      notifications.filter(
+        n => !/\b(fop|esv)\b|фоп|єсв|єдиний податок|податк.*фоп/i.test(`${n.title} ${n.message || ''}`)
+      ),
+    [notifications]
+  );
+
+  const safeUserProfile = useMemo<UserProfile>(
+    () => ({
+      ...userProfile,
+      fopMonthlyIncome: undefined,
+      fopMonthlyExpenseLimit: undefined,
+      fopMonthlySavingsTarget: undefined,
+      fopCompletedDeadlines: undefined,
+      fopConfig: userProfile.fopConfig ? { ...userProfile.fopConfig, enabled: false } : undefined,
+    }),
+    [userProfile]
+  );
+
   const evolutionSignals = useMemo<EvolutionSignalsInput>(() => {
     const plannedDays = new Set<string>();
     let completedTasksCount = 0;
@@ -1034,17 +1096,17 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
           n.links.taskIds.length > 0 ||
           n.links.eventIds.length > 0)
     ).length;
-    const weeklyActiveGoalsCount = strategicGoals.filter(g => Boolean(g.isWeeklyActive)).length;
+    const weeklyActiveGoalsCount = visibleStrategicGoals.filter(g => Boolean(g.isWeeklyActive)).length;
     const goalIdsWithTasks = new Set(tasks.filter(t => Boolean(t.goalId)).map(t => t.goalId!));
-    const goalsWithTasksCount = strategicGoals.filter(
-      g => goalIdsWithTasks.has(g.id) || g.steps.length > 0 || Boolean(g.nextAction?.trim())
+    const goalsWithTasksCount = visibleStrategicGoals.filter(
+      g => goalIdsWithTasks.has(g.id)
     ).length;
     const habitCheckinsCount = habits.reduce(
       (sum, h) => sum + Math.max((h.completedDates || []).length, h.completedToday ? 1 : 0),
       0
     );
-    const budgetsWithLimitCount = budgetCategories.filter(c => (c.limit || 0) > 0).length;
-    const lifeAreasUsed = new Set(strategicGoals.map(g => g.lifeAreaId).filter(Boolean));
+    const budgetsWithLimitCount = visibleBudgetCategories.filter(c => (c.limit || 0) > 0).length;
+    const lifeAreasUsed = new Set(visibleStrategicGoals.map(g => g.lifeAreaId).filter(Boolean));
 
     return {
       plannedDaysCount: plannedDays.size,
@@ -1055,15 +1117,15 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
       linkedNotesCount,
       dayNotesCount: dayNotes.length,
       weeklyReviewsCount: evolution.weeklyReviewDates.length,
-      goalsCount: strategicGoals.length,
+      goalsCount: visibleStrategicGoals.length,
       weeklyActiveGoalsCount,
       goalsWithTasksCount,
       habitsCount: habits.length,
       habitCheckinsCount,
-      accountsCount: financeAccounts.length,
-      transactionsCount: transactions.length,
+      accountsCount: visibleFinanceAccounts.length,
+      transactionsCount: visibleTransactions.length,
       budgetsWithLimitCount,
-      savingsGoalsCount: savingsGoals.length,
+      savingsGoalsCount: visibleSavingsGoals.length,
       lifeAreasUsedCount: lifeAreasUsed.size,
       analyticsVisited: Boolean(userProfile.analyticsVisited),
     };
@@ -1072,12 +1134,12 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
     notes,
     dayNotes.length,
     evolution.weeklyReviewDates.length,
-    strategicGoals,
+    visibleStrategicGoals,
     habits,
-    budgetCategories,
-    financeAccounts.length,
-    transactions.length,
-    savingsGoals.length,
+    visibleBudgetCategories,
+    visibleFinanceAccounts.length,
+    visibleTransactions.length,
+    visibleSavingsGoals.length,
     userProfile.analyticsVisited,
   ]);
 
@@ -1109,11 +1171,17 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
     }
   }, [dataLoaded, evolutionSignals, userProfile.evolution, userProfile.onboardingCompleted]);
 
-  // ── Computed (memoized) ────────────────────────────────────────────────────────
-
   const recommendations = useMemo(
-    () => generateRecommendations(tasks, habits, transactions, savingsGoals, language),
-    [tasks, habits, transactions, savingsGoals, language]
+    () =>
+      generateRecommendations(
+        tasks,
+        habits,
+        visibleTransactions,
+        visibleSavingsGoals,
+        language,
+        userProfile.fopConfig?.fxRates
+      ),
+    [tasks, habits, visibleTransactions, visibleSavingsGoals, language, userProfile.fopConfig?.fxRates]
   );
 
   const attentionSignals = useMemo(
@@ -1122,11 +1190,12 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
         tasks,
         events: calendarEvents,
         habits,
-        transactions,
-        budgetCategories,
-        financeAccounts,
+        transactions: visibleTransactions,
+        budgetCategories: visibleBudgetCategories,
+        financeAccounts: visibleFinanceAccounts,
         todayStr: toDateStr(),
         weeklyWorkHours: userProfile.weeklyWorkHours,
+        fxRates: userProfile.fopConfig?.fxRates,
         includeFinanceSignals: evolution.enabledModules.includes('finance'),
         includeHabitSignals: evolution.enabledModules.includes('habits'),
       }),
@@ -1134,17 +1203,18 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
       tasks,
       calendarEvents,
       habits,
-      transactions,
-      budgetCategories,
-      financeAccounts,
+      visibleTransactions,
+      visibleBudgetCategories,
+      visibleFinanceAccounts,
       userProfile.weeklyWorkHours,
+      userProfile.fopConfig?.fxRates,
       evolution.enabledModules,
     ]
   );
 
   const unreadCount = useMemo(
-    () => notifications.filter(n => !n.read).length,
-    [notifications]
+    () => visibleNotifications.filter(n => !n.read).length,
+    [visibleNotifications]
   );
 
   // ── Actions ───────────────────────────────────────────────────────────────────
@@ -1418,6 +1488,8 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
       }
       return prev.filter(t => t.id !== id);
     });
+    setNotes(prev => scrubTaskFromNotes(prev, id));
+    setDayNotes(prev => scrubTaskFromNotes(prev, id));
   }, [logActivity]);
 
   const toggleHabit = useCallback((id: number, dateStr?: string) => {
@@ -1592,9 +1664,7 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
     const account = t.accountId ? accountsRef.current.find(a => a.id === t.accountId) : undefined;
     const currency: CurrencyCode = t.currency || account?.currency || 'UAH';
     const txScope: WorkspaceMode = t.scope ?? (
-      account
-        ? getAccountScope(account)
-        : (t.isTaxPayment || t.category === FOP_TAX_CATEGORY || t.isFopIncome ? 'fop' : 'personal')
+      account ? getAccountScope(account) : 'personal'
     );
     const newTx: Transaction = { ...t, currency, scope: txScope, id: newId() };
     const next = [newTx, ...transactionsRef.current];
@@ -1738,7 +1808,7 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
   const getAccountBalance = useCallback(
     (accountId: number): number => {
       const acc = financeAccounts.find(a => a.id === accountId);
-      if (!acc) return 0;
+      if (!acc || getAccountScope(acc) !== 'personal') return 0;
       const delta = transactions
         .filter(t => t.accountId === accountId)
         .reduce((sum, t) => sum + (t.type === 'income' ? t.amount : -t.amount), 0);
@@ -1875,8 +1945,23 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
   }, []);
 
   const removeStrategicGoal = useCallback((id: number) => {
-    setStrategicGoals(prev => prev.filter(item => item.id !== id));
-    setSavingsGoals(prev => prev.map(g => g.strategicGoalId === id ? { ...g, strategicGoalId: undefined, strategicStepId: undefined } : g));
+    let removedStepIds: number[] = [];
+    setStrategicGoals(prev => {
+      const target = prev.find(item => item.id === id);
+      if (target) {
+        removedStepIds = target.steps.map(s => s.id);
+      }
+      return prev.filter(item => item.id !== id);
+    });
+    setTasks(prev => prev.map(t => (t.goalId === id ? { ...t, goalId: undefined } : t)));
+    setHabits(prev => prev.map(h => (h.linkedGoalId === id ? { ...h, linkedGoalId: undefined } : h)));
+    setSavingsGoals(prev =>
+      prev.map(g =>
+        g.strategicGoalId === id ? { ...g, strategicGoalId: undefined, strategicStepId: undefined } : g
+      )
+    );
+    setNotes(prev => scrubGoalFromNotes(prev, id, removedStepIds));
+    setDayNotes(prev => scrubGoalFromNotes(prev, id, removedStepIds));
   }, []);
 
   const addBudgetCategory = useCallback((category: Omit<BudgetCategory, 'id'>): BudgetCategory => {
@@ -1901,7 +1986,7 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
         type,
         emoji: emoji || (type === 'income' ? '💰' : '📦'),
         limit: Math.max(0, Number(limit) || 0),
-        scope: scope || 'both',
+        scope: scope || 'personal',
       });
       const lang = languageRef.current;
       const tr = (key: string, vars?: Record<string, string | number>) => getTranslation(lang, key, vars);
@@ -1967,6 +2052,8 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
 
   const removeCalendarEvent = useCallback((id: number) => {
     setCalendarEvents(prev => prev.filter(item => item.id !== id));
+    setNotes(prev => scrubEventFromNotes(prev, id));
+    setDayNotes(prev => scrubEventFromNotes(prev, id));
   }, []);
 
   const updatePomodoroSettings = useCallback((updates: Partial<PomodoroSettings>) => {
@@ -2119,16 +2206,16 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
       schemaVersion: SCHEMA_VERSION,
       exportedAt: new Date().toISOString(),
       data: {
-        userProfile,
-        uiPreferences,
+        userProfile: safeUserProfile,
+        uiPreferences: { ...uiPreferences, workspaceMode: 'personal' },
         tasks,
         habits,
         notes,
-        transactions,
-        financeAccounts,
-        savingsGoals,
-        strategicGoals,
-        budgetCategories,
+        transactions: visibleTransactions,
+        financeAccounts: visibleFinanceAccounts,
+        savingsGoals: visibleSavingsGoals,
+        strategicGoals: visibleStrategicGoals,
+        budgetCategories: visibleBudgetCategories,
         calendarEvents,
         analyticsConfig,
         notificationPreferences,
@@ -2325,7 +2412,7 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
   return (
     <AppContext.Provider value={{
       isDarkMode, toggleDarkMode,
-      userProfile, updateUserProfile, toggleFopDeadline, setEntrepreneurshipEnabled, completeOnboarding, reopenOnboarding,
+      userProfile: safeUserProfile, updateUserProfile, toggleFopDeadline, setEntrepreneurshipEnabled, completeOnboarding, reopenOnboarding,
       evolution, lifeAreas, aiPrivacy, dashboardPrefs,
       activateEvolutionModule, toggleEvolutionModule, toggleModuleNavVisibility,
       dismissHint, reopenHint, recordWeeklyReview, markAnalyticsVisited,
@@ -2336,11 +2423,11 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
       tasks, toggleTask, completeTaskWithTime, addTask, updateTask, removeTask,
       habits, toggleHabit, toggleHabitRestDay, addHabit, updateHabit, removeHabit,
       notes, addNote, updateNote, removeNote, toggleNoteFavorite, toggleNoteArchive,
-      transactions, addTransaction, updateTransaction, removeTransaction,
-      financeAccounts, addFinanceAccount, updateFinanceAccount, removeFinanceAccount, transferBetweenAccounts, getAccountBalance,
-      savingsGoals, addSavingsGoal, updateSavingsGoal, removeSavingsGoal, transferSavingsFunds,
-      strategicGoals, addStrategicGoal, updateStrategicGoal, removeStrategicGoal,
-      budgetCategories, addBudgetCategory, ensureBudgetCategory, updateBudgetCategory, removeBudgetCategory,
+      transactions: visibleTransactions, addTransaction, updateTransaction, removeTransaction,
+      financeAccounts: visibleFinanceAccounts, addFinanceAccount, updateFinanceAccount, removeFinanceAccount, transferBetweenAccounts, getAccountBalance,
+      savingsGoals: visibleSavingsGoals, addSavingsGoal, updateSavingsGoal, removeSavingsGoal, transferSavingsFunds,
+      strategicGoals: visibleStrategicGoals, addStrategicGoal, updateStrategicGoal, removeStrategicGoal,
+      budgetCategories: visibleBudgetCategories, addBudgetCategory, ensureBudgetCategory, updateBudgetCategory, removeBudgetCategory,
       calendarEvents, addCalendarEvent, updateCalendarEvent, toggleCalendarEvent, removeCalendarEvent,
       pomodoroSettings, updatePomodoroSettings, pomodoroLogs, recordPomodoroSession,
       dayNotes, addDayNote, updateDayNote, removeDayNote, upsertDailySummaryNote,
@@ -2348,8 +2435,8 @@ export function AppProvider({ children, backend, user, holdSplash = false, onSki
       clearData,
       exportFullBackup,
       importFullBackup,
-      activityLog, logActivity,
-      notifications, markNotificationRead, markAllRead, dismissNotification, unreadCount,
+      activityLog: visibleActivityLog, logActivity,
+      notifications: visibleNotifications, markNotificationRead, markAllRead, dismissNotification, unreadCount,
       recommendations, attentionSignals,
       aiAssistantRequest, openAiAssistant, clearAiAssistantRequest,
     }}>

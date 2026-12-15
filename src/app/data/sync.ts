@@ -44,7 +44,36 @@ const deniedKeysSet = new Set<string>();
 let syncLastError: string | null = null;
 let syncLastSyncedAt: number | null = null;
 let lastErrorToastAt = 0;
+let lastSizeWarnToastAt = 0;
 let syncOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+
+export const FIRESTORE_DOC_WARN_BYTES = 750_000;
+export const FIRESTORE_DOC_MAX_BYTES = 950_000;
+
+export function getUtf8ByteLength(str: string): number {
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(str).length;
+  }
+  return unescape(encodeURIComponent(str)).length;
+}
+
+export class PayloadTooLargeError extends Error {
+  readonly key: string;
+  readonly byteLength: number;
+
+  constructor(key: string, byteLength: number) {
+    const kb = Math.round(byteLength / 1024);
+    const lang = getStoredLanguage();
+    const msg =
+      lang === 'uk'
+        ? `Розділ «${key}» перевищив ліміт хмарного документа (${kb} КБ). Архівація старих записів чи нотаток відновить синхронізацію.`
+        : `Section "${key}" exceeded the cloud document limit (${kb} KB). Archive old items or notes to resume sync.`;
+    super(msg);
+    this.name = 'PayloadTooLargeError';
+    this.key = key;
+    this.byteLength = byteLength;
+  }
+}
 
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
@@ -117,8 +146,12 @@ function recordWriteError(key: string, err: unknown) {
   const now = Date.now();
   if (now - lastErrorToastAt > 8000 && !isPermissionDeniedError(err)) {
     lastErrorToastAt = now;
-    const lang = getStoredLanguage();
-    toast.error(getTranslation(lang, 'sync.writeError'));
+    if (err instanceof PayloadTooLargeError) {
+      toast.warning(err.message);
+    } else {
+      const lang = getStoredLanguage();
+      toast.error(getTranslation(lang, 'sync.writeError'));
+    }
   }
 }
 
@@ -197,6 +230,28 @@ export function cloudBackend(uid: string): Backend {
       );
     },
     async write(key, json) {
+      const byteLength = getUtf8ByteLength(json);
+      if (byteLength > FIRESTORE_DOC_MAX_BYTES) {
+        try {
+          localStorage.setItem(fallbackKey(key), json);
+        } catch {
+          // ignore localStorage limits
+        }
+        throw new PayloadTooLargeError(key, byteLength);
+      }
+      if (byteLength > FIRESTORE_DOC_WARN_BYTES) {
+        const now = Date.now();
+        if (now - lastSizeWarnToastAt > 60_000) {
+          lastSizeWarnToastAt = now;
+          const kb = Math.round(byteLength / 1024);
+          const lang = getStoredLanguage();
+          toast.warning(
+            lang === 'uk'
+              ? `Розділ «${key}» наближається до ліміту хмарного сховища (${kb} КБ з ~1 МБ). Рекомендуємо архівувати застарілі записи.`
+              : `Section "${key}" is approaching cloud storage limit (${kb} KB of ~1 MB). Consider archiving older entries.`
+          );
+        }
+      }
       try {
         await setDoc(doc(db!, 'users', uid, 'store', key), { json, updatedAt: serverTimestamp() });
         try {

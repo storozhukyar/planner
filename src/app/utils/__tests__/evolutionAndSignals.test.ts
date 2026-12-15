@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_AI_PRIVACY,
   activateModuleEarly,
   createInitialEvolution,
   evaluateEvolution,
@@ -16,8 +17,22 @@ import {
   getInboxTasks,
   getPlannedTasksForDate,
   normalizeStrategicStep,
+  parseTimeToMinutes,
 } from '../signals';
-import { normalizeNote, getNotesForGoal } from '../notes';
+import {
+  normalizeNote,
+  getNotesForGoal,
+  scrubEventFromNotes,
+  scrubGoalFromNotes,
+  scrubTaskFromNotes,
+} from '../notes';
+import { formatHabitRhythmLabel } from '../domainHelpers';
+import {
+  AIPrivacyError,
+  generateFinanceOptimization,
+  generateStrategyDecomposition,
+  scanReceiptImage,
+} from '../../ai/nexosAi';
 import { cleanEnvValue, resolveFirebaseProjectId } from '../../../../server';
 
 describe('Evolution progression and module states', () => {
@@ -154,6 +169,129 @@ describe('Signals, Inbox separation, Day Workload & Notes linking', () => {
     });
     expect(note.externalLinks).toHaveLength(1);
     expect(getNotesForGoal([note], 5)).toHaveLength(1);
+  });
+  it('blocks premature stage advancement via object-count shortcuts or Stage 1 analytics visits', () => {
+    const base = createInitialEvolution();
+    // 5 tasks on a single day + analyticsVisited on Stage 1 must NOT jump to strategist or architect
+    const blocked = evaluateEvolution(base, {
+      plannedDaysCount: 1,
+      tasksCount: 10,
+      completedTasksCount: 5,
+      inboxTasksCount: 0,
+      notesCount: 3,
+      linkedNotesCount: 0,
+      dayNotesCount: 0,
+      weeklyReviewsCount: 0,
+      goalsCount: 2,
+      weeklyActiveGoalsCount: 0,
+      goalsWithTasksCount: 0,
+      habitsCount: 2,
+      habitCheckinsCount: 0,
+      accountsCount: 0,
+      transactionsCount: 0,
+      budgetsWithLimitCount: 0,
+      savingsGoalsCount: 0,
+      lifeAreasUsedCount: 0,
+      analyticsVisited: true,
+    });
+    expect(blocked.currentStage).toBe('organizer');
+    expect(blocked.completedMilestones).not.toContain('m_multi_day_plan');
+    expect(blocked.completedMilestones).not.toContain('m_weekly_review_done');
+    expect(blocked.completedMilestones).not.toContain('m_analytics_reviewed');
+  });
+
+  it('scrubs deleted tasks, events, goals, and step references from notes cleanly', () => {
+    const n1 = normalizeNote({
+      id: 1,
+      title: 'Goal research',
+      content: 'Details',
+      links: { goalIds: [10, 20], stepIds: [101, 201], taskIds: [5, 6], eventIds: [7, 8] },
+    });
+    const afterTask = scrubTaskFromNotes([n1], 5);
+    expect(afterTask[0].links.taskIds).toEqual([6]);
+
+    const afterEvent = scrubEventFromNotes(afterTask, 7);
+    expect(afterEvent[0].links.eventIds).toEqual([8]);
+
+    const afterGoal = scrubGoalFromNotes(afterEvent, 10, [101]);
+    expect(afterGoal[0].links.goalIds).toEqual([20]);
+    expect(afterGoal[0].links.stepIds).toEqual([201]);
+  });
+
+  it('validates HH:MM strictly, supports workDaysPerWeek, formats weekly_target habits, and converts currency budgets', () => {
+    expect(parseTimeToMinutes('25:00')).toBeNull();
+    expect(parseTimeToMinutes('12:65')).toBeNull();
+    expect(parseTimeToMinutes('00:00')).toBe(0);
+    expect(parseTimeToMinutes('23:59')).toBe(23 * 60 + 59);
+
+    const fourDayWorkload = computeDayWorkload([], [], '2026-12-13', 40, 4);
+    expect(fourDayWorkload.capacityMinutes).toBe(600);
+
+    const weeklyHabit = {
+      id: 1,
+      name: 'Sport',
+      icon: '🏃',
+      streak: 12,
+      completedToday: true,
+      history: [true, false, true, false, false, false, false],
+      scheduleType: 'weekly_target' as const,
+      weeklyTarget: 3,
+      completedDates: ['2026-12-13', '2026-12-11'],
+    };
+    expect(formatHabitRhythmLabel(weeklyHabit, '2026-12-13', 'дн.', true)).toBe('2/3 за 7д');
+
+    const signals = computeAttentionSignals({
+      tasks: [],
+      events: [],
+      habits: [],
+      transactions: [
+        { id: 1, title: 'Cloud', amount: 100, type: 'expense', category: 'Сервіси', date: '2026-12-10', currency: 'USD' },
+      ],
+      budgetCategories: [{ id: 1, name: 'Сервіси', type: 'expense', limit: 3000, emoji: '💻' }],
+      financeAccounts: [],
+      todayStr: '2026-12-13',
+      weeklyWorkHours: 40,
+      fxRates: { USD: 41.5, EUR: 45 },
+    });
+    const budgetSignal = signals.find(s => s.kind === 'budget_exceeded');
+    expect(budgetSignal).toBeDefined();
+    expect(budgetSignal?.details.spent).toBe(4150);
+  });
+});
+
+describe('AI Privacy defaults and client-side gate enforcement', () => {
+  it('defaults private Notes and Finance permissions to false', () => {
+    expect(DEFAULT_AI_PRIVACY.allowNotes).toBe(false);
+    expect(DEFAULT_AI_PRIVACY.allowFinance).toBe(false);
+    expect(DEFAULT_AI_PRIVACY.allowTasks).toBe(true);
+  });
+
+  it('throws AIPrivacyError before calling network when category access is disabled', async () => {
+    await expect(
+      generateStrategyDecomposition({
+        goalTitle: 'Launch',
+        deadline: '2026-12-31',
+        existingSteps: [],
+        todayStr: '2026-12-13',
+        aiPrivacy: { ...DEFAULT_AI_PRIVACY, allowGoals: false },
+      })
+    ).rejects.toBeInstanceOf(AIPrivacyError);
+
+    await expect(
+      generateFinanceOptimization({
+        income: 1000,
+        expenses: 500,
+        monthlyIncomeTarget: 2000,
+        monthlyExpenseLimit: 1000,
+        categories: [],
+        savingsGoals: [],
+        aiPrivacy: { ...DEFAULT_AI_PRIVACY, allowFinance: false },
+      })
+    ).rejects.toBeInstanceOf(AIPrivacyError);
+
+    await expect(
+      scanReceiptImage('AAAA', 'image/png', [], '2026-12-13', { ...DEFAULT_AI_PRIVACY, allowFinance: false })
+    ).rejects.toBeInstanceOf(AIPrivacyError);
   });
 });
 

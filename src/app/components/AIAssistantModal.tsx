@@ -426,7 +426,13 @@ export function AIAssistantModal({
     setNoteLoading(true);
     setNoteError(null);
     try {
-      const res = await scanNotePhotoImage(noteBase64.base64, noteBase64.mimeType, budgetCategories, todayStr);
+      const res = await scanNotePhotoImage(
+        noteBase64.base64,
+        noteBase64.mimeType,
+        budgetCategories,
+        todayStr,
+        aiPrivacy
+      );
       setNoteDraft(res);
       const keys: Record<string, boolean> = {};
       res.tasks.forEach((_, i) => { keys[`nt-${i}`] = true; });

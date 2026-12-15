@@ -1173,7 +1173,7 @@ export function Layout() {
                         {t('quickCreate.goal')} · {isUk ? 'Активувати' : 'Enable'}
                       </p>
                       <p className="mt-0.5 text-xs text-muted-foreground">
-                        {isUk ? 'Відкривається на Рівні 2 або зараз' : 'Unlocks at Level 2 or now'}
+                        {isUk ? 'Натисніть, щоб увімкнути розділ зараз' : 'Click to enable this module now'}
                       </p>
                     </button>
                   )}
@@ -1232,7 +1232,7 @@ export function Layout() {
                         {t('quickCreate.finance')} · {isUk ? 'Активувати' : 'Enable'}
                       </p>
                       <p className="mt-0.5 text-xs text-muted-foreground">
-                        {isUk ? 'Відкривається на Рівні 3 або зараз' : 'Unlocks at Level 3 or now'}
+                        {isUk ? 'Натисніть, щоб увімкнути розділ зараз' : 'Click to enable this module now'}
                       </p>
                     </button>
                   )}
@@ -1738,9 +1738,32 @@ export function Layout() {
                     onChange={e => setNoteForm(c => ({ ...c, category: e.target.value as NoteCategory }))}
                     className="rounded-xl border border-border bg-card p-2.5 text-xs text-foreground outline-none"
                   >
-                    {NOTE_CATEGORIES.map(cat => (
-                      <option key={cat} value={cat}>{cat}</option>
-                    ))}
+                    {NOTE_CATEGORIES.map(cat => {
+                      const labels: Record<NoteCategory, string> = isUk
+                        ? {
+                            quick: 'Швидка думка',
+                            work: 'Робота',
+                            idea: 'Ідея',
+                            research: 'Дослідження',
+                            meeting: 'Зустріч',
+                            decision: 'Рішення',
+                            reference: 'Довідник',
+                          }
+                        : {
+                            quick: 'Quick note',
+                            work: 'Work',
+                            idea: 'Idea',
+                            research: 'Research',
+                            meeting: 'Meeting',
+                            decision: 'Decision',
+                            reference: 'Reference',
+                          };
+                      return (
+                        <option key={cat} value={cat}>
+                          {labels[cat]}
+                        </option>
+                      );
+                    })}
                   </select>
                   <input
                     value={noteForm.tagsText}
@@ -2119,9 +2142,29 @@ export function Layout() {
         autoStartMic={false}
         onConfirm={payload => {
           const created = addNote({
-            ...payload,
+            title: payload.title,
+            category: payload.category,
+            content: payload.content,
+            tags: payload.tags,
+            checklist: payload.checklist,
+            links: payload.links,
             externalLinks: [],
+            isFavorite: Boolean(payload.isFavorite),
           });
+          if (payload.createChecklistTasks && payload.checklist.length > 0) {
+            payload.checklist.forEach(item => {
+              if (!item.text.trim()) return;
+              addTask({
+                title: item.text.trim(),
+                completed: false,
+                progress: 0,
+                desc: isUk ? `Із нотатки: ${payload.title}` : `From note: ${payload.title}`,
+                date: '',
+                duration: 30,
+                priority: 'Medium',
+              });
+            });
+          }
           setNoteForm({
             title: '',
             category: 'quick',

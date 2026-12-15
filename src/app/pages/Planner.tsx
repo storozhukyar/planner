@@ -60,6 +60,7 @@ import { toDateStr } from '../utils/date';
 import { sanitizeExternalHttpUrl, type ExternalCalendarEvent } from '../utils/icsParser';
 import { generatePlannerOptimization, type PlannerOptimizationResult } from '../ai/nexosAi';
 import { isModuleEnabled } from '../utils/evolution';
+import { formatHabitRhythmLabel } from '../utils/domainHelpers';
 import { getNotesForEvent, getNotesForTask } from '../utils/notes';
 import {
   computeDayWorkload,
@@ -1306,7 +1307,7 @@ export function Planner() {
                           {h.icon} {h.name}
                         </span>
                         <span className="font-mono tabular-nums text-amber-600 dark:text-amber-400">
-                          {h.streak}{t('common.daysShort')}
+                          {formatHabitRhythmLabel(h, realToday, t('common.daysShort'), isUk)}
                         </span>
                       </div>
                       <div className="flex gap-1">

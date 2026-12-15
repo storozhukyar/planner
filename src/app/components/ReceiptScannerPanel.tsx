@@ -66,6 +66,7 @@ interface ReceiptScannerPanelProps {
 
 export function ReceiptScannerPanel({ onSaved, compact = false }: ReceiptScannerPanelProps) {
   const {
+    aiPrivacy,
     budgetCategories,
     financeAccounts,
     ensureBudgetCategory,
@@ -117,8 +118,9 @@ export function ReceiptScannerPanel({ onSaved, compact = false }: ReceiptScanner
     setCropping(false);
   };
 
-  const runScan = async () => {
+  const runScan = async (grantedPrivacy?: Partial<typeof aiPrivacy>) => {
     if (!base64Payload) return;
+    const effectivePrivacy = grantedPrivacy ? { ...aiPrivacy, ...grantedPrivacy } : aiPrivacy;
     setLoading(true);
     setError(null);
     try {
@@ -126,7 +128,8 @@ export function ReceiptScannerPanel({ onSaved, compact = false }: ReceiptScanner
         base64Payload.base64,
         base64Payload.mimeType,
         budgetCategories,
-        todayStr
+        todayStr,
+        effectivePrivacy
       );
       setDraft(res);
     } catch (err) {
@@ -299,7 +302,10 @@ export function ReceiptScannerPanel({ onSaved, compact = false }: ReceiptScanner
         </div>
       )}
 
-      <AiErrorCallout error={error as string | Error | null} onRetry={() => void runScan()} />
+      <AiErrorCallout
+        error={error as string | Error | null}
+        onRetry={grant => void runScan(grant)}
+      />
 
       {draft && (
         <div className="space-y-3 pt-2 border-t border-border text-xs">
