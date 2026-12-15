@@ -12,6 +12,7 @@ import {
 } from 'date-fns';
 import {
   AlertCircle,
+  CalendarDays,
   CalendarPlus,
   Check,
   CheckCircle2,
@@ -72,11 +73,11 @@ type ViewMode = 'inbox' | 'day' | 'week' | 'month';
 const WEEKDAY_NUMS = [1, 2, 3, 4, 5, 6, 0];
 const DURATION_OPTIONS = [15, 30, 45, 60, 90, 120];
 const EVENT_DOT_COLORS = {
-  blue: 'bg-primary',
-  emerald: 'bg-primary/70',
-  amber: 'bg-accent-foreground/70',
-  purple: 'bg-muted-foreground',
-  rose: 'bg-destructive',
+  blue: 'bg-sky-500',
+  emerald: 'bg-emerald-500',
+  amber: 'bg-amber-500',
+  purple: 'bg-violet-500',
+  rose: 'bg-rose-500',
 } as const;
 
 function formatRecurrenceLabel(
@@ -534,6 +535,8 @@ export function Planner() {
       {/* Header */}
       <PageHero
         title={t('planner.title')}
+        icon={<CalendarDays className="h-5 w-5" />}
+        iconClassName="bg-indigo-500/12 text-indigo-600 dark:text-indigo-400"
         subtitle={
           isUk
             ? 'Вхідні задачі, реалістичний розклад дня та календар'
@@ -555,7 +558,7 @@ export function Planner() {
               onClick={() => openAiAssistant({ tab: 'co-plan', focus: 'plan' })}
               className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card/90 backdrop-blur-xs px-3.5 py-2.5 text-xs font-medium text-foreground hover:bg-muted/70 transition-colors whitespace-nowrap"
             >
-              <Sparkles size={14} className="text-primary-ink" />
+              <Sparkles size={14} className="text-violet-600 dark:text-violet-400" />
               <span>{isUk ? 'Діалог з ШІ' : 'AI Co-plan'}</span>
             </button>
 
@@ -564,7 +567,7 @@ export function Planner() {
               onClick={runAiScheduleOptimization}
               className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card/90 backdrop-blur-xs px-3.5 py-2.5 text-xs font-medium text-foreground hover:bg-muted/70 transition-colors whitespace-nowrap"
             >
-              <Sparkles size={14} className="text-primary-ink" />
+              <Sparkles size={14} className="text-violet-600 dark:text-violet-400" />
               <span>{t('planner.aiPlanBtn')}</span>
             </button>
 
@@ -573,11 +576,11 @@ export function Planner() {
               onClick={() => setTimerOpen(o => !o)}
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
                 timerOpen
-                  ? 'border-primary bg-accent text-primary-ink shadow-xs'
+                  ? 'border-amber-500/40 bg-amber-500/12 text-amber-700 dark:text-amber-300 shadow-xs'
                   : 'border-border bg-card/90 backdrop-blur-xs text-foreground hover:bg-muted/70'
               }`}
             >
-              <Timer size={14} className="text-primary-ink" />
+              <Timer size={14} className="text-amber-600 dark:text-amber-400" />
               <span>{isUk ? 'Фокус-таймер' : 'Focus timer'}</span>
             </button>
 
@@ -586,10 +589,10 @@ export function Planner() {
               onClick={() => setConnectionsOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card/90 backdrop-blur-xs px-3.5 py-2.5 text-xs font-medium text-foreground hover:bg-muted/70 transition-colors whitespace-nowrap"
             >
-              <Link2 size={14} className="text-primary-ink" />
+              <Link2 size={14} className="text-sky-600 dark:text-sky-400" />
               <span>{isUk ? 'Google / Teams' : 'Google / Teams'}</span>
               {connectedSourceCount > 0 && (
-                <span className="rounded-md bg-accent px-1.5 py-0.5 text-[10px] font-mono font-semibold text-primary-ink">
+                <span className="rounded-md bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-sky-700 dark:text-sky-300">
                   {connectedSourceCount}
                 </span>
               )}
@@ -668,11 +671,11 @@ export function Planner() {
           <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
             <div className="flex items-center justify-between gap-2 px-5 py-4 border-b border-border">
               <div className="flex items-center gap-2 min-w-0">
-                <Inbox size={17} className="text-primary-ink shrink-0" />
+                <Inbox size={17} className="text-sky-600 dark:text-sky-400 shrink-0" />
                 <h2 className="text-sm sm:text-base font-semibold text-foreground truncate">
                   {t('inbox.title')}
                 </h2>
-                <span className="text-xs font-mono tabular-nums text-muted-foreground">
+                <span className="text-xs font-mono tabular-nums text-sky-600 dark:text-sky-400 font-semibold">
                   {inboxTasks.length}
                 </span>
               </div>
@@ -698,7 +701,7 @@ export function Planner() {
 
             {inboxTasks.length === 0 ? (
               <div className="m-4 sm:m-5 rounded-xl border border-dashed border-border p-8 text-center">
-                <Inbox size={22} className="mx-auto mb-2 text-muted-foreground" />
+                <Inbox size={22} className="mx-auto mb-2 text-sky-500/70" />
                 <p className="text-sm font-medium text-foreground">
                   {isUk ? 'У Вхідних чисто' : 'Inbox is clear'}
                 </p>
@@ -719,7 +722,7 @@ export function Planner() {
                         <button
                           type="button"
                           onClick={() => requestTaskToggle(task)}
-                          className="mt-0.5 text-muted-foreground/60 hover:text-primary-ink shrink-0"
+                          className="mt-0.5 text-muted-foreground/60 hover:text-emerald-600 dark:hover:text-emerald-400 shrink-0"
                           aria-label={t('dashboard.mark_done')}
                         >
                           <Circle size={18} />
@@ -733,7 +736,17 @@ export function Planner() {
                             {task.title}
                           </p>
                           <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                            <span>{task.priority === 'High' ? t('common.high') : task.priority === 'Low' ? t('common.low') : t('common.medium')}</span>
+                            <span
+                              className={
+                                task.priority === 'High'
+                                  ? 'text-rose-600 dark:text-rose-400 font-medium'
+                                  : task.priority === 'Low'
+                                    ? 'text-sky-600 dark:text-sky-400'
+                                    : 'text-amber-600 dark:text-amber-400'
+                              }
+                            >
+                              {task.priority === 'High' ? t('common.high') : task.priority === 'Low' ? t('common.low') : t('common.medium')}
+                            </span>
                             {goal && <span>· {goal.title}</span>}
                             {linkedNotes.length > 0 && (
                               <span>· {linkedNotes.length} {isUk ? 'нотаток' : 'notes'}</span>
@@ -783,7 +796,7 @@ export function Planner() {
                         <button
                           type="button"
                           onClick={() => removeTask(task.id)}
-                          className="rounded-lg p-1.5 text-muted-foreground hover:text-destructive"
+                          className="rounded-lg p-1.5 text-rose-600/80 dark:text-rose-400/85 hover:text-rose-600 dark:hover:text-rose-300 hover:bg-rose-500/12 transition-colors"
                           aria-label={t('common.delete')}
                         >
                           <Trash2 size={14} />
@@ -803,10 +816,10 @@ export function Planner() {
         <div className="space-y-5">
           {/* Overdue Triage Banner */}
           {overdueTasks.length > 0 && (
-            <section className="rounded-2xl border border-primary/25 bg-accent/50 p-4 space-y-3 shadow-xs">
+            <section className="rounded-2xl border border-rose-500/30 bg-rose-500/8 p-4 space-y-3 shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                  <AlertCircle size={15} className="text-primary-ink shrink-0" />
+                <div className="flex items-center gap-2 text-xs font-semibold text-rose-700 dark:text-rose-300">
+                  <AlertCircle size={15} className="text-rose-600 dark:text-rose-400 shrink-0" />
                   <span>
                     {isUk
                       ? `Прострочено або не розібрано з минулих днів: ${overdueTasks.length}`
@@ -817,7 +830,7 @@ export function Planner() {
                   <button
                     type="button"
                     onClick={() => setOverdueExpanded(x => !x)}
-                    className="text-xs font-medium text-primary-ink hover:underline"
+                    className="text-xs font-medium text-rose-600 dark:text-rose-400 hover:underline"
                   >
                     {overdueExpanded ? (isUk ? 'Згорнути' : 'Hide') : (isUk ? 'Розібрати' : 'Triage')}
                   </button>
@@ -825,12 +838,12 @@ export function Planner() {
               </div>
 
               {overdueExpanded && (
-                <div className="divide-y divide-border border-t border-border pt-2">
+                <div className="divide-y divide-border border-t border-rose-500/20 pt-2">
                   {overdueTasks.map(ot => (
                     <div key={ot.id} className="py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div className="min-w-0 flex-1">
                         <p className="font-medium text-foreground truncate">{ot.title}</p>
-                        <p className="text-[11px] font-mono text-muted-foreground">
+                        <p className="text-[11px] font-mono text-rose-600/80 dark:text-rose-400/80">
                           {ot.deadline || ot.date}
                         </p>
                       </div>
@@ -852,7 +865,7 @@ export function Planner() {
                         <button
                           type="button"
                           onClick={() => requestTaskToggle(ot)}
-                          className="rounded-lg border border-primary/30 bg-accent px-2.5 py-1 font-medium text-primary-ink hover:opacity-90"
+                          className="rounded-lg border border-emerald-500/35 bg-emerald-500/12 px-2.5 py-1 font-medium text-emerald-700 dark:text-emerald-300 hover:opacity-90"
                         >
                           ✓
                         </button>
@@ -930,7 +943,13 @@ export function Planner() {
                   <span className="font-semibold text-foreground capitalize">
                     {format(activeDate, 'EEEE, d MMMM', { locale: dateLocale })}
                   </span>
-                  <span className="font-mono tabular-nums text-muted-foreground">
+                  <span
+                    className={`font-mono tabular-nums ${
+                      workload.status === 'overloaded'
+                        ? 'text-rose-600 dark:text-rose-400 font-semibold'
+                        : 'text-muted-foreground'
+                    }`}
+                  >
                     {Math.round((workload.totalMinutes / 60) * 10) / 10} / {Math.round((workload.capacityMinutes / 60) * 10) / 10} {t('dash.hoursShort')} · {workload.loadPct}%
                   </span>
                 </div>
@@ -938,8 +957,10 @@ export function Planner() {
                   <div
                     className={`h-full transition-all ${
                       workload.status === 'overloaded'
-                        ? 'bg-destructive'
-                        : 'bg-primary'
+                        ? 'bg-rose-600 dark:bg-rose-500'
+                        : workload.loadPct >= 80
+                          ? 'bg-amber-500'
+                          : 'bg-emerald-500'
                     }`}
                     style={{ width: `${Math.min(100, workload.loadPct)}%` }}
                   />
@@ -959,7 +980,7 @@ export function Planner() {
               <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
                 <div className="flex items-center justify-between gap-2 px-5 py-4 border-b border-border">
                   <div className="flex items-center gap-2 min-w-0">
-                    <Clock size={17} className="text-primary-ink shrink-0" />
+                    <Clock size={17} className="text-sky-600 dark:text-sky-400 shrink-0" />
                     <h2 className="text-sm sm:text-base font-semibold text-foreground truncate">
                       {isUk ? 'Задачі на день' : 'Tasks for the day'}
                     </h2>
@@ -994,7 +1015,9 @@ export function Planner() {
                             type="button"
                             onClick={() => requestTaskToggle(task)}
                             className={`mt-0.5 shrink-0 ${
-                              task.completed ? 'text-primary-ink' : 'text-muted-foreground/50 hover:text-primary-ink'
+                              task.completed
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-muted-foreground/50 hover:text-emerald-600 dark:hover:text-emerald-400'
                             }`}
                             aria-label={task.completed ? t('dashboard.cancel_done') : t('dashboard.mark_done')}
                           >
@@ -1026,7 +1049,7 @@ export function Planner() {
                                 {task.time ? '· ' : ''}{task.duration || 30} {t('common.min')}
                               </span>
                               {task.priority === 'High' && (
-                                <span className="text-destructive font-medium">· {t('common.high')}</span>
+                                <span className="text-rose-600 dark:text-rose-400 font-medium">· {t('common.high')}</span>
                               )}
                               {goal && <span>· {goal.title}</span>}
                               {linkedNotes.length > 0 && (
@@ -1039,7 +1062,7 @@ export function Planner() {
                             type="button"
                             onClick={() => handleAssignTaskDate(task, '')}
                             title={isUk ? 'Перенести у Вхідні' : 'Move to Inbox'}
-                            className="rounded-lg p-1.5 text-muted-foreground hover:text-foreground"
+                            className="rounded-lg p-1.5 text-muted-foreground hover:text-sky-600 dark:hover:text-sky-400"
                           >
                             <Inbox size={14} />
                           </button>
@@ -1100,7 +1123,9 @@ export function Planner() {
                             type="button"
                             onClick={() => handleToggleAnyEvent(ev, activeDateStr)}
                             className={`mt-0.5 shrink-0 ${
-                              done ? 'text-primary-ink' : 'text-muted-foreground/50 hover:text-primary-ink'
+                              done
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-muted-foreground/50 hover:text-emerald-600 dark:hover:text-emerald-400'
                             }`}
                             aria-label={ev.title}
                           >
@@ -1112,6 +1137,7 @@ export function Planner() {
                             className="flex-1 min-w-0 text-left"
                           >
                             <div className="flex items-center gap-1.5">
+                              <span className={`h-2 w-2 rounded-full shrink-0 ${EVENT_DOT_COLORS[ev.color] || 'bg-sky-500'}`} />
                               <p className={`text-sm font-medium truncate ${done ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
                                 {ev.title}
                               </p>
@@ -1144,6 +1170,16 @@ export function Planner() {
                           : ext.source === 'google'
                             ? 'Google'
                             : 'iCal';
+                      const sourceBadgeClass =
+                        ext.source === 'teams'
+                          ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
+                          : ext.source === 'google'
+                            ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                            : 'bg-teal-500/15 text-teal-700 dark:text-teal-300';
+                      const joinBtnClass =
+                        ext.source === 'teams'
+                          ? 'border-indigo-500/30 bg-indigo-500/12 text-indigo-700 dark:text-indigo-300'
+                          : 'border-sky-500/30 bg-sky-500/12 text-sky-700 dark:text-sky-300';
                       return (
                         <div
                           key={ext.id}
@@ -1164,7 +1200,7 @@ export function Planner() {
                               </p>
                             </div>
                             <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                              <span className="rounded bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-primary-ink shrink-0">
+                              <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold shrink-0 ${sourceBadgeClass}`}>
                                 {badgeText}
                               </span>
                               {ext.isAllDay ? (
@@ -1183,7 +1219,7 @@ export function Planner() {
                               href={safeMeetingUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 rounded-lg border border-primary/25 bg-accent px-2 py-1 text-[11px] font-medium text-primary-ink hover:opacity-90 shrink-0"
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium hover:opacity-90 shrink-0 ${joinBtnClass}`}
                               title={isUk ? 'Приєднатися до зустрічі' : 'Join meeting'}
                             >
                               <Video size={12} />
@@ -1202,7 +1238,7 @@ export function Planner() {
                 <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
                   <div className="flex items-center justify-between px-5 py-4 border-b border-border">
                     <div className="flex items-center gap-2">
-                      <FileText size={16} className="text-primary-ink" />
+                      <FileText size={16} className="text-amber-600 dark:text-amber-400" />
                       <h3 className="text-sm sm:text-base font-semibold text-foreground">
                         {t('nav.notes')}
                       </h3>
@@ -1269,7 +1305,7 @@ export function Planner() {
                         <span className="font-medium text-foreground">
                           {h.icon} {h.name}
                         </span>
-                        <span className="font-mono tabular-nums text-muted-foreground">
+                        <span className="font-mono tabular-nums text-amber-600 dark:text-amber-400">
                           {h.streak}{t('common.daysShort')}
                         </span>
                       </div>
@@ -1278,13 +1314,13 @@ export function Planner() {
                           <div
                             key={i}
                             className={`h-1.5 flex-1 rounded-full ${
-                              done ? 'bg-primary' : 'bg-muted'
+                              done ? 'bg-emerald-500' : 'bg-muted'
                             }`}
                           />
                         ))}
                         <div
                           className={`h-1.5 flex-1 rounded-full ${
-                            h.completedToday ? 'bg-primary' : 'bg-muted'
+                            h.completedToday ? 'bg-emerald-500' : 'bg-muted'
                           }`}
                         />
                       </div>
@@ -1577,9 +1613,10 @@ export function Planner() {
                     removeTask(taskDetailModal.id);
                     setTaskDetailModal(null);
                   }}
-                  className="rounded-xl border border-destructive/30 px-3 py-2.5 text-xs font-medium text-destructive hover:bg-destructive/10"
+                  className="inline-flex items-center gap-1 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2.5 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/15 transition-colors"
                 >
-                  {t('common.delete')}
+                  <Trash2 size={13} />
+                  <span>{t('common.delete')}</span>
                 </button>
               </div>
             </div>
@@ -1921,9 +1958,10 @@ export function Planner() {
                     removeCalendarEvent(selectedEvent.id);
                     setSelectedEvent(null);
                   }}
-                  className="rounded-xl border border-destructive/30 px-3 py-2.5 text-xs font-medium text-destructive hover:bg-destructive/10"
+                  className="inline-flex items-center gap-1 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2.5 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/15 transition-colors"
                 >
-                  {t('common.delete')}
+                  <Trash2 size={13} />
+                  <span>{t('common.delete')}</span>
                 </button>
               </div>
             </div>
@@ -2096,7 +2134,9 @@ function CompactFocusTimer({
         <button
           type="button"
           onClick={() => setRunning(r => !r)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary-hover"
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-white transition-colors ${
+            running ? 'bg-amber-600 hover:bg-amber-700' : 'bg-emerald-600 hover:bg-emerald-700'
+          }`}
         >
           {running ? <Pause size={13} /> : <Play size={13} />}
           <span>{running ? t('dash.pauseBtn') : t('dash.startBtn')}</span>
@@ -2179,7 +2219,15 @@ function WeekView({
                         className="inline-block h-1.5 w-1.5 rounded-full mr-1.5"
                         style={{ backgroundColor: ext.color || 'var(--primary)' }}
                       />
-                      <span className="text-[10px] font-semibold text-primary-ink mr-1">
+                      <span
+                        className={`text-[10px] font-semibold mr-1 ${
+                          ext.source === 'teams'
+                            ? 'text-indigo-600 dark:text-indigo-400'
+                            : ext.source === 'google'
+                              ? 'text-sky-600 dark:text-sky-400'
+                              : 'text-teal-600 dark:text-teal-400'
+                        }`}
+                      >
                         [{ext.source === 'teams' ? 'Teams' : ext.source === 'google' ? 'Google' : 'iCal'}]
                       </span>
                       {ext.time ? `${ext.time} ` : ''}{ext.title}
@@ -2187,7 +2235,10 @@ function WeekView({
                   ))}
                   {dTasks.map(tk => (
                     <p key={tk.id} className={`text-xs truncate ${tk.completed ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
-                      {tk.completed ? '✓ ' : '· '}{tk.title}
+                      <span className={tk.completed ? 'text-emerald-600 dark:text-emerald-400' : 'text-sky-600 dark:text-sky-400'}>
+                        {tk.completed ? '✓ ' : '· '}
+                      </span>
+                      {tk.title}
                     </p>
                   ))}
                 </>

@@ -27,48 +27,48 @@ const TYPE_ICONS: Partial<
   Record<ActivityType, { icon: ReactElement; color: string }>
 > = {
   task_completed: {
-    icon: <CheckCircle2 size={16} className="text-primary-ink" />,
-    color: 'text-primary-ink bg-accent',
+    icon: <CheckCircle2 size={16} />,
+    color: 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/12',
   },
   task_added: {
-    icon: <Plus size={16} className="text-primary-ink" />,
-    color: 'text-primary-ink bg-accent',
+    icon: <Plus size={16} />,
+    color: 'text-sky-600 dark:text-sky-400 bg-sky-500/12',
   },
   task_removed: {
-    icon: <Minus size={16} className="text-destructive" />,
-    color: 'text-destructive bg-destructive/10',
+    icon: <Minus size={16} />,
+    color: 'text-rose-600 dark:text-rose-400 bg-rose-500/12',
   },
   habit_checked: {
-    icon: <Heart size={16} className="text-primary-ink" />,
-    color: 'text-primary-ink bg-accent',
+    icon: <Heart size={16} />,
+    color: 'text-teal-600 dark:text-teal-400 bg-teal-500/12',
   },
   habit_removed: {
-    icon: <Minus size={16} className="text-destructive" />,
-    color: 'text-destructive bg-destructive/10',
+    icon: <Minus size={16} />,
+    color: 'text-rose-600 dark:text-rose-400 bg-rose-500/12',
   },
   transaction_added: {
-    icon: <TrendingUp size={16} className="text-primary-ink" />,
-    color: 'text-primary-ink bg-accent',
+    icon: <TrendingUp size={16} />,
+    color: 'text-amber-600 dark:text-amber-400 bg-amber-500/12',
   },
   goal_updated: {
-    icon: <Zap size={16} className="text-primary-ink" />,
-    color: 'text-primary-ink bg-accent',
+    icon: <Zap size={16} />,
+    color: 'text-violet-600 dark:text-violet-400 bg-violet-500/12',
   },
   okr_updated: {
-    icon: <Zap size={16} className="text-primary-ink" />,
-    color: 'text-primary-ink bg-accent',
+    icon: <Zap size={16} />,
+    color: 'text-violet-600 dark:text-violet-400 bg-violet-500/12',
   },
   settings_changed: {
-    icon: <Settings size={16} className="text-muted-foreground" />,
-    color: 'text-muted-foreground bg-muted',
+    icon: <Settings size={16} />,
+    color: 'text-slate-600 dark:text-slate-300 bg-slate-500/12',
   },
   login: {
-    icon: <LogIn size={16} className="text-primary-ink" />,
-    color: 'text-primary-ink bg-accent',
+    icon: <LogIn size={16} />,
+    color: 'text-cyan-600 dark:text-cyan-400 bg-cyan-500/12',
   },
   onboarding_completed: {
-    icon: <CheckCircle2 size={16} className="text-primary-ink" />,
-    color: 'text-primary-ink bg-accent',
+    icon: <CheckCircle2 size={16} />,
+    color: 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/12',
   },
 };
 
@@ -118,6 +118,7 @@ export function History() {
       <PageHero
         backButton={{ label: isUk ? 'Назад' : 'Back', onClick: () => navigate(-1) }}
         icon={<HistoryIcon className="h-4.5 w-4.5" />}
+        iconClassName="bg-cyan-500/12 text-cyan-600 dark:text-cyan-400"
         title={t('history.title')}
         subtitle={t('history.eventsCount', { count: activityLog.length })}
         badge={

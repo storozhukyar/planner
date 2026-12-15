@@ -209,6 +209,7 @@ export function ExportData() {
       <PageHero
         backButton={{ label: isUk ? 'Назад' : 'Back', onClick: () => navigate(-1) }}
         icon={<FileText className="h-4.5 w-4.5" />}
+        iconClassName="bg-sky-500/12 text-sky-600 dark:text-sky-400"
         title={t('export.docxPageTitle')}
         subtitle={t('export.subtitle')}
       />
@@ -216,7 +217,7 @@ export function ExportData() {
       {/* DOCX Report */}
       <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
         <div className="flex items-center gap-3 px-5 py-4 border-b border-border">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-500/12 text-sky-600 dark:text-sky-400">
             <FileText size={18} />
           </div>
           <div>
@@ -232,18 +233,18 @@ export function ExportData() {
         <div className="p-5 space-y-4">
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
             {[
-              { val: tasks.length, label: t('export.statTasks') },
-              { val: notes.length, label: t('nav.notes') },
-              { val: personalStrategicGoals.length, label: t('export.statMissions') },
-              { val: habits.length, label: t('export.statHabits') },
-              { val: personalTransactions.length, label: t('export.statOps') },
-              { val: calendarEvents.length, label: t('export.statEvents') },
+              { val: tasks.length, label: t('export.statTasks'), cls: 'text-sky-600 dark:text-sky-400' },
+              { val: notes.length, label: t('nav.notes'), cls: 'text-amber-600 dark:text-amber-400' },
+              { val: personalStrategicGoals.length, label: t('export.statMissions'), cls: 'text-violet-600 dark:text-violet-400' },
+              { val: habits.length, label: t('export.statHabits'), cls: 'text-teal-600 dark:text-teal-400' },
+              { val: personalTransactions.length, label: t('export.statOps'), cls: 'text-emerald-600 dark:text-emerald-400' },
+              { val: calendarEvents.length, label: t('export.statEvents'), cls: 'text-indigo-600 dark:text-indigo-400' },
             ].map((st, idx) => (
               <div
                 key={idx}
                 className="rounded-2xl border border-border bg-muted/35 p-3.5"
               >
-                <p className="text-xl font-bold text-foreground font-mono tabular-nums">
+                <p className={`text-xl font-bold font-mono tabular-nums ${st.cls}`}>
                   {st.val}
                 </p>
                 <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{st.label}</p>
@@ -284,7 +285,7 @@ export function ExportData() {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="rounded-2xl border border-border bg-card p-5 shadow-xs flex flex-col justify-between gap-4">
           <div className="flex items-start gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/12 text-amber-600 dark:text-amber-400">
               <FileJson size={18} />
             </div>
             <div>
@@ -308,7 +309,7 @@ export function ExportData() {
 
         <div className="rounded-2xl border border-border bg-card p-5 shadow-xs flex flex-col justify-between gap-4">
           <div className="flex items-start gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-500/12 text-violet-600 dark:text-violet-400">
               <Upload size={18} />
             </div>
             <div>
@@ -345,7 +346,7 @@ export function ExportData() {
       {/* Finance CSV */}
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-5 shadow-xs">
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
             <FileSpreadsheet size={18} />
           </div>
           <div>
@@ -360,7 +361,7 @@ export function ExportData() {
         <button
           type="button"
           onClick={handleDownloadCsv}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-accent border border-primary/25 text-accent-foreground hover:bg-accent/80 px-4 py-2 text-xs font-medium"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/12 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 px-4 py-2 text-xs font-semibold transition-colors"
         >
           <Download size={14} />
           <span>{t('export.csvBtn')}</span>

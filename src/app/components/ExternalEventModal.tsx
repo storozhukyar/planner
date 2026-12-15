@@ -30,12 +30,25 @@ export function ExternalEventModal({
         ? 'Google Calendar'
         : 'iCal Feed';
 
+  const isTeams = event.source === 'teams' || event.isTeamsMeeting;
+  const isGoogle = event.source === 'google';
+  const badgeClass = isTeams
+    ? 'border-indigo-500/30 bg-indigo-500/12 text-indigo-700 dark:text-indigo-300'
+    : isGoogle
+      ? 'border-sky-500/30 bg-sky-500/12 text-sky-700 dark:text-sky-300'
+      : 'border-teal-500/30 bg-teal-500/12 text-teal-700 dark:text-teal-300';
+  const iconTone = isTeams
+    ? 'text-indigo-600 dark:text-indigo-400'
+    : isGoogle
+      ? 'text-sky-600 dark:text-sky-400'
+      : 'text-teal-600 dark:text-teal-400';
+
   return (
     <Modal isOpen={Boolean(event)} onClose={onClose} title={event.title}>
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="inline-flex items-center gap-1.5 rounded-lg border border-primary/25 bg-accent px-2.5 py-1 font-medium text-primary-ink">
-            {event.source === 'teams' || event.isTeamsMeeting ? (
+          <span className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-medium ${badgeClass}`}>
+            {isTeams ? (
               <Video className="h-3.5 w-3.5" />
             ) : (
               <Calendar className="h-3.5 w-3.5" />
@@ -49,7 +62,7 @@ export function ExternalEventModal({
 
         <div className="rounded-xl border border-border bg-muted/30 p-3.5 space-y-2 text-xs">
           <div className="flex items-center gap-2 text-foreground">
-            <Clock className="h-3.5 w-3.5 text-primary-ink shrink-0" />
+            <Clock className={`h-3.5 w-3.5 shrink-0 ${iconTone}`} />
             <span className="font-mono tabular-nums">
               {event.date}
               {event.isAllDay
@@ -62,14 +75,14 @@ export function ExternalEventModal({
 
           {event.location && (
             <div className="flex items-start gap-2 text-muted-foreground">
-              <MapPin className="h-3.5 w-3.5 text-primary-ink shrink-0 mt-0.5" />
+              <MapPin className={`h-3.5 w-3.5 shrink-0 mt-0.5 ${iconTone}`} />
               <span className="break-words">{event.location}</span>
             </div>
           )}
 
           {event.organizer && (
             <div className="flex items-center gap-2 text-muted-foreground">
-              <User className="h-3.5 w-3.5 text-primary-ink shrink-0" />
+              <User className={`h-3.5 w-3.5 shrink-0 ${iconTone}`} />
               <span className="truncate">
                 {isUk ? 'Організатор' : 'Organizer'}: {event.organizer}
               </span>
@@ -89,7 +102,11 @@ export function ExternalEventModal({
               href={safeMeetingUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground hover:bg-primary-hover transition-colors"
+              className={`flex-1 inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold text-white transition-colors ${
+                isTeams
+                  ? 'bg-[#5B5FC7] hover:bg-[#4F52B2]'
+                  : 'bg-sky-600 hover:bg-sky-700'
+              }`}
             >
               <Video className="h-4 w-4" />
               <span>

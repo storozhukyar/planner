@@ -623,26 +623,20 @@ export function Dashboard() {
   const renderPriorityBadge = (priority: Task['priority']) => {
     if (priority === 'High') {
       return (
-        <span className="shrink-0 rounded-md border border-destructive/25 bg-destructive/10 px-2 py-0.5 text-[11px] font-medium text-destructive whitespace-nowrap">
+        <span className="shrink-0 rounded-md border border-rose-500/30 bg-rose-500/12 px-2 py-0.5 text-[11px] font-medium text-rose-600 dark:text-rose-400 whitespace-nowrap">
           {isUk ? 'Високий' : 'High'}
         </span>
       );
     }
     if (priority === 'Medium') {
       return (
-        <span
-          className="shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-medium text-foreground whitespace-nowrap"
-          style={{
-            backgroundColor: `${themeTokens.chartTertiary}22`,
-            borderColor: `${themeTokens.chartTertiary}45`,
-          }}
-        >
+        <span className="shrink-0 rounded-md border border-amber-500/35 bg-amber-500/12 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300 whitespace-nowrap">
           {isUk ? 'Середній' : 'Medium'}
         </span>
       );
     }
     return (
-      <span className="shrink-0 rounded-md border border-primary/15 bg-accent px-2 py-0.5 text-[11px] font-medium text-primary-ink whitespace-nowrap">
+      <span className="shrink-0 rounded-md border border-sky-500/25 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300 whitespace-nowrap">
         {isUk ? 'Низький' : 'Low'}
       </span>
     );
@@ -679,7 +673,7 @@ export function Dashboard() {
               onClick={() => openAiAssistant({ tab: 'co-plan', focus: 'general' })}
               className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card/90 backdrop-blur-xs px-3.5 py-2.5 text-xs font-medium text-foreground hover:bg-muted/70 transition-colors whitespace-nowrap"
             >
-              <Sparkles size={14} className="text-primary-ink" />
+              <Sparkles size={14} className="text-violet-600 dark:text-violet-400" />
               <span>{isUk ? 'Спланувати з ШІ' : 'Co-plan with AI'}</span>
             </button>
 
@@ -688,7 +682,7 @@ export function Dashboard() {
               onClick={() => navigate('/planner?tab=inbox')}
               className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card/90 backdrop-blur-xs px-3 py-2.5 text-xs font-medium text-foreground hover:bg-muted/70 transition-colors whitespace-nowrap"
             >
-              <Inbox size={14} className="text-primary-ink" />
+              <Inbox size={14} className="text-sky-600 dark:text-sky-400" />
               <span>{t('inbox.title')}</span>
               <span className="font-mono tabular-nums text-muted-foreground">
                 · {inboxTasks.length}
@@ -699,7 +693,7 @@ export function Dashboard() {
               <button
                 type="button"
                 onClick={() => navigate('/planner')}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-xs font-medium text-destructive hover:bg-destructive/15 transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/12 px-3 py-2.5 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/18 transition-colors whitespace-nowrap"
               >
                 <AlertCircle size={14} />
                 <span>
@@ -737,7 +731,9 @@ export function Dashboard() {
                 <AlertCircle
                   size={15}
                   className={`shrink-0 mt-0.5 ${
-                    sig.severity === 'critical' ? 'text-destructive' : 'text-primary-ink'
+                    sig.severity === 'critical'
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : 'text-amber-600 dark:text-amber-400'
                   }`}
                 />
                 <div className="min-w-0 text-xs">
@@ -781,11 +777,11 @@ export function Dashboard() {
         <button
           type="button"
           onClick={() => navigate(goalsEnabled ? '/strategy' : '/planner?tab=inbox')}
-          className="rounded-2xl border border-border bg-card p-4 text-left shadow-xs hover:border-primary/40 transition-colors flex flex-col justify-between gap-3 min-w-0"
+          className="rounded-2xl border border-border bg-card p-4 text-left shadow-xs hover:border-violet-500/40 transition-colors flex flex-col justify-between gap-3 min-w-0"
         >
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-500/12 text-violet-600 dark:text-violet-400">
                 {goalsEnabled ? <Target size={18} /> : <Inbox size={18} />}
               </div>
               <span className="text-xs font-medium text-muted-foreground truncate">
@@ -806,7 +802,7 @@ export function Dashboard() {
                   {goalsEnabled ? activeGoalsCount : inboxTasks.length}
                 </span>
                 {goalsEnabled && weeklyFocusGoals.length > 0 && (
-                  <span className="text-[11px] font-semibold text-primary-ink whitespace-nowrap">
+                  <span className="text-[11px] font-semibold text-violet-600 dark:text-violet-400 whitespace-nowrap">
                     +{weeklyFocusGoals.length} {isUk ? 'у фокусі' : 'focus'}
                   </span>
                 )}
@@ -823,7 +819,7 @@ export function Dashboard() {
             </div>
             <MiniSparkline
               points={goalSparkPoints}
-              stroke={themeTokens.primary}
+              stroke={isDarkMode ? '#A78BFA' : '#7C3AED'}
               fillId="kpiGoalSpark"
             />
           </div>
@@ -833,10 +829,10 @@ export function Dashboard() {
         <button
           type="button"
           onClick={() => navigate('/planner')}
-          className="rounded-2xl border border-border bg-card p-4 text-left shadow-xs hover:border-primary/40 transition-colors flex flex-col justify-between gap-3 min-w-0"
+          className="rounded-2xl border border-border bg-card p-4 text-left shadow-xs hover:border-sky-500/40 transition-colors flex flex-col justify-between gap-3 min-w-0"
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-500/12 text-sky-600 dark:text-sky-400">
               <CheckSquare size={18} />
             </div>
             <span className="text-xs font-medium text-muted-foreground truncate">
@@ -849,7 +845,7 @@ export function Dashboard() {
                 <span className="text-2xl sm:text-[26px] font-bold font-mono tabular-nums text-foreground leading-none">
                   {completedTodayCount} / {todayTasks.length}
                 </span>
-                <span className="text-[11px] font-semibold text-primary-ink whitespace-nowrap">
+                <span className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 whitespace-nowrap">
                   {taskCompletionPct}%
                 </span>
               </div>
@@ -860,7 +856,7 @@ export function Dashboard() {
             </div>
             <MiniSparkline
               points={weeklySparkPoints}
-              stroke={themeTokens.chartSecondary}
+              stroke={isDarkMode ? '#38BDF8' : '#0284C7'}
               fillId="kpiTaskSpark"
             />
           </div>
@@ -870,10 +866,10 @@ export function Dashboard() {
         <button
           type="button"
           onClick={() => navigate('/analytics')}
-          className="rounded-2xl border border-border bg-card p-4 text-left shadow-xs hover:border-primary/40 transition-colors flex flex-col justify-between gap-3 min-w-0"
+          className="rounded-2xl border border-border bg-card p-4 text-left shadow-xs hover:border-emerald-500/40 transition-colors flex flex-col justify-between gap-3 min-w-0"
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
               <BarChart3 size={18} />
             </div>
             <span className="text-xs font-medium text-muted-foreground truncate">
@@ -885,7 +881,7 @@ export function Dashboard() {
               <span className="text-2xl sm:text-[26px] font-bold font-mono tabular-nums text-foreground leading-none">
                 {weeklyTotals.pct}%
               </span>
-              <span className="text-[11px] font-semibold font-mono tabular-nums text-primary-ink whitespace-nowrap">
+              <span className="text-[11px] font-semibold font-mono tabular-nums text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
                 {weeklyTotals.done}/{weeklyTotals.total}
               </span>
             </div>
@@ -894,7 +890,7 @@ export function Dashboard() {
                 className="h-full rounded-full transition-all"
                 style={{
                   width: `${Math.max(weeklyTotals.pct > 0 ? 6 : 0, weeklyTotals.pct)}%`,
-                  backgroundColor: themeTokens.chartSecondary,
+                  backgroundColor: isDarkMode ? '#34D399' : '#10B981',
                 }}
               />
             </div>
@@ -906,10 +902,10 @@ export function Dashboard() {
           <button
             type="button"
             onClick={() => navigate('/finance')}
-            className="rounded-2xl border border-border bg-card p-4 text-left shadow-xs hover:border-primary/40 transition-colors flex flex-col justify-between gap-3 min-w-0"
+            className="rounded-2xl border border-border bg-card p-4 text-left shadow-xs hover:border-emerald-500/40 transition-colors flex flex-col justify-between gap-3 min-w-0"
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
                 <Wallet size={18} />
               </div>
               <span className="text-xs font-medium text-muted-foreground truncate">
@@ -917,19 +913,21 @@ export function Dashboard() {
               </span>
             </div>
             <div className="space-y-1">
-              <p className="text-lg sm:text-xl font-bold font-mono tabular-nums text-foreground truncate leading-tight">
+              <p className="text-lg sm:text-xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400 truncate leading-tight">
                 {formatMoney(financeSummary.personalCash, 'UAH', language)}
               </p>
               <p className="text-[11px] tabular-nums text-muted-foreground truncate">
                 {isUk ? 'Витрати міс.' : 'Month exp.'}:{' '}
-                {formatMoney(financeSummary.monthExpense, 'UAH', language)}
+                <span className="font-medium text-rose-600 dark:text-rose-400">
+                  −{formatMoney(financeSummary.monthExpense, 'UAH', language)}
+                </span>
               </p>
             </div>
           </button>
         ) : (
           <div className="rounded-2xl border border-border bg-card p-4 shadow-xs flex flex-col justify-between gap-3 min-w-0">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/12 text-amber-600 dark:text-amber-400">
                 <Clock size={18} />
               </div>
               <span className="text-xs font-medium text-muted-foreground truncate">
@@ -947,8 +945,8 @@ export function Dashboard() {
                 <span
                   className={`text-[11px] font-semibold tabular-nums whitespace-nowrap ${
                     workload.status === 'overloaded'
-                      ? 'text-destructive'
-                      : 'text-muted-foreground'
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : 'text-amber-600 dark:text-amber-400'
                   }`}
                 >
                   {workload.loadPct}%
@@ -961,8 +959,8 @@ export function Dashboard() {
                     width: `${Math.min(100, workload.loadPct)}%`,
                     backgroundColor:
                       workload.status === 'overloaded'
-                        ? themeTokens.chartTertiary
-                        : themeTokens.primary,
+                        ? isDarkMode ? '#FB7185' : '#E11D48'
+                        : isDarkMode ? '#FBBF24' : '#F59E0B',
                   }}
                 />
               </div>
@@ -977,7 +975,7 @@ export function Dashboard() {
         <section className="md:col-span-7 lg:col-span-5 rounded-2xl border border-border bg-card shadow-xs flex flex-col overflow-hidden min-w-0">
           <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-border">
             <div className="flex items-center gap-2.5 min-w-0">
-              <CalendarDays size={17} className="text-primary-ink shrink-0" />
+              <CalendarDays size={17} className="text-sky-600 dark:text-sky-400 shrink-0" />
               <h2 className="text-sm sm:text-base font-semibold text-foreground truncate">
                 {isUk ? 'Мій план на сьогодні' : 'My plan for today'}
               </h2>
@@ -1074,8 +1072,8 @@ export function Dashboard() {
                         onClick={() => toggleTask(task.id)}
                         className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
                           task.completed
-                            ? 'border-primary bg-primary text-primary-foreground'
-                            : 'border-border bg-background hover:border-primary text-transparent'
+                            ? 'border-emerald-600 bg-emerald-600 text-white'
+                            : 'border-border bg-background hover:border-emerald-500 text-transparent'
                         }`}
                         aria-label={
                           task.completed ? t('dashboard.cancel_done') : t('dashboard.mark_done')
@@ -1128,7 +1126,7 @@ export function Dashboard() {
         <section className="md:col-span-5 lg:col-span-4 rounded-2xl border border-border bg-card shadow-xs flex flex-col min-w-0">
           <div className="flex items-center justify-between gap-2 px-5 py-4 border-b border-border">
             <div className="flex items-center gap-2 min-w-0">
-              <CalendarDays size={17} className="text-primary-ink shrink-0" />
+              <CalendarDays size={17} className="text-indigo-600 dark:text-indigo-400 shrink-0" />
               <h2 className="text-sm sm:text-base font-semibold text-foreground truncate">
                 {t('nav.calendar')}
               </h2>
@@ -1257,8 +1255,8 @@ export function Dashboard() {
                           onClick={() => toggleCalendarEvent(ev.id, selectedCalDate)}
                           className={
                             done
-                              ? 'text-primary-ink shrink-0'
-                              : 'text-muted-foreground/60 hover:text-primary-ink shrink-0'
+                              ? 'text-emerald-600 dark:text-emerald-400 shrink-0'
+                              : 'text-muted-foreground/60 hover:text-emerald-600 dark:hover:text-emerald-400 shrink-0'
                           }
                           aria-label={ev.title}
                         >
@@ -1281,6 +1279,12 @@ export function Dashboard() {
                   })}
                   {selectedCalExternalEvents.map(ext => {
                     const safeMeeting = sanitizeExternalHttpUrl(ext.meetingUrl);
+                    const extSourceBadge =
+                      ext.source === 'teams'
+                        ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
+                        : ext.source === 'google'
+                          ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                          : 'bg-teal-500/15 text-teal-700 dark:text-teal-300';
                     return (
                       <div key={ext.id} className="flex items-center gap-2 text-xs">
                         <span
@@ -1294,7 +1298,7 @@ export function Dashboard() {
                         >
                           {ext.title}
                         </button>
-                        <span className="rounded bg-accent px-1 py-0.5 text-[9px] font-semibold text-primary-ink uppercase shrink-0">
+                        <span className={`rounded px-1 py-0.5 text-[9px] font-semibold uppercase shrink-0 ${extSourceBadge}`}>
                           {ext.source === 'teams' ? 'Teams' : ext.source === 'google' ? 'Google' : 'iCal'}
                         </span>
                         {safeMeeting && (
@@ -1302,7 +1306,11 @@ export function Dashboard() {
                             href={safeMeeting}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="text-primary-ink hover:opacity-80 shrink-0"
+                            className={`hover:opacity-80 shrink-0 ${
+                              ext.source === 'teams'
+                                ? 'text-indigo-600 dark:text-indigo-400'
+                                : 'text-sky-600 dark:text-sky-400'
+                            }`}
                             title={isUk ? 'Приєднатися до зустрічі' : 'Join meeting'}
                           >
                             <Video size={13} />
@@ -1319,7 +1327,7 @@ export function Dashboard() {
                   {selectedCalDate !== todayStr &&
                     selectedCalTasks.slice(0, 3).map(tk => (
                       <div key={`cal-tk-${tk.id}`} className="flex items-center gap-2 text-xs">
-                        <span className="h-1.5 w-1.5 rounded-full bg-primary shrink-0 ml-1.5 mr-1" />
+                        <span className="h-1.5 w-1.5 rounded-full bg-sky-500 shrink-0 ml-1.5 mr-1" />
                         <span
                           className={`flex-1 truncate ${
                             tk.completed ? 'line-through text-muted-foreground' : 'text-foreground'
@@ -1340,7 +1348,7 @@ export function Dashboard() {
           <section className="md:col-span-12 lg:col-span-3 rounded-2xl border border-border bg-card shadow-xs p-5 flex flex-col gap-3 min-w-0">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <StickyNote size={16} className="text-primary-ink shrink-0" />
+                <StickyNote size={16} className="text-amber-600 dark:text-amber-400 shrink-0" />
                 <h2 className="text-sm sm:text-base font-semibold text-foreground truncate">
                   {isUk ? 'Швидкі нотатки' : 'Quick notes'}
                 </h2>
@@ -1595,8 +1603,8 @@ export function Dashboard() {
                             key={`wk-bar-${entry.name}-${idx}`}
                             fill={
                               entry.active
-                                ? themeTokens.primary
-                                : themeTokens.chartSecondary
+                                ? isDarkMode ? '#38BDF8' : '#0284C7'
+                                : isDarkMode ? '#34D399' : '#10B981'
                             }
                           />
                         ))}
@@ -1609,7 +1617,7 @@ export function Dashboard() {
                 <div className="sm:border-l sm:border-border sm:pl-6 py-1 flex justify-center">
                   <CircularProgressRing
                     pct={momentumStats.pct}
-                    strokeColor={themeTokens.primary}
+                    strokeColor={isDarkMode ? '#34D399' : '#10B981'}
                     trackColor={themeTokens.muted}
                     label={isUk ? 'Загальний прогрес' : 'Overall progress'}
                   />
@@ -1706,7 +1714,7 @@ export function Dashboard() {
                             {h.completedToday ? (
                               <CheckCircle2
                                 size={16}
-                                className="text-primary-ink shrink-0"
+                                className="text-emerald-600 dark:text-emerald-400 shrink-0"
                               />
                             ) : (
                               <Circle size={16} className="text-muted-foreground/60 shrink-0" />
@@ -1723,7 +1731,15 @@ export function Dashboard() {
                             </span>
                           </button>
                           <div className="flex items-center gap-2 shrink-0">
-                            <span className="text-[11px] font-mono tabular-nums text-muted-foreground">
+                            <span
+                              className={`text-[11px] font-mono tabular-nums ${
+                                isRest
+                                  ? 'text-muted-foreground'
+                                  : h.streak > 0
+                                    ? 'text-amber-600 dark:text-amber-400 font-semibold'
+                                    : 'text-muted-foreground'
+                              }`}
+                            >
                               {isRest
                                 ? isUk
                                   ? 'Відпочинок'
@@ -1737,7 +1753,7 @@ export function Dashboard() {
                                 title={isUk ? 'Позначити як день відпочинку' : 'Mark rest day'}
                                 className={`rounded p-1 transition-colors ${
                                   isRest
-                                    ? 'bg-primary text-primary-foreground'
+                                    ? 'bg-amber-600 text-white'
                                     : 'text-muted-foreground hover:bg-muted'
                                 }`}
                               >
@@ -1792,13 +1808,13 @@ export function Dashboard() {
                             <span className="font-medium text-foreground truncate">
                               {goal.title}
                             </span>
-                            <span className="font-mono font-semibold tabular-nums text-primary-ink shrink-0">
+                            <span className="font-mono font-semibold tabular-nums text-violet-600 dark:text-violet-400 shrink-0">
                               {pct}%
                             </span>
                           </div>
                           <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
                             <div
-                              className="h-full bg-primary rounded-full transition-all"
+                              className="h-full bg-violet-600 dark:bg-violet-400 rounded-full transition-all"
                               style={{ width: `${pct}%` }}
                             />
                           </div>
@@ -1819,9 +1835,9 @@ export function Dashboard() {
                     <button
                       type="button"
                       onClick={() => openAiAssistant({ tab: 'receipt' })}
-                      className="inline-flex items-center gap-1 rounded-lg border border-border bg-muted/50 hover:bg-muted px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/15 px-2.5 py-1 text-[11px] font-medium text-amber-700 dark:text-amber-300 transition-colors whitespace-nowrap"
                     >
-                      <Receipt size={12} className="text-primary-ink" />
+                      <Receipt size={12} />
                       <span>{isUk ? 'Завантажити чек' : 'Upload receipt'}</span>
                     </button>
                     <button
@@ -1836,20 +1852,20 @@ export function Dashboard() {
                 <div className="grid grid-cols-1 min-[400px]:grid-cols-3 gap-2.5 sm:gap-3 text-xs">
                   <div className="min-w-0">
                     <p className="text-muted-foreground truncate">{isUk ? 'Залишок' : 'Cash'}</p>
-                    <p className="mt-1 font-mono font-semibold tabular-nums text-foreground truncate">
+                    <p className="mt-1 font-mono font-semibold tabular-nums text-sky-600 dark:text-sky-400 truncate">
                       {formatMoney(financeSummary.personalCash, 'UAH', language)}
                     </p>
                   </div>
                   <div className="min-w-0">
                     <p className="text-muted-foreground truncate">{t('finance.income')}</p>
-                    <p className="mt-1 font-mono font-semibold tabular-nums text-primary-ink truncate">
-                      {formatMoney(financeSummary.monthIncome, 'UAH', language)}
+                    <p className="mt-1 font-mono font-semibold tabular-nums text-emerald-600 dark:text-emerald-400 truncate">
+                      +{formatMoney(financeSummary.monthIncome, 'UAH', language)}
                     </p>
                   </div>
                   <div className="min-w-0">
                     <p className="text-muted-foreground truncate">{t('finance.expenses')}</p>
-                    <p className="mt-1 font-mono font-semibold tabular-nums text-foreground truncate">
-                      {formatMoney(financeSummary.monthExpense, 'UAH', language)}
+                    <p className="mt-1 font-mono font-semibold tabular-nums text-rose-600 dark:text-rose-400 truncate">
+                      −{formatMoney(financeSummary.monthExpense, 'UAH', language)}
                     </p>
                   </div>
                 </div>
@@ -2059,7 +2075,7 @@ export function Dashboard() {
                     setSelectedTask(null);
                     setTaskDraft(null);
                   }}
-                  className="inline-flex items-center gap-1 rounded-lg border border-destructive/30 px-3 py-2 text-xs font-medium text-destructive hover:bg-destructive/10"
+                  className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/15 transition-colors"
                 >
                   <Trash2 size={14} />
                   <span>{t('common.delete')}</span>

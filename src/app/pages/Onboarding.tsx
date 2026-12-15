@@ -239,7 +239,7 @@ export function Onboarding() {
                         : 'border-border text-muted-foreground hover:text-foreground'
                     }`}
                   >
-                    <CalendarDays size={15} />
+                    <CalendarDays size={15} className="text-indigo-600 dark:text-indigo-400" />
                     <span>{isUk ? 'Запланувати на сьогодні' : 'Schedule for Today'}</span>
                   </button>
                   <button
@@ -251,7 +251,7 @@ export function Onboarding() {
                         : 'border-border text-muted-foreground hover:text-foreground'
                     }`}
                   >
-                    <Inbox size={15} />
+                    <Inbox size={15} className="text-sky-600 dark:text-sky-400" />
                     <span>{isUk ? 'Зберегти у Вхідні' : 'Keep in Inbox'}</span>
                   </button>
                 </div>
@@ -284,7 +284,7 @@ export function Onboarding() {
 
               <div className="rounded-2xl border border-border bg-card p-5 shadow-xs space-y-3">
                 <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                  <FileText size={14} className="text-primary-ink" />
+                  <FileText size={14} className="text-amber-600 dark:text-amber-400" />
                   <span>{isUk ? 'Категорія: Швидка нотатка' : 'Category: Quick note'}</span>
                 </div>
                 <input
@@ -393,22 +393,22 @@ export function Onboarding() {
                 </div>
 
                 <div className="border-t border-border pt-4 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-                  <div className="rounded-lg border border-border p-3">
-                    <LayoutDashboard size={15} className="mb-1.5 text-primary-ink" />
+                  <div className="rounded-lg border border-sky-500/20 bg-sky-500/5 p-3">
+                    <LayoutDashboard size={15} className="mb-1.5 text-sky-600 dark:text-sky-400" />
                     <p className="font-semibold text-foreground">{t('nav.today')}</p>
                     <p className="mt-0.5 text-muted-foreground">
                       {isUk ? 'Фокус дня та швидкі нотатки' : 'Daily focus & quick notes'}
                     </p>
                   </div>
-                  <div className="rounded-lg border border-border p-3">
-                    <Inbox size={15} className="mb-1.5 text-primary-ink" />
+                  <div className="rounded-lg border border-indigo-500/20 bg-indigo-500/5 p-3">
+                    <Inbox size={15} className="mb-1.5 text-indigo-600 dark:text-indigo-400" />
                     <p className="font-semibold text-foreground">{t('inbox.title')}</p>
                     <p className="mt-0.5 text-muted-foreground">
                       {isUk ? 'Вхідні ідеї та розклад' : 'Inbox backlog & schedule'}
                     </p>
                   </div>
-                  <div className="rounded-lg border border-border p-3">
-                    <Compass size={15} className="mb-1.5 text-primary-ink" />
+                  <div className="rounded-lg border border-violet-500/20 bg-violet-500/5 p-3">
+                    <Compass size={15} className="mb-1.5 text-violet-600 dark:text-violet-400" />
                     <p className="font-semibold text-foreground">{t('nav.evolution')}</p>
                     <p className="mt-0.5 text-muted-foreground">
                       {isUk ? 'Цілі, звички і фінанси — коли будете готові' : 'Goals, habits & finance when ready'}

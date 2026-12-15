@@ -224,6 +224,7 @@ export function Settings() {
       <PageHero
         backButton={{ label: isUk ? 'Назад' : 'Back', onClick: () => navigate(-1) }}
         icon={<Palette className="h-4.5 w-4.5" />}
+        iconClassName="bg-slate-500/12 text-slate-700 dark:text-slate-300"
         title={t('nav.settings')}
         subtitle={
           isUk
@@ -236,7 +237,7 @@ export function Settings() {
             onClick={() => navigate('/evolution')}
             className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card/90 backdrop-blur-xs px-3.5 py-2 text-xs font-medium text-foreground hover:bg-muted/70 transition-colors"
           >
-            <Compass className="h-3.5 w-3.5 text-primary-ink" />
+            <Compass className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
             <span>{t('nav.evolution')}</span>
           </button>
         }
@@ -264,7 +265,7 @@ export function Settings() {
               </div>
               <div>
                 <h2 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-                  <User className="h-4 w-4 text-primary-ink" />
+                  <User className="h-4 w-4 text-sky-600 dark:text-sky-400" />
                   <span>{isUk ? 'Профіль та робоче навантаження' : 'Profile & weekly capacity'}</span>
                 </h2>
                 <p className="text-xs text-muted-foreground">
@@ -279,7 +280,7 @@ export function Settings() {
             <button
               type="button"
               onClick={() => updateUserProfile({ avatar: '' })}
-              className="text-xs text-muted-foreground hover:text-destructive shrink-0"
+              className="text-xs font-medium text-rose-600/85 dark:text-rose-400 hover:text-rose-600 hover:underline shrink-0"
             >
               {isUk ? 'Видалити фото' : 'Remove photo'}
             </button>
@@ -349,7 +350,7 @@ export function Settings() {
       {/* 2. Appearance & Language */}
       <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
         <div className="flex items-center gap-2 px-5 py-4 border-b border-border">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent text-primary-ink shrink-0">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-violet-500/12 text-violet-600 dark:text-violet-400 shrink-0">
             <Palette className="h-4 w-4" />
           </div>
           <h2 className="text-sm font-semibold text-foreground">
@@ -361,7 +362,7 @@ export function Settings() {
           {/* Dark Mode */}
           <div className="flex items-center justify-between gap-3 py-1">
             <div className="flex items-center gap-2.5">
-              <Moon className="h-4 w-4 text-muted-foreground" />
+              <Moon className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
               <span className="text-sm text-foreground">
                 {isUk ? 'Темна тема' : 'Dark mode'}
               </span>
@@ -708,7 +709,7 @@ export function Settings() {
       <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-border">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent text-primary-ink shrink-0">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-500/12 text-sky-600 dark:text-sky-400 shrink-0">
               <Link2 className="h-4 w-4" />
             </div>
             <div className="min-w-0">
@@ -736,8 +737,8 @@ export function Settings() {
         </div>
 
         <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-          <div className="flex items-center gap-2.5 rounded-xl border border-border bg-muted/35 p-3">
-            <Calendar className="h-4 w-4 text-primary-ink shrink-0" />
+          <div className="flex items-center gap-2.5 rounded-xl border border-sky-500/20 bg-sky-500/5 p-3">
+            <Calendar className="h-4 w-4 text-[#4285F4] dark:text-sky-400 shrink-0" />
             <div className="min-w-0">
               <p className="font-semibold text-foreground">Google Calendar</p>
               <p className="text-[11px] text-muted-foreground truncate">
@@ -750,8 +751,8 @@ export function Settings() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 rounded-xl border border-border bg-muted/35 p-3">
-            <Video className="h-4 w-4 text-primary-ink shrink-0" />
+          <div className="flex items-center gap-2.5 rounded-xl border border-indigo-500/20 bg-indigo-500/5 p-3">
+            <Video className="h-4 w-4 text-[#5B5FC7] dark:text-indigo-400 shrink-0" />
             <div className="min-w-0">
               <p className="font-semibold text-foreground">Microsoft Teams</p>
               <p className="text-[11px] text-muted-foreground truncate">
@@ -764,8 +765,8 @@ export function Settings() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 rounded-xl border border-border bg-muted/35 p-3">
-            <Link2 className="h-4 w-4 text-primary-ink shrink-0" />
+          <div className="flex items-center gap-2.5 rounded-xl border border-teal-500/20 bg-teal-500/5 p-3">
+            <Link2 className="h-4 w-4 text-teal-600 dark:text-teal-400 shrink-0" />
             <div className="min-w-0">
               <p className="font-semibold text-foreground">.ics / WebCal</p>
               <p className="text-[11px] text-muted-foreground truncate">
@@ -783,7 +784,7 @@ export function Settings() {
       {/* 3. AI Privacy Controls */}
       <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
         <div className="flex items-center gap-2.5 px-5 py-4 border-b border-border">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent text-primary-ink shrink-0">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 shrink-0">
             <Shield className="h-4 w-4" />
           </div>
           <div>
@@ -824,7 +825,7 @@ export function Settings() {
       {/* 4. Dashboard Display Blocks */}
       <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
         <div className="flex items-center gap-2.5 px-5 py-4 border-b border-border">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent text-primary-ink shrink-0">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/12 text-amber-600 dark:text-amber-400 shrink-0">
             <LayoutDashboard className="h-4 w-4" />
           </div>
           <h2 className="text-sm font-semibold text-foreground">
@@ -855,7 +856,7 @@ export function Settings() {
       <section className="rounded-2xl border border-border bg-card p-5 shadow-xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-start gap-2.5 min-w-0">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent text-primary-ink shrink-0">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-violet-500/12 text-violet-600 dark:text-violet-400 shrink-0">
               <Compass className="h-4 w-4" />
             </div>
             <div className="min-w-0">
@@ -883,7 +884,7 @@ export function Settings() {
         </div>
         <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
           <div
-            className="h-full rounded-full bg-primary transition-all duration-300"
+            className="h-full rounded-full bg-violet-500 transition-all duration-300"
             style={{ width: `${stagePct}%` }}
           />
         </div>
@@ -893,14 +894,14 @@ export function Settings() {
       <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
         <div className="flex items-center justify-between gap-2 px-5 py-4 border-b border-border">
           <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
-            <Server className="h-4 w-4 text-primary-ink" />
+            <Server className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
             <span>{isUk ? 'Діагностика ШІ-сервера' : 'AI Server Diagnostics'}</span>
           </h2>
           <button
             type="button"
             disabled={healthLoading}
             onClick={() => void runServerCheck()}
-            className="inline-flex items-center gap-1 text-xs font-medium text-primary-ink hover:underline disabled:opacity-50"
+            className="inline-flex items-center gap-1 text-xs font-medium text-cyan-600 dark:text-cyan-400 hover:underline disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${healthLoading ? 'animate-spin' : ''}`} />
             <span>{isUk ? 'Перевірити' : 'Check'}</span>
@@ -911,9 +912,9 @@ export function Settings() {
           <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
             <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/35 p-3">
               {health.reachable ? (
-                <CheckCircle2 className="h-4 w-4 text-primary-ink shrink-0" />
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
               ) : (
-                <XCircle className="h-4 w-4 text-destructive shrink-0" />
+                <XCircle className="h-4 w-4 text-rose-600 dark:text-rose-400 shrink-0" />
               )}
               <span className="text-foreground/90 font-mono">
                 API: {health.reachable ? `OK (${health.runtimeTarget || 'server'})` : (isUk ? 'недоступний' : 'unreachable')}
@@ -922,9 +923,9 @@ export function Settings() {
 
             <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/35 p-3">
               {health.aiConfigured ? (
-                <CheckCircle2 className="h-4 w-4 text-primary-ink shrink-0" />
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
               ) : (
-                <XCircle className="h-4 w-4 text-destructive shrink-0" />
+                <XCircle className="h-4 w-4 text-rose-600 dark:text-rose-400 shrink-0" />
               )}
               <span className="text-foreground/90 font-mono">
                 GEMINI_API_KEY: {health.aiConfigured ? `OK (${health.primaryModel || 'configured'})` : (isUk ? 'не задано' : 'missing')}
@@ -933,9 +934,9 @@ export function Settings() {
 
             <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/35 p-3">
               {health.firebaseProjectResolved ? (
-                <CheckCircle2 className="h-4 w-4 text-primary-ink shrink-0" />
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
               ) : (
-                <XCircle className="h-4 w-4 text-destructive shrink-0" />
+                <XCircle className="h-4 w-4 text-rose-600 dark:text-rose-400 shrink-0" />
               )}
               <span className="text-foreground/90 font-mono">
                 Firebase Project ID: {health.firebaseProjectResolved ? `${health.projectIdSource || 'OK'}` : (isUk ? 'не задано' : 'unset')}
@@ -943,7 +944,7 @@ export function Settings() {
             </div>
 
             <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/35 p-3">
-              <CheckCircle2 className={`h-4 w-4 shrink-0 ${health.corsConfigured ? 'text-primary-ink' : 'text-muted-foreground'}`} />
+              <CheckCircle2 className={`h-4 w-4 shrink-0 ${health.corsConfigured ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-500'}`} />
               <span className="text-foreground/90 font-mono">
                 CORS / Origins: {health.corsConfigured ? 'OK' : (isUk ? 'same-origin / default' : 'same-origin')}
               </span>
@@ -956,7 +957,7 @@ export function Settings() {
       <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4 border-b border-border">
           <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
-            <Bell className="h-4 w-4 text-primary-ink" />
+            <Bell className="h-4 w-4 text-rose-600 dark:text-rose-400" />
             <span>{t('settings.notifications')}</span>
           </h2>
           {webPerm !== 'granted' ? (
@@ -1012,7 +1013,7 @@ export function Settings() {
             onClick={() => navigate('/export')}
             className="inline-flex items-center gap-1.5 rounded-xl border border-border px-3 py-2 font-medium text-foreground hover:bg-muted/60"
           >
-            <Download className="h-3.5 w-3.5" />
+            <Download className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
             <span>{t('export.docxPageTitle')}</span>
           </button>
 
@@ -1024,14 +1025,14 @@ export function Settings() {
             }}
             className="inline-flex items-center gap-1.5 rounded-xl border border-border px-3 py-2 font-medium text-foreground hover:bg-muted/60"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
+            <RotateCcw className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
             <span>{isUk ? 'Пройти онбординг знову' : 'Replay onboarding'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setClearModal(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-destructive/30 px-3 py-2 font-medium text-destructive hover:bg-destructive/10"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/15 transition-colors"
           >
             <Trash2 className="h-3.5 w-3.5" />
             <span>{isUk ? 'Очистити дані' : 'Clear data'}</span>
@@ -1069,7 +1070,7 @@ export function Settings() {
             <button
               type="button"
               onClick={() => void signOut()}
-              className="rounded-xl bg-destructive text-destructive-foreground px-4 py-2 text-sm font-medium"
+              className="rounded-xl bg-rose-600 hover:bg-rose-700 text-white px-4 py-2 text-sm font-medium transition-colors"
             >
               {t('settings.logoutYes')}
             </button>
@@ -1084,7 +1085,7 @@ export function Settings() {
         title={t('settings.clearModalTitle')}
       >
         <div className="space-y-4">
-          <p className="text-xs font-medium text-destructive">
+          <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
             {t('settings.clearPrompt')}
           </p>
           <div className="space-y-1.5 text-sm">
@@ -1107,7 +1108,7 @@ export function Settings() {
                   onChange={e =>
                     setClearItems(p => ({ ...p, [item.key]: e.target.checked }))
                   }
-                  className="rounded accent-destructive"
+                  className="rounded accent-rose-600"
                 />
               </label>
             ))}
@@ -1136,9 +1137,10 @@ export function Settings() {
                 });
                 toast.success(t('settings.clearedToast'));
               }}
-              className="rounded-xl bg-destructive disabled:opacity-40 text-destructive-foreground px-4 py-2 text-sm font-medium"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-white px-4 py-2 text-sm font-medium transition-colors"
             >
-              {t('settings.clearAction')}
+              <Trash2 className="h-4 w-4" />
+              <span>{t('settings.clearAction')}</span>
             </button>
           </div>
         </div>

@@ -7,6 +7,7 @@ interface PageHeroProps {
   title: ReactNode;
   subtitle?: ReactNode;
   icon?: ReactNode;
+  iconClassName?: string;
   badge?: ReactNode;
   backButton?: {
     label: string;
@@ -21,6 +22,7 @@ export function PageHero({
   title,
   subtitle,
   icon,
+  iconClassName = 'bg-accent text-primary-ink',
   badge,
   backButton,
   actions,
@@ -184,7 +186,7 @@ export function PageHero({
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
             {icon && (
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+              <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${iconClassName}`}>
                 {icon}
               </div>
             )}

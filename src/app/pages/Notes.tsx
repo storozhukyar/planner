@@ -68,6 +68,40 @@ const CATEGORY_LABELS_EN: Record<NoteCategory, string> = {
   reference: 'Reference',
 };
 
+const NOTE_CATEGORY_STYLES: Record<
+  NoteCategory,
+  { badge: string; dot: string }
+> = {
+  quick: {
+    badge: 'bg-amber-500/12 text-amber-700 dark:text-amber-300',
+    dot: 'bg-amber-500',
+  },
+  work: {
+    badge: 'bg-sky-500/12 text-sky-700 dark:text-sky-300',
+    dot: 'bg-sky-500',
+  },
+  idea: {
+    badge: 'bg-violet-500/12 text-violet-700 dark:text-violet-300',
+    dot: 'bg-violet-500',
+  },
+  research: {
+    badge: 'bg-teal-500/12 text-teal-700 dark:text-teal-300',
+    dot: 'bg-teal-500',
+  },
+  meeting: {
+    badge: 'bg-indigo-500/12 text-indigo-700 dark:text-indigo-300',
+    dot: 'bg-indigo-500',
+  },
+  decision: {
+    badge: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
+    dot: 'bg-emerald-500',
+  },
+  reference: {
+    badge: 'bg-rose-500/12 text-rose-700 dark:text-rose-300',
+    dot: 'bg-rose-500',
+  },
+};
+
 export function Notes() {
   const {
     notes,
@@ -506,6 +540,8 @@ export function Notes() {
     <div className="p-4 sm:p-6 lg:p-7 space-y-5 max-w-[1440px] mx-auto">
       {/* Header */}
       <PageHero
+        icon={<FileText className="h-4.5 w-4.5" />}
+        iconClassName="bg-amber-500/12 text-amber-600 dark:text-amber-400"
         title={t('nav.notes')}
         subtitle={
           isUk
@@ -531,7 +567,7 @@ export function Notes() {
               onClick={() => openDictateCreateModal(true)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card/90 backdrop-blur-xs px-3.5 py-2.5 text-xs font-medium text-foreground hover:bg-muted/70 transition-colors whitespace-nowrap shrink-0"
             >
-              <Mic className="h-3.5 w-3.5 text-primary-ink" />
+              <Mic className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
               <span>{isUk ? 'Надиктувати з ШІ' : 'Dictate & AI'}</span>
             </button>
           </>
@@ -685,6 +721,7 @@ export function Notes() {
                   const isActive = selectedNote?.id === note.id;
                   const linksTotal = countTotalLinks(note);
                   const checklistDone = note.checklist.filter(c => c.done).length;
+                  const catStyle = NOTE_CATEGORY_STYLES[note.category] || NOTE_CATEGORY_STYLES.quick;
                   return (
                     <button
                       key={note.id}
@@ -711,7 +748,7 @@ export function Notes() {
                           {note.title || (isUk ? 'Без назви' : 'Untitled')}
                         </p>
                         {note.isFavorite && (
-                          <Star className="h-3.5 w-3.5 text-primary-ink fill-primary-ink shrink-0 mt-0.5" />
+                          <Star className="h-3.5 w-3.5 text-amber-500 fill-amber-500 shrink-0 mt-0.5" />
                         )}
                       </div>
 
@@ -721,16 +758,21 @@ export function Notes() {
                         </p>
                       )}
 
-                      <p className="mt-1.5 text-[11px] text-muted-foreground/80 tabular-nums truncate">
-                        {categoryLabels[note.category]}
-                        {' · '}
-                        {format(new Date(note.updatedAt), 'd MMM', { locale: dateLocale })}
-                        {note.tags.length > 0 && ` · ${note.tags.slice(0, 2).map(tg => `#${tg}`).join(' ')}`}
-                        {note.checklist.length > 0 && ` · ${checklistDone}/${note.checklist.length}`}
-                        {linksTotal > 0
-                          ? ` · ${linksTotal} ${isUk ? 'зв.' : 'links'}`
-                          : ` · ${isUk ? 'Окрема нотатка' : 'Standalone'}`}
-                      </p>
+                      <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-muted-foreground/85 tabular-nums truncate">
+                        <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium shrink-0 ${catStyle.badge}`}>
+                          <span className={`h-1.5 w-1.5 rounded-full ${catStyle.dot}`} />
+                          {categoryLabels[note.category]}
+                        </span>
+                        <span className="truncate">
+                          {'· '}
+                          {format(new Date(note.updatedAt), 'd MMM', { locale: dateLocale })}
+                          {note.tags.length > 0 && ` · ${note.tags.slice(0, 2).map(tg => `#${tg}`).join(' ')}`}
+                          {note.checklist.length > 0 && ` · ${checklistDone}/${note.checklist.length}`}
+                          {linksTotal > 0
+                            ? ` · ${linksTotal} ${isUk ? 'зв.' : 'links'}`
+                            : ` · ${isUk ? 'Окрема нотатка' : 'Standalone'}`}
+                        </span>
+                      </div>
                     </button>
                   );
                 })
@@ -758,17 +800,24 @@ export function Notes() {
                       <span>{isUk ? 'Список' : 'List'}</span>
                     </button>
 
-                    <select
-                      value={selectedNote.category}
-                      onChange={e => patchSelectedNote({ category: e.target.value as NoteCategory })}
-                      className="rounded-lg border border-border bg-muted/60 px-2.5 py-1.5 text-xs font-medium text-foreground focus:outline-none"
-                    >
-                      {NOTE_CATEGORIES.map(cat => (
-                        <option key={cat} value={cat}>
-                          {categoryLabels[cat]}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="inline-flex items-center gap-1.5">
+                      <span
+                        className={`h-2.5 w-2.5 rounded-full shrink-0 ${
+                          (NOTE_CATEGORY_STYLES[selectedNote.category] || NOTE_CATEGORY_STYLES.quick).dot
+                        }`}
+                      />
+                      <select
+                        value={selectedNote.category}
+                        onChange={e => patchSelectedNote({ category: e.target.value as NoteCategory })}
+                        className="rounded-lg border border-border bg-muted/60 px-2.5 py-1.5 text-xs font-medium text-foreground focus:outline-none"
+                      >
+                        {NOTE_CATEGORIES.map(cat => (
+                          <option key={cat} value={cat}>
+                            {categoryLabels[cat]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
 
                     <span className="text-xs text-muted-foreground tabular-nums hidden sm:inline">
                       {isUk ? 'Оновлено' : 'Updated'}{' '}
@@ -783,11 +832,11 @@ export function Notes() {
                       title={isUk ? 'Обране' : 'Star note'}
                       className={`rounded-lg p-2 transition-colors ${
                         selectedNote.isFavorite
-                          ? 'text-primary-ink bg-accent'
-                          : 'text-muted-foreground hover:text-foreground hover:bg-muted/60'
+                          ? 'text-amber-500 bg-amber-500/12'
+                          : 'text-muted-foreground hover:text-amber-500 hover:bg-amber-500/10'
                       }`}
                     >
-                      <Star className={`h-4 w-4 ${selectedNote.isFavorite ? 'fill-primary-ink' : ''}`} />
+                      <Star className={`h-4 w-4 ${selectedNote.isFavorite ? 'fill-amber-500' : ''}`} />
                     </button>
 
                     <button
@@ -801,7 +850,7 @@ export function Notes() {
                         );
                       }}
                       title={selectedNote.isArchived ? (isUk ? 'Розархівувати' : 'Restore') : (isUk ? 'Архівувати' : 'Archive')}
-                      className="rounded-lg p-2 text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
+                      className="rounded-lg p-2 text-muted-foreground hover:text-amber-600 dark:hover:text-amber-400 hover:bg-amber-500/10 transition-colors"
                     >
                       {selectedNote.isArchived ? (
                         <ArchiveRestore className="h-4 w-4" />
@@ -814,7 +863,7 @@ export function Notes() {
                       type="button"
                       onClick={() => setConfirmDeleteNote(selectedNote)}
                       title={isUk ? 'Видалити' : 'Delete'}
-                      className="rounded-lg p-2 text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                      className="rounded-lg p-2 text-rose-600/80 dark:text-rose-400/85 hover:text-rose-600 dark:hover:text-rose-300 hover:bg-rose-500/12 transition-colors"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -882,8 +931,8 @@ export function Notes() {
                     disabled={!editorDictation.isSupported}
                     className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-medium transition-colors disabled:opacity-40 ${
                       editorDictation.isRecording
-                        ? 'border-destructive bg-destructive text-destructive-foreground'
-                        : 'border-primary/25 bg-accent/80 text-accent-foreground hover:bg-accent'
+                        ? 'border-rose-600 bg-rose-600 text-white'
+                        : 'border-sky-500/30 bg-sky-500/12 text-sky-700 dark:text-sky-300 hover:bg-sky-500/20'
                     }`}
                   >
                     {editorDictation.isRecording ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
@@ -893,7 +942,7 @@ export function Notes() {
                   <button
                     type="button"
                     onClick={() => openStructureCurrentNoteModal(false)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-accent text-accent-foreground hover:bg-accent/80 px-2.5 py-1 font-medium transition-colors"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-violet-500/30 bg-violet-500/12 text-violet-700 dark:text-violet-300 hover:bg-violet-500/20 px-2.5 py-1 font-medium transition-colors"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
                     <span>{isUk ? 'ШІ-варіанти оформлення' : 'AI structure options'}</span>
@@ -1024,10 +1073,10 @@ export function Notes() {
                           <button
                             type="button"
                             onClick={() => handleToggleChecklistItem(item.id)}
-                            className="text-muted-foreground hover:text-primary-ink shrink-0"
+                            className="text-muted-foreground hover:text-emerald-600 dark:hover:text-emerald-400 shrink-0"
                           >
                             {item.done ? (
-                              <CheckSquare className="h-4 w-4 text-primary-ink" />
+                              <CheckSquare className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                             ) : (
                               <Square className="h-4 w-4" />
                             )}
@@ -1045,7 +1094,7 @@ export function Notes() {
                             type="button"
                             onClick={() => handleRemoveChecklistItem(item.id)}
                             aria-label={isUk ? 'Видалити пункт' : 'Remove item'}
-                            className="opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 p-1 text-muted-foreground hover:text-destructive transition-opacity"
+                            className="opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 p-1 rounded text-rose-600/80 dark:text-rose-400/85 hover:text-rose-600 dark:hover:text-rose-300 hover:bg-rose-500/12 transition-all"
                           >
                             <X className="h-3.5 w-3.5" />
                           </button>
@@ -1104,7 +1153,7 @@ export function Notes() {
                           <button
                             type="button"
                             onClick={() => handleRemoveExternalLink(idx)}
-                            className="text-muted-foreground hover:text-destructive shrink-0"
+                            className="p-1 rounded text-rose-600/80 dark:text-rose-400/85 hover:text-rose-600 dark:hover:text-rose-300 hover:bg-rose-500/12 shrink-0 transition-colors"
                           >
                             <X className="h-3.5 w-3.5" />
                           </button>
@@ -1270,7 +1319,7 @@ export function Notes() {
                         setMobileShowEditor(false);
                         toast.success(isUk ? 'Видалено' : 'Deleted');
                       }}
-                      className="rounded-lg p-1.5 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                      className="rounded-lg p-1.5 text-rose-600/80 dark:text-rose-400/85 hover:text-rose-600 dark:hover:text-rose-300 hover:bg-rose-500/12 transition-colors"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -1397,9 +1446,10 @@ export function Notes() {
                   setMobileShowEditor(false);
                   toast.success(isUk ? 'Нотатку видалено' : 'Note deleted');
                 }}
-                className="rounded-xl bg-destructive hover:opacity-90 text-destructive-foreground px-4 py-2 text-sm font-medium"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white px-4 py-2 text-sm font-medium transition-colors"
               >
-                {t('common.delete')}
+                <Trash2 className="h-4 w-4" />
+                <span>{t('common.delete')}</span>
               </button>
             </div>
           </div>

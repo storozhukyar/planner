@@ -122,7 +122,7 @@ export function CalendarConnectionsModal({
             onClick={() => void refreshAll()}
             className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1.5 font-medium text-foreground hover:bg-muted transition-colors disabled:opacity-50"
           >
-            <RefreshCw className={`h-3.5 w-3.5 text-primary-ink ${syncing ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-3.5 w-3.5 text-sky-600 dark:text-sky-400 ${syncing ? 'animate-spin' : ''}`} />
             <span>{isUk ? 'Оновити зараз' : 'Sync now'}</span>
           </button>
         </div>
@@ -131,7 +131,7 @@ export function CalendarConnectionsModal({
         <section className="rounded-2xl border border-border bg-card overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 border-b border-border">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-500/12 text-[#4285F4] dark:text-sky-400">
                 <Calendar className="h-4 w-4" />
               </div>
               <div className="min-w-0">
@@ -238,7 +238,7 @@ export function CalendarConnectionsModal({
                         />
                         <span className="truncate font-medium text-foreground">{cal.name}</span>
                         {cal.primary && (
-                          <span className="rounded bg-accent px-1.5 py-0.5 text-[10px] font-medium text-primary-ink shrink-0">
+                          <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-700 dark:text-sky-300 shrink-0">
                             {isUk ? 'Основний' : 'Primary'}
                           </span>
                         )}
@@ -261,7 +261,7 @@ export function CalendarConnectionsModal({
         <section className="rounded-2xl border border-border bg-card overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 border-b border-border">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-500/12 text-[#5B5FC7] dark:text-indigo-400">
                 <Video className="h-4 w-4" />
               </div>
               <div className="min-w-0">
@@ -314,7 +314,7 @@ export function CalendarConnectionsModal({
                     type="button"
                     disabled={teams.isConnecting}
                     onClick={() => void connectTeams()}
-                    className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-xs hover:bg-primary-hover transition-colors disabled:opacity-60"
+                    className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#5B5FC7] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#4F52B2] transition-colors disabled:opacity-60"
                   >
                     {teams.isConnecting ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -331,7 +331,7 @@ export function CalendarConnectionsModal({
                   <button
                     type="button"
                     onClick={() => setShowTeamsSetup(v => !v)}
-                    className="text-[11px] font-medium text-primary-ink hover:underline"
+                    className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
                   >
                     {showTeamsSetup
                       ? isUk
@@ -408,7 +408,7 @@ export function CalendarConnectionsModal({
                         />
                         <span className="truncate font-medium text-foreground">{cal.name}</span>
                         {cal.primary && (
-                          <span className="rounded bg-accent px-1.5 py-0.5 text-[10px] font-medium text-primary-ink shrink-0">
+                          <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700 dark:text-indigo-300 shrink-0">
                             {isUk ? 'Основний' : 'Primary'}
                           </span>
                         )}
@@ -417,7 +417,7 @@ export function CalendarConnectionsModal({
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleTeamsCalendar(cal.id)}
-                        className="h-4 w-4 rounded accent-primary shrink-0"
+                        className="h-4 w-4 rounded accent-indigo-600 shrink-0"
                       />
                     </label>
                   );
@@ -430,7 +430,7 @@ export function CalendarConnectionsModal({
         {/* 3. Direct ICS / WebCal Feed URLs (Outlook / Teams / Public iCal) */}
         <section className="rounded-2xl border border-border bg-card overflow-hidden">
           <div className="flex items-center gap-2.5 px-4 py-3.5 border-b border-border">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-teal-500/12 text-teal-600 dark:text-teal-400">
               <Link2 className="h-4 w-4" />
             </div>
             <div className="min-w-0">
@@ -515,7 +515,15 @@ export function CalendarConnectionsModal({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
                         <span className="font-medium text-foreground truncate">{feed.name}</span>
-                        <span className="rounded bg-accent px-1.5 py-0.5 text-[10px] font-medium text-primary-ink uppercase shrink-0">
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-medium uppercase shrink-0 ${
+                            feed.source === 'teams'
+                              ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
+                              : feed.source === 'google'
+                                ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                                : 'bg-teal-500/15 text-teal-700 dark:text-teal-300'
+                          }`}
+                        >
                           {feed.source}
                         </span>
                       </div>
@@ -528,7 +536,7 @@ export function CalendarConnectionsModal({
                     <button
                       type="button"
                       onClick={() => removeIcsFeed(feed.id)}
-                      className="rounded-lg p-1.5 text-muted-foreground hover:text-destructive transition-colors shrink-0"
+                      className="rounded-lg p-1.5 text-rose-600/80 dark:text-rose-400/85 hover:text-rose-600 dark:hover:text-rose-300 hover:bg-rose-500/12 transition-colors shrink-0"
                       aria-label={isUk ? 'Видалити' : 'Remove'}
                     >
                       <Trash2 className="h-3.5 w-3.5" />

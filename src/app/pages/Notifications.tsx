@@ -27,18 +27,18 @@ const TYPE_STYLE: Record<
 > = {
   critical: {
     icon: <AlertCircle size={18} />,
-    iconBg: 'bg-destructive/15 text-destructive',
-    dotColor: 'bg-destructive',
+    iconBg: 'bg-rose-500/12 text-rose-600 dark:text-rose-400',
+    dotColor: 'bg-rose-500',
   },
   warning: {
     icon: <AlertTriangle size={18} />,
-    iconBg: 'bg-accent text-primary-ink',
-    dotColor: 'bg-primary',
+    iconBg: 'bg-amber-500/12 text-amber-600 dark:text-amber-400',
+    dotColor: 'bg-amber-500',
   },
   info: {
     icon: <Info size={18} />,
-    iconBg: 'bg-accent text-primary-ink',
-    dotColor: 'bg-primary',
+    iconBg: 'bg-sky-500/12 text-sky-600 dark:text-sky-400',
+    dotColor: 'bg-sky-500',
   },
 };
 
@@ -89,6 +89,7 @@ export function Notifications() {
       <PageHero
         backButton={{ label: isUk ? 'Назад' : 'Back', onClick: () => navigate(-1) }}
         icon={<Bell className="h-4.5 w-4.5" />}
+        iconClassName="bg-rose-500/12 text-rose-600 dark:text-rose-400"
         title={t('notif.title')}
         subtitle={
           unreadCount > 0
@@ -180,7 +181,7 @@ export function Notifications() {
               {t('notif.browserTestBtn')}
             </button>
           ) : (
-            <span className="rounded-lg bg-destructive/10 px-2.5 py-1 text-[11px] font-semibold text-destructive">
+            <span className="rounded-lg bg-rose-500/12 px-2.5 py-1 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
               {t('notif.browserDenied')}
             </span>
           )}
@@ -307,7 +308,7 @@ function NotificationRow({
                   e.stopPropagation();
                   onDismiss(notif.id);
                 }}
-                className="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:text-destructive"
+                className="flex h-7 w-7 items-center justify-center rounded-lg border border-rose-500/25 bg-card text-rose-600/80 dark:text-rose-400/85 transition-colors hover:text-rose-600 dark:hover:text-rose-300 hover:bg-rose-500/12"
               >
                 <Trash2 size={13} />
               </button>
@@ -322,7 +323,7 @@ function NotificationRow({
 function EmptyState({ title, desc }: { title: string; desc: string }) {
   return (
     <div className="rounded-2xl border border-dashed border-border bg-card/50 px-6 py-16 text-center">
-      <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-accent text-primary-ink">
+      <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-500/12 text-rose-600 dark:text-rose-400">
         <Bell size={26} />
       </div>
       <h3 className="text-base font-semibold text-foreground">{title}</h3>

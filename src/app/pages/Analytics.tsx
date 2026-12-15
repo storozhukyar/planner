@@ -58,6 +58,17 @@ import {
 } from '../utils/stats';
 import { getEffectiveThemeTokens } from '../themes/colorPalettes';
 
+const AREA_DOT_MAP: Record<string, string> = {
+  blue: 'bg-sky-500',
+  indigo: 'bg-indigo-500',
+  teal: 'bg-teal-500',
+  emerald: 'bg-emerald-500',
+  amber: 'bg-amber-500',
+  slate: 'bg-slate-500',
+  rose: 'bg-rose-500',
+  stone: 'bg-stone-500',
+};
+
 export function Analytics() {
   const {
     userProfile,
@@ -279,6 +290,8 @@ export function Analytics() {
     <div className="p-4 sm:p-6 lg:p-7 space-y-5 max-w-[1440px] mx-auto">
       {/* Header */}
       <PageHero
+        icon={<BarChart3 className="h-4.5 w-4.5" />}
+        iconClassName="bg-teal-500/12 text-teal-600 dark:text-teal-400"
         title={t('nav.analytics')}
         subtitle={
           isUk
@@ -302,7 +315,7 @@ export function Analytics() {
               onClick={() => void handleExportDocx()}
               className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card/90 backdrop-blur-xs px-3.5 py-2.5 text-xs font-medium text-foreground hover:bg-muted/70 disabled:opacity-50 transition-colors whitespace-nowrap"
             >
-              <FileDown className="h-3.5 w-3.5 text-primary-ink" />
+              <FileDown className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
               <span>{docxExporting ? '...' : 'DOCX'}</span>
             </button>
           </>
@@ -322,8 +335,8 @@ export function Analytics() {
                   size={16}
                   className={`shrink-0 mt-0.5 ${
                     sig.severity === 'critical'
-                      ? 'text-destructive'
-                      : 'text-primary-ink'
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : 'text-amber-600 dark:text-amber-400'
                   }`}
                 />
                 <div className="min-w-0 text-xs">
@@ -369,7 +382,7 @@ export function Analytics() {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
           <div className="rounded-2xl border border-border bg-card p-4 shadow-xs flex flex-col justify-between gap-3 min-w-0">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
                 <CheckSquare size={18} />
               </div>
               <span className="text-xs font-medium text-muted-foreground truncate">
@@ -380,7 +393,7 @@ export function Analytics() {
               <p className="text-2xl sm:text-[26px] font-bold font-mono tabular-nums text-foreground leading-none">
                 {weekTotals.done} / {weekTotals.planned}
               </p>
-              <p className="mt-1 text-[11px] text-muted-foreground truncate">
+              <p className="mt-1 text-[11px] text-emerald-600 dark:text-emerald-400 font-medium truncate">
                 {isUk ? 'задач завершено' : 'tasks completed'}
               </p>
             </div>
@@ -388,7 +401,7 @@ export function Analytics() {
 
           <div className="rounded-2xl border border-border bg-card p-4 shadow-xs flex flex-col justify-between gap-3 min-w-0">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-500/12 text-sky-600 dark:text-sky-400">
                 <BarChart3 size={18} />
               </div>
               <span className="text-xs font-medium text-muted-foreground truncate">
@@ -396,12 +409,12 @@ export function Analytics() {
               </span>
             </div>
             <div className="space-y-2">
-              <p className="text-2xl sm:text-[26px] font-bold font-mono tabular-nums text-primary-ink leading-none">
+              <p className="text-2xl sm:text-[26px] font-bold font-mono tabular-nums text-sky-600 dark:text-sky-400 leading-none">
                 {weekTotals.rate}%
               </p>
               <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-primary transition-all"
+                  className="h-full rounded-full bg-sky-500 transition-all"
                   style={{ width: `${Math.max(weekTotals.rate > 0 ? 6 : 0, weekTotals.rate)}%` }}
                 />
               </div>
@@ -410,7 +423,7 @@ export function Analytics() {
 
           <div className="rounded-2xl border border-border bg-card p-4 shadow-xs flex flex-col justify-between gap-3 min-w-0">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/12 text-amber-600 dark:text-amber-400">
                 <Clock size={18} />
               </div>
               <span className="text-xs font-medium text-muted-foreground truncate">
@@ -421,7 +434,7 @@ export function Analytics() {
               <p className="text-2xl sm:text-[26px] font-bold font-mono tabular-nums text-foreground leading-none">
                 {weekTotals.focusHours} {isUk ? 'год' : 'h'}
               </p>
-              <p className="mt-1 text-[11px] text-muted-foreground truncate">
+              <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400 font-medium truncate">
                 {isUk ? 'концентрованої роботи' : 'deep work hours'}
               </p>
             </div>
@@ -429,7 +442,7 @@ export function Analytics() {
 
           <div className="rounded-2xl border border-border bg-card p-4 shadow-xs flex flex-col justify-between gap-3 min-w-0">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary-ink">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-500/12 text-violet-600 dark:text-violet-400">
                 <FileText size={18} />
               </div>
               <span className="text-xs font-medium text-muted-foreground truncate">
@@ -440,7 +453,7 @@ export function Analytics() {
               <p className="text-2xl sm:text-[26px] font-bold font-mono tabular-nums text-foreground leading-none">
                 {linkedNotesCount} / {activeNotes.length}
               </p>
-              <p className="mt-1 text-[11px] text-muted-foreground truncate">
+              <p className="mt-1 text-[11px] text-violet-600 dark:text-violet-400 font-medium truncate">
                 {isUk ? 'прив’язані до системи' : 'connected notes'}
               </p>
             </div>
@@ -451,7 +464,7 @@ export function Analytics() {
         <div className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4 border-b border-border">
             <h2 className="text-sm sm:text-base font-semibold text-foreground flex items-center gap-2">
-              <BarChart3 className="h-4 w-4 text-primary-ink" />
+              <BarChart3 className="h-4 w-4 text-sky-600 dark:text-sky-400" />
               <span>{isUk ? 'Динаміка задач' : 'Task execution'}</span>
             </h2>
             <div className="inline-flex rounded-xl border border-border bg-muted/50 p-0.5 text-xs">
@@ -480,8 +493,18 @@ export function Analytics() {
                   <XAxis dataKey="name" tick={{ fontSize: 11, fill: themeTokens.mutedForeground }} axisLine={false} tickLine={false} />
                   <YAxis tick={{ fontSize: 11, fill: themeTokens.mutedForeground }} axisLine={false} tickLine={false} allowDecimals={false} />
                   <Tooltip />
-                  <Bar dataKey="tasks" name={isUk ? 'Заплановано' : 'Planned'} fill={themeTokens.chartTertiary} radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="done" name={isUk ? 'Виконано' : 'Completed'} fill={themeTokens.chartPrimary} radius={[4, 4, 0, 0]} />
+                  <Bar
+                    dataKey="tasks"
+                    name={isUk ? 'Заплановано' : 'Planned'}
+                    fill={isDarkMode ? '#818CF8' : '#6366F1'}
+                    radius={[4, 4, 0, 0]}
+                  />
+                  <Bar
+                    dataKey="done"
+                    name={isUk ? 'Виконано' : 'Completed'}
+                    fill={isDarkMode ? '#34D399' : '#10B981'}
+                    radius={[4, 4, 0, 0]}
+                  />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -523,7 +546,13 @@ export function Analytics() {
                   <p className="text-sm sm:text-base font-semibold text-foreground">
                     {isUk ? 'Ритм звичок (7 днів)' : 'Habit consistency (7d)'}
                   </p>
-                  <span className="text-xs font-semibold font-mono text-primary-ink tabular-nums">
+                  <span
+                    className={`text-xs font-semibold font-mono tabular-nums ${
+                      habitSummary.deltaPercent >= 0
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
                     {habitSummary.overallRate7d}% ({habitSummary.deltaPercent >= 0 ? '+' : ''}
                     {habitSummary.deltaPercent}%)
                   </span>
@@ -548,7 +577,13 @@ export function Analytics() {
                           </div>
                           <div className="h-1.5 rounded-full bg-muted overflow-hidden">
                             <div
-                              className="h-full rounded-full bg-primary"
+                              className={`h-full rounded-full ${
+                                h.rate7d >= 75
+                                  ? 'bg-emerald-500'
+                                  : h.rate7d >= 40
+                                  ? 'bg-amber-500'
+                                  : 'bg-rose-500'
+                              }`}
                               style={{ width: `${h.rate7d}%` }}
                             />
                           </div>
@@ -572,19 +607,17 @@ export function Analytics() {
                   {activityHeatmap.map(cell => {
                     const tone =
                       cell.value === 0
-                        ? 'bg-muted'
+                        ? 'bg-muted text-muted-foreground'
                         : cell.value === 1
-                        ? 'bg-primary/25'
+                        ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-200'
                         : cell.value === 2
-                        ? 'bg-primary/60'
-                        : 'bg-primary';
+                        ? 'bg-emerald-500/60 text-white'
+                        : 'bg-emerald-600 text-white';
                     return (
                       <div
                         key={cell.date}
                         title={`${cell.date}: ${cell.doneCount}`}
-                        className={`h-7 rounded-md ${tone} flex items-center justify-center text-[10px] font-medium font-mono tabular-nums ${
-                          cell.value >= 2 ? 'text-primary-foreground' : 'text-muted-foreground'
-                        }`}
+                        className={`h-7 rounded-md ${tone} flex items-center justify-center text-[10px] font-medium font-mono tabular-nums`}
                       >
                         {cell.doneCount > 0 ? cell.doneCount : ''}
                       </div>
@@ -598,10 +631,20 @@ export function Analytics() {
           {/* 6-month Personal Finance Chart */}
           {financeEnabled && (
             <div className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
-              <div className="px-5 py-4 border-b border-border">
+              <div className="px-5 py-4 border-b border-border flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm sm:text-base font-semibold text-foreground">
                   {isUk ? 'Особисті фінанси за 6 місяців (UAH)' : 'Personal finance 6-month trend (UAH)'}
                 </p>
+                <div className="flex items-center gap-3 text-[11px] font-medium">
+                  <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                    {isUk ? 'Доходи' : 'Income'}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-rose-600 dark:text-rose-400">
+                    <span className="h-2 w-2 rounded-full bg-rose-500" />
+                    {isUk ? 'Витрати' : 'Expenses'}
+                  </span>
+                </div>
               </div>
               <div className="p-4 sm:p-5">
                 <div className="h-56 w-full">
@@ -611,8 +654,20 @@ export function Analytics() {
                       <XAxis dataKey="label" tick={{ fontSize: 11, fill: themeTokens.mutedForeground }} axisLine={false} tickLine={false} />
                       <YAxis tick={{ fontSize: 11, fill: themeTokens.mutedForeground }} axisLine={false} tickLine={false} />
                       <Tooltip />
-                      <Area type="monotone" dataKey="income" name={isUk ? 'Дохід' : 'Income'} stroke={themeTokens.chartSecondary} fill={`${themeTokens.chartSecondary}30`} />
-                      <Area type="monotone" dataKey="expenses" name={isUk ? 'Витрати' : 'Expenses'} stroke={themeTokens.chartPrimary} fill={`${themeTokens.chartPrimary}30`} />
+                      <Area
+                        type="monotone"
+                        dataKey="income"
+                        name={isUk ? 'Дохід' : 'Income'}
+                        stroke={isDarkMode ? '#34D399' : '#10B981'}
+                        fill={isDarkMode ? 'rgba(52, 211, 153, 0.22)' : 'rgba(16, 185, 129, 0.20)'}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="expenses"
+                        name={isUk ? 'Витрати' : 'Expenses'}
+                        stroke={isDarkMode ? '#FB7185' : '#E11D48'}
+                        fill={isDarkMode ? 'rgba(251, 113, 133, 0.22)' : 'rgba(225, 29, 72, 0.18)'}
+                      />
                     </AreaChart>
                   </ResponsiveContainer>
                 </div>
@@ -651,7 +706,7 @@ export function Analytics() {
           {/* Life Areas Balance */}
           <div className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
             <div className="flex items-center gap-2 px-5 py-4 border-b border-border">
-              <Layers className="h-4 w-4 text-primary-ink" />
+              <Layers className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
               <h2 className="text-sm sm:text-base font-semibold text-foreground">
                 {isUk ? 'Баланс сфер життя' : 'Life areas balance'}
               </h2>
@@ -664,10 +719,17 @@ export function Analytics() {
                   className="rounded-2xl border border-border bg-muted/20 p-4 space-y-1.5"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-semibold text-foreground truncate">
-                      {area.name}
+                    <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground truncate">
+                      <span className={`h-2 w-2 rounded-full shrink-0 ${AREA_DOT_MAP[area.color] || 'bg-sky-500'}`} />
+                      <span className="truncate">{area.name}</span>
                     </p>
-                    <span className="text-xs font-semibold font-mono text-primary-ink tabular-nums">
+                    <span
+                      className={`text-xs font-semibold font-mono tabular-nums ${
+                        avgProgress >= 70
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-sky-600 dark:text-sky-400'
+                      }`}
+                    >
                       {avgProgress}%
                     </span>
                   </div>
@@ -684,7 +746,7 @@ export function Analytics() {
             <div className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
               <div className="px-5 py-4 border-b border-border">
                 <h2 className="text-sm sm:text-base font-semibold text-foreground flex items-center gap-2">
-                  <Compass className="h-4 w-4 text-primary-ink" />
+                  <Compass className="h-4 w-4 text-violet-600 dark:text-violet-400" />
                   <span>{isUk ? 'Час і ресурси на цілі' : 'Time & resource flow per goal'}</span>
                 </h2>
               </div>
@@ -694,9 +756,19 @@ export function Analytics() {
                     <span className="font-medium text-foreground">{item.goal.title}</span>
                     <span className="text-muted-foreground font-mono tabular-nums">
                       {item.progressPct}% · {item.focusHours} {isUk ? 'год фокусу' : 'h focus'}
-                      {financeEnabled && item.netMoneyUah !== 0
-                        ? ` · ${formatMoney(item.netMoneyUah, 'UAH', language)}`
-                        : ''}
+                      {financeEnabled && item.netMoneyUah !== 0 ? (
+                        <span
+                          className={
+                            item.netMoneyUah >= 0
+                              ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                              : 'text-rose-600 dark:text-rose-400 font-semibold'
+                          }
+                        >
+                          {' · '}
+                          {item.netMoneyUah > 0 ? '+' : ''}
+                          {formatMoney(item.netMoneyUah, 'UAH', language)}
+                        </span>
+                      ) : null}
                     </span>
                   </div>
                 ))}
@@ -709,7 +781,7 @@ export function Analytics() {
             <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-border">
               <div>
                 <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-primary-ink" />
+                  <Sparkles className="h-4 w-4 text-violet-600 dark:text-violet-400" />
                   <span>{isUk ? 'Системний ШІ-огляд NEXOS' : 'NEXOS Cross-Area AI Review'}</span>
                 </h2>
                 <p className="text-xs text-muted-foreground mt-0.5">

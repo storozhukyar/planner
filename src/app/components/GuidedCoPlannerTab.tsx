@@ -692,7 +692,7 @@ export function GuidedCoPlannerTab({
                         <button
                           type="button"
                           onClick={() => patchGoal(idx, { steps: gl.steps.filter((_, j) => j !== sIdx) })}
-                          className="text-muted-foreground hover:text-destructive p-0.5"
+                          className="rounded p-1 text-rose-600/80 dark:text-rose-400/85 hover:text-rose-600 dark:hover:text-rose-300 hover:bg-rose-500/12 transition-colors"
                         >
                           <Trash2 className="h-3 w-3" />
                         </button>
